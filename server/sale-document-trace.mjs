@@ -204,7 +204,7 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
           amounts.reduce((sum, value) => sum + value, 0) > invoiceGross + 1) continue;
       for (const entry of group) invoiceParts.add(entry.receipt.id);
     }
-    const confirmed = entries.some(a => a.deposit &&
+    const explicitSplit = entries.some(a => a.deposit &&
       entries.some(b => b.subsequent && a.receipt.id !== b.receipt.id)) ||
       invoiceParts.size > 1 || splitStatus && entries.length > 1;
     const allocation = newReceipts.get(quoteId);
@@ -217,18 +217,24 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
         (entry.exclusive && String(entry.receipt.isBatchDocument).toLowerCase() !== 'true' && entry.deposit ? cents(receiptNetBeforeVat(entry.receipt)) : null),
       stage: entry.deposit && !entry.subsequent ? 'deposit' :
         entry.subsequent && !entry.deposit ? 'balance' :
-          invoiceParts.has(entry.receipt.id) || confirmed ? 'installment' : 'receipt',
+          invoiceParts.has(entry.receipt.id) || explicitSplit ? 'installment' : 'receipt',
     }));
     const quoteNet = cents(quote.totalWithoutVat) ??
       (cents(quote.grandTotal) != null && cents(quote.vatAmount) != null
         ? cents(quote.grandTotal) - cents(quote.vatAmount) : null);
+    const amountKnown = quoteNet != null && installments.every(row => row.netCents != null);
+    const amountPaid = amountKnown ? installments.reduce((sum, row) => sum + row.netCents, 0) : null;
+    const depositReconciled = isDeposit && installments.length > 1 && amountKnown &&
+      quoteNet > 0 && amountPaid === quoteNet && installments.every(row => row.netCents > 0);
+    const confirmed = explicitSplit || depositReconciled;
+    if (depositReconciled && !explicitSplit) {
+      for (const row of installments) if (row.stage === 'receipt') row.stage = 'balance';
+    }
     const fullValueReceipts = !confirmed && !isDeposit && installments.length > 1 &&
       (cents(quote.grandTotal) ?? 0) > 0 && entries.every(entry =>
         entry.exclusive && String(entry.receipt.isBatchDocument).toLowerCase() !== 'true' &&
         cents(entry.receipt.grandTotal) === cents(quote.grandTotal));
-    const amountKnown = quoteNet != null && installments.every(row => row.netCents != null);
-    const remainingCents = amountKnown && (confirmed || isDeposit || splitStatus)
-      ? quoteNet - installments.reduce((sum, row) => sum + row.netCents, 0) : null;
+    const remainingCents = amountKnown && (confirmed || isDeposit || splitStatus) ? quoteNet - amountPaid : null;
     const downstream = walk(quote.key, children);
     const pending = downstream.filter(doc => !cancelled(doc) && (
       doc.type === '9' && !paid(doc) ||
