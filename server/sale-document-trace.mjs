@@ -18,6 +18,7 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
   const byNumber = new Map();
   const parents = new Map();
   const children = new Map();
+  const edgeTypes = new Map();
 
   for (const [type, list] of groups) {
     for (const doc of list) {
@@ -30,7 +31,7 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     }
   }
 
-  function link(from, to) {
+  function link(from, to, type) {
     if (from === to || !docs.has(from) || !docs.has(to)) return;
     if (cancelled(docs.get(from))) return;
     if (strictContact) {
@@ -41,6 +42,11 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     if (!parents.has(to)) parents.set(to, new Set());
     if (!children.has(from)) children.set(from, new Set());
     parents.get(to).add(from);
+    if (type != null) {
+      const key = from + '>' + to;
+      if (!edgeTypes.has(key)) edgeTypes.set(key, new Set());
+      edgeTypes.get(key).add(String(type));
+    }
     children.get(from).add(to);
   }
 
@@ -48,7 +54,7 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     for (const linkData of [...(doc.referencedByMe ?? []), ...(doc.referencedToMe ?? [])]) {
       const from = keyOf(linkData.referenceDocumentType, linkData.referenceId);
       const to = keyOf(linkData.documentType, linkData.documentId);
-      if (from === doc.key || to === doc.key) link(from, to);
+      if (from === doc.key || to === doc.key) link(from, to, linkData.type);
     }
     for (const item of [...(doc.items ?? []), ...(doc.documentReference ?? [])]) {
       const itemKey = keyOf(item.documentType ?? item.referenceDocumentType, item.documentId ?? item.referenceId);
@@ -80,6 +86,8 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
   }
 
   const newReceipts = new Map();
+  const receiptAuditByQuote = new Map();
+  const unlinkedReceipts = [];
   const splitReceiptIds = new Set();
   const cents = value => value != null && value !== '' && Number.isFinite(Number(value))
     ? Math.round(Number(value) * 100) : null;
@@ -98,24 +106,62 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     const quotes = upstream.filter(doc => doc.type === '3' && !cancelled(doc));
     const invoices = [...(parents.get(receipt.key) ?? [])].map(key => docs.get(key))
       .filter(doc => intermediateTypes.has(doc.type));
+    if (strictContact) {
+      if (!quotes.length) unlinkedReceipts.push({
+        id: receipt.id, number: receipt.number, seller: receipt.salesName || 'ไม่ระบุเซลส์',
+        date: String(receipt.publishedOn ?? receipt.documentDate ?? '').slice(0, 10),
+        sources: upstream.filter(doc => intermediateTypes.has(doc.type)).map(documentLink),
+        unresolvedQuotes: [...new Set([receipt, ...upstream].flatMap(doc =>
+          String(doc.reference ?? '').toUpperCase().match(/\bQT[0-9][A-Z0-9-]{3,25}\b/g) ?? []))],
+
+      });
+      for (const quote of quotes) {
+        if (!receiptAuditByQuote.has(quote.id)) receiptAuditByQuote.set(quote.id, []);
+        const sources = upstream.filter(doc => intermediateTypes.has(doc.type) &&
+          walk(doc.key, parents).some(parent => parent.key === quote.key));
+        const stages = new Set(sources.flatMap(doc => [
+          ...(edgeTypes.get(quote.key + '>' + doc.key) ?? []),
+          ...(quote.referencedToMe ?? []).filter(link =>
+            String(link.referenceId) === quote.id && String(link.documentType) === doc.type &&
+            String(link.documentSerial).toUpperCase() === doc.number).map(link => String(link.type)),
+        ]));
+        const exclusive = quotes.length === 1;
+        const itemText = [receipt, ...sources].flatMap(doc => doc.items ?? [])
+          .map(item => [item.name, item.description].join(' ')).join(' ');
+        const singleInvoice = invoices.length === 1 && sources.some(doc => doc.key === invoices[0].key) &&
+          invoices[0].type === '7' && edgeTypes.get(invoices[0].key + '>' + receipt.key)?.has('11')
+          ? invoices[0] : undefined;
+        receiptAuditByQuote.get(quote.id).push({
+          receipt, sources, exclusive, singleInvoice: exclusive ? singleInvoice : undefined,
+          deposit: stages.has('13') && !stages.has('15') ||
+            exclusive && /รับมัดจำ|รับเงินมัดจำ|เงินมัดจำ|deposit|รับล่วงหน้า/i.test(itemText),
+          subsequent: stages.has('15') && !stages.has('13') ||
+            exclusive && /ชำระส่วนที่เหลือ|ชำระงวด|ชำระครั้งที่|เงินส่วนที่เหลือ|งวดสุดท้าย|balance payment|installment/i.test(itemText),
+        });
+      }
+    }
     const net = cents(receiptNetBeforeVat(receipt));
     if (net == null) continue;
     if (quotes.length === 1 && invoices.every(doc => walk(doc.key, parents).some(parent => parent.key === quotes[0].key))) {
       addPayment(quotes[0], receipt, net, upstream.filter(doc => intermediateTypes.has(doc.type)));
       continue;
     }
-    if (!strictContact || String(receipt.isBatchDocument).toLowerCase() !== 'true' || invoices.length < 2 ||
-        invoices.some(invoice => invoice.type !== '7') || receipt.items.length !== invoices.length) continue;
-    const sourceIds = new Set(receipt.items.map(item => String(item.documentId ?? item.referenceId ?? '')));
-    if (sourceIds.size !== invoices.length || invoices.some(invoice => !sourceIds.has(invoice.id))) continue;
-    const parts = invoices.map(invoice => {
+    if (!strictContact || String(receipt.isBatchDocument).toLowerCase() !== 'true' ||
+        (receipt.items ?? []).length < 2) continue;
+    const invoiceItems = new Map(receipt.items.map(item =>
+      [String(item.documentId ?? item.referenceId ?? ''), item]));
+    const invoiceSources = invoices.filter(invoice => invoice.type === '7' && invoiceItems.has(invoice.id));
+    if (invoiceSources.length !== receipt.items.length) continue;
+    const parts = invoiceSources.map(invoice => {
       const owners = walk(invoice.key, parents).filter(doc => doc.type === '3');
       const gross = cents(invoice.grandTotal);
       const invoiceNet = gross != null && cents(invoice.vatAmount) != null
         ? gross - cents(invoice.vatAmount) : cents(invoice.totalWithoutVat);
-      return {invoice, owners, gross, invoiceNet};
+      const paidGross = cents(invoiceItems.get(invoice.id).documentPaymentAmount);
+      return {invoice, owners, gross, invoiceNet, paidGross};
     });
-    if (parts.some(part => part.owners.length !== 1 || !(part.gross > 0) || !(part.invoiceNet > 0)) ||
+    if (parts.some(part => part.owners.length !== 1 || !(part.gross > 0) ||
+        !(part.invoiceNet > 0) || part.paidGross != null && part.paidGross !== part.gross) ||
         parts.reduce((sum,part) => sum + part.gross,0) !== cents(receipt.grandTotal) ||
         parts.reduce((sum,part) => sum + part.invoiceNet,0) !== net) continue;
     const perQuote = new Map();
@@ -128,6 +174,75 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     }
     splitReceiptIds.add(receipt.id);
     for (const part of perQuote.values()) addPayment(part.quote, receipt, part.net, part.invoices);
+  }
+
+  function documentLink(doc) {
+    return {id: doc.id, number: doc.number, type: doc.type};
+  }
+
+  function paymentAudit(quoteId, previouslyLinkedCount = 0) {
+    const quote = docs.get(keyOf('3', quoteId));
+    if (!quote) return;
+    const entries = (receiptAuditByQuote.get(quoteId) ?? []).sort((a, b) =>
+      String(a.receipt.publishedOn ?? '').localeCompare(String(b.receipt.publishedOn ?? '')) ||
+      a.receipt.number.localeCompare(b.receipt.number));
+    const splitStatus = /^(?:billingNote|invoice)Partials(?:Processed)?$/i.test(quote.statusString);
+    const isDeposit = /^deposited$/i.test(quote.statusString) || entries.some(row => row.deposit);
+    const groups = new Map();
+    for (const entry of entries) {
+      if (!entry.singleInvoice) continue;
+      const group = groups.get(entry.singleInvoice.key) ?? [];
+      group.push(entry);
+      groups.set(entry.singleInvoice.key, group);
+    }
+    const invoiceParts = new Set();
+    for (const group of groups.values()) {
+      const invoiceGross = cents(group[0].singleInvoice.grandTotal);
+      const amounts = group.map(row => cents(row.receipt.grandTotal));
+      if (group.length < 2 || invoiceGross == null ||
+          amounts.some(value => !(value > 0 && value < invoiceGross)) ||
+          amounts.reduce((sum, value) => sum + value, 0) > invoiceGross + 1) continue;
+      for (const entry of group) invoiceParts.add(entry.receipt.id);
+    }
+    const confirmed = entries.some(a => a.deposit &&
+      entries.some(b => b.subsequent && a.receipt.id !== b.receipt.id)) ||
+      invoiceParts.size > 1 || splitStatus && entries.length > 1;
+    const allocation = newReceipts.get(quoteId);
+    // Preserve links even for combined receipts whose allocation is unknown.
+    const installments = entries.map(entry => ({
+      ...documentLink(entry.receipt),
+      date: String(entry.receipt.publishedOn ?? entry.receipt.documentDate ?? '').slice(0, 10),
+      sources: entry.sources.map(documentLink),
+      netCents: allocation?.get(entry.receipt.id)?.netCents ??
+        (entry.exclusive && String(entry.receipt.isBatchDocument).toLowerCase() !== 'true' && entry.deposit ? cents(receiptNetBeforeVat(entry.receipt)) : null),
+      stage: entry.deposit && !entry.subsequent ? 'deposit' :
+        entry.subsequent && !entry.deposit ? 'balance' :
+          invoiceParts.has(entry.receipt.id) || confirmed ? 'installment' : 'receipt',
+    }));
+    const quoteNet = cents(quote.totalWithoutVat) ??
+      (cents(quote.grandTotal) != null && cents(quote.vatAmount) != null
+        ? cents(quote.grandTotal) - cents(quote.vatAmount) : null);
+    const fullValueReceipts = !confirmed && !isDeposit && installments.length > 1 &&
+      (cents(quote.grandTotal) ?? 0) > 0 && entries.every(entry =>
+        entry.exclusive && String(entry.receipt.isBatchDocument).toLowerCase() !== 'true' &&
+        cents(entry.receipt.grandTotal) === cents(quote.grandTotal));
+    const amountKnown = quoteNet != null && installments.every(row => row.netCents != null);
+    const remainingCents = amountKnown && (confirmed || isDeposit || splitStatus)
+      ? quoteNet - installments.reduce((sum, row) => sum + row.netCents, 0) : null;
+    const downstream = walk(quote.key, children);
+    const pending = downstream.filter(doc => !cancelled(doc) && (
+      doc.type === '9' && !paid(doc) ||
+      doc.type === '7' && /^(awaiting|unpaid|awaitingpayment|pendingpayment)$/i.test(doc.statusString) &&
+        !entries.some(entry => entry.sources.some(source => source.key === doc.key))
+    )).map(documentLink);
+    if (previouslyLinkedCount < 2 && !installments.length && !pending.length && !isDeposit && !splitStatus &&
+        String(quote.statusString).toLowerCase() !== 'approvedandprocessed') return;
+    return {
+      quote: documentLink(quote), installments, pending,
+      status: confirmed ? 'confirmed' : fullValueReceipts ? 'fullValue' : isDeposit && installments.length === 1 ? 'deposit' :
+        installments.length === 1 && !pending.length && installments[0].netCents != null ? 'linked' : 'review',
+      remainingCents,
+    };
   }
 
   function issue(quoteId) {
@@ -147,7 +262,7 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
       id:doc.id, number:doc.number, type:doc.type, status:doc.statusString, paid:paid(doc),
     }));
   }
-  return {newReceipts, splitReceiptIds, issue,
+  return {newReceipts, splitReceiptIds, issue, paymentAudit, unlinkedReceipts,
     documentsAfterQuote: id => describe(keyOf('3', id), children),
     documentsBeforeReceipt: id => describe(keyOf('9', id), parents),
   };

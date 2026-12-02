@@ -33,7 +33,7 @@ async function withLoading(area, title, description, action) {
 }
 
 const storageKey = 'terawatt.sales.session';
-const quoteCacheKey = 'terawatt.crm.sale-success.v1';
+const quoteCacheKey = 'terawatt.crm.sale-success.v2';
 const frame = $('frame');
 let session;
 let refreshPromise;

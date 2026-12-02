@@ -79,7 +79,7 @@
 </div>
 </details>
 </div>
-<label>ค้นหาลูกค้า / เลขใบเสนอราคา<input id="success-search" type="search"></label>
+<label>ค้นหาลูกค้า / เลข QT หรือ RE<input id="success-search" type="search"></label>
 <button type="button" id="success-refresh">โหลดข้อมูลอีกครั้ง</button>
 </div>
 <div id="success-loading" class="loading-slot" hidden></div>
@@ -111,8 +111,14 @@
 <span id="success-page" role="status"></span>
 </div>
 <div class="success-table" tabindex="0" aria-label="รายละเอียดใบเสนอราคา">
-<table><thead><tr><th scope="col">เลขใบเสนอราคา</th><th scope="col">วันที่</th><th scope="col">ลูกค้า</th><th scope="col">เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col">สถานะ FlowAccount</th><th scope="col">เอกสารอ้างอิง / สถานะการเชื่อม</th><th scope="col">ยอดใบเสร็จที่เชื่อมกับ QT (ไม่รวม VAT)</th></tr></thead><tbody id="success-quotes"></tbody></table>
+<table><thead><tr><th scope="col">เลขใบเสนอราคา</th><th scope="col">วันที่</th><th scope="col">ลูกค้า</th><th scope="col">เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col">สถานะ FlowAccount</th><th scope="col">เอกสารอ้างอิง / สถานะการเชื่อม</th><th scope="col">ยอดใบเสร็จที่เชื่อมกับ QT (ไม่รวม VAT)</th><th scope="col">สถานะงวดและยอดคงเหลือ</th></tr></thead><tbody id="success-quotes"></tbody></table>
 </div>
+<details>
+  <summary id="success-unlinked-count">ใบเสร็จรอตรวจ QT</summary>
+  <div class="success-table" tabindex="0" aria-label="ใบเสร็จรอตรวจ QT">
+    <table><thead><tr><th scope="col">เซลส์</th><th scope="col">วันที่</th><th scope="col">ใบเสร็จ</th><th scope="col">เอกสารต้นทาง</th><th scope="col">สถานะ</th></tr></thead><tbody id="success-unlinked"></tbody></table>
+  </div>
+</details>
 </section>
 <section id="review" hidden aria-label="ตรวจสอบข้อมูล">
 <nav id="review-views" aria-label="เลือกประเภทข้อมูลที่ต้องการตรวจสอบ">

@@ -106,12 +106,14 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
     });
   }
   let traceResult;
+  let paymentTrace;
   if (trace) {
     const documents = new Map([['3', [...quoteDocs.values()]]]);
     for (const [endpoint, type] of saleDocumentTypes) {
       if (endpoint !== 'quotations') documents.set(type, [...(await loadDocuments(endpoint)).values()]);
     }
     traceResult = traceSaleDocuments(documents);
+    paymentTrace = traceSaleDocuments(documents, {strictContact: true});
     const alreadyCounted = new Set([...receiptsByQuote.values()].flatMap(receipts => [...receipts.keys()].map(String)));
     for (const [id, receipts] of traceResult.newReceipts) {
       if (!receiptsByQuote.has(id)) receiptsByQuote.set(id, new Map());
@@ -126,9 +128,9 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
   const rows = [...quotes].filter(([, quote]) => quote.outcome !== 'excluded').map(([id, quote]) => {
     const receipts = [...(receiptsByQuote.get(id)?.values() ?? [])];
     const receiptNetCents = receipts.length ? receipts.reduce((sum, receipt) => sum + receipt.netCents, 0) : null;
-    return {...quote, receiptNetCents, receipts,
+    return {...quote, receiptNetCents, receipts, paymentAudit: paymentTrace?.paymentAudit(id, receipts.length),
       receiptIssue: receiptNetCents == null && quote.outcome === 'won' ? traceResult?.issue(id) : undefined};
   });
   rows.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
-  return {rows, loadedAt: new Date().toISOString()};
+  return {rows, unlinkedReceipts: paymentTrace?.unlinkedReceipts, loadedAt: new Date().toISOString()};
 }

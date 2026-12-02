@@ -46,6 +46,61 @@ export function summarizeReceiptSales(receipts, canonicalSeller, year, sellers) 
   return {bySeller, total};
 }
 
+const flowPaths = {'3': 'quotations', '5': 'billing-notes', '7': 'invoices', '9': 'receipts', '35': 'cash-invoices'};
+function documentLink(doc) {
+  const path = flowPaths[doc.type];
+  if (!path || !/^\d+$/.test(doc.id)) return document.createTextNode(doc.number);
+  const link = document.createElement('a');
+  link.href = 'https://advance.flowaccount.com/N355072/business/' + path + '/' + doc.id;
+  link.textContent = doc.number;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function paymentDetails(audit) {
+  if (!audit) return '—';
+  const wrapper = document.createElement('div');
+  const title = document.createElement('strong');
+  const labels = {confirmed:'ยืนยันแบ่งจ่าย', deposit:'รับมัดจำแล้ว', linked:'พบใบเสร็จชำระครบ', fullValue:'พบใบเสร็จยอดเต็มหลายใบ · รอตรวจ', review:'รอตรวจ'};
+  title.textContent = labels[audit.status];
+  wrapper.append(title);
+  const balance = document.createElement('div');
+  if (audit.remainingCents != null) {
+    balance.textContent = audit.remainingCents < 0
+      ? 'รอตรวจ · ยอดรับสูงกว่า QT ' + money.format(-audit.remainingCents / 100) + ' บาท (ไม่รวม VAT)'
+      : audit.remainingCents === 0 ? 'ชำระครบ · คงเหลือ 0.00 บาท (ไม่รวม VAT)' :
+        'คงเหลือ ' + money.format(audit.remainingCents / 100) + ' บาท (ไม่รวม VAT)';
+  } else if (audit.status !== 'linked') {
+    balance.textContent = 'รอตรวจยอดคงเหลือ';
+  }
+  wrapper.append(balance);
+  if (!audit.installments.length && !audit.pending.length) return wrapper;
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'ดูงวดและเอกสาร';
+  details.append(summary, documentLink(audit.quote));
+  const list = document.createElement('ul');
+  for (const [index, row] of audit.installments.entries()) {
+    const item = document.createElement('li');
+    const stages = {deposit:'มัดจำ', balance:'งวดถัดไป', installment:'งวดที่ ' + (index + 1), receipt:'ใบเสร็จ'};
+    item.append(stages[row.stage] + ' · ชำระแล้ว · ', documentLink(row));
+    if (row.date) item.append(' · ' + row.date);
+    item.append(row.netCents == null ? ' · รอตรวจยอดเฉพาะ QT' :
+      ' · ' + money.format(row.netCents / 100) + ' บาท (ไม่รวม VAT)');
+    for (const doc of row.sources) item.append(' · ', documentLink(doc));
+    list.append(item);
+  }
+  for (const doc of audit.pending) {
+    const item = document.createElement('li');
+    item.append('รอตรวจการชำระ · ', documentLink(doc));
+    list.append(item);
+  }
+  details.append(list);
+  wrapper.append(details);
+  return wrapper;
+}
+
 export function createSaleSuccess(request, canonicalSeller, beginLoading, readCache, showReceiptProducts, readReceiptReport) {
   const sellerOf = row => canonicalSeller(row.seller) || missingSeller;
   let data;
@@ -70,7 +125,8 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     const filtered = data.rows.filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
-      [row.customer, row.number].some(value => value.toLowerCase().includes(term)));
+      [row.customer, row.number, ...(row.paymentAudit?.installments ?? []).map(item => item.number)]
+        .some(value => value.toLowerCase().includes(term)));
     const selected = sellerNames.filter(name => selectedSellers.has(name));
     $('success-seller-summary').textContent = selected.length ? `เลือก ${thaiNumber.format(selected.length)} คน` : 'ทุกคน';
     const selectedLabel = $('success-selected');
@@ -121,9 +177,27 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
       return links;
     }
     renderTable('success-quotes', detail.slice(page * pageSize, (page + 1) * pageSize).map(row =>
-      [row.number, row.date, row.customer, sellerOf(row), outcomes[row.outcome], row.status,
-        receiptLinks(row),
-        receiptNet(row.receiptNetCents)]));
+      [row.paymentAudit ? documentLink(row.paymentAudit.quote) : row.number, row.date, row.customer,
+        sellerOf(row), outcomes[row.outcome], row.status, receiptLinks(row),
+        receiptNet(row.receiptNetCents), paymentDetails(row.paymentAudit)]));
+    const unlinked = (data.unlinkedReceipts ?? []).filter(row =>
+      (!year.value || row.date.startsWith(year.value + '-')) &&
+      (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
+      (!term || row.number.toLowerCase().includes(term)));
+    $('success-unlinked-count').textContent = 'ใบเสร็จรอตรวจ QT (' + thaiNumber.format(unlinked.length) + ')';
+    renderTable('success-unlinked', unlinked.map(row => {
+      const refs = document.createDocumentFragment();
+      for (const [index, source] of row.sources.entries()) {
+        if (index) refs.append(' · ');
+        refs.append(documentLink(source));
+      }
+      if (row.unresolvedQuotes?.length) {
+        if (row.sources.length) refs.append(' · ');
+        refs.append('เลข QT ที่ระบุ: ' + row.unresolvedQuotes.join(', '));
+      }
+      return [sellerOf(row), row.date, documentLink({...row, type:'9'}),
+        refs.childNodes.length ? refs : '—', 'รอตรวจ QT'];
+    }));
     $('success-prev').disabled = page === 0;
     $('success-next').disabled = page + 1 >= pages;
     $('success-page').textContent = detail.length ? `หน้า ${page + 1} จาก ${pages} · ${thaiNumber.format(detail.length)} ใบ` : 'ไม่มีใบเสนอราคาที่ตรงตัวกรอง';
