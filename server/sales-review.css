@@ -246,3 +246,12 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 }
 @keyframes receipt-loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .receipt-loading::before { animation: none; } }
+
+/* Match the table treatment in the CRM shell. */
+.scroll { border: 1px solid #d6e1ed; border-radius: 10px; }
+.scroll :is(th, td) { vertical-align: top; line-height: 1.45; }
+.scroll th { background: #e8f1fa; z-index: 1; }
+.scroll tbody tr:nth-child(even) { background: #f5f8fc; }
+.scroll tbody tr:is(:hover, :focus-within) { background: #edf5fd; }
+.scroll :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll td.num { white-space: nowrap; }

@@ -233,3 +233,32 @@ body.dashboard-detail-open #report::after {
 #receipt-products::backdrop { background: #152d4880; }
 #receipt-products form { float: inline-end; }
 #receipt-products li { margin-block: .4rem; overflow-wrap: anywhere; }
+
+/* Keep report rows easy to scan and numeric columns comparable. */
+:is(.success-table, .audit-scroll) { border: 1px solid #d6e1ed; border-radius: 10px; }
+:is(.success-table, .audit-scroll) :is(th, td) { line-height: 1.45; vertical-align: top; }
+:is(.success-table, .audit-scroll) th { z-index: 1; text-wrap: balance; }
+:is(.success-table, .audit-scroll) tbody tr:nth-child(even) { background: #f5f8fc; }
+:is(.success-table, .audit-scroll) tbody tr:is(:hover, :focus-within) { background: #edf5fd; }
+:is(.success-table, .audit-scroll, #quote-payment-dialog) a { color: #17558a; text-underline-offset: .16em; }
+.table-number { font-variant-numeric: tabular-nums; }
+.success-table .table-number, .success-table table:has(#project-rows) tr > :last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.success-table :has(#success-team) thead th:not(:first-child) { text-align: right; }
+.table-secondary { color: #4d647b; font-size: .86em; line-height: 1.45; margin-top: .15rem; }
+.quote-table { min-width: 48rem; }
+.quote-table td:nth-child(2) { min-width: 10rem; }
+.quote-state { display: inline-block; padding: .12rem .48rem; border-radius: .4rem; background: #e8f0fa; color: #1a4974; font-weight: 650; white-space: nowrap; }
+.quote-state:is(.quote-state-won, .quote-state-linked, .quote-state-confirmed) { background: #e3f3ec; color: #205a43; }
+.quote-state:is(.quote-state-review, .quote-state-fullValue, .quote-state-deposit) { background: #fff3d5; color: #684800; }
+.quote-state-lost { background: #fbe9e9; color: #842e38; }
+.quote-balance { max-width: 18rem; }
+.quote-detail-button { white-space: nowrap; min-height: 38px; padding: .35rem .65rem; background: #edf4fd; color: #154d80; border: 1px solid #b9cfe7; }
+#quote-payment-dialog { width: min(44rem, calc(100% - 1.5rem)); max-height: 85dvh; overflow: auto; padding: 1.15rem; border: 1px solid #d6e1ed; border-radius: 14px; color: #172a40; }
+#quote-payment-dialog::backdrop { background: #172a4066; }
+.quote-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; padding: 0 0 .55rem; min-height: 0; }
+.quote-dialog-header h2 { margin: 0; font-size: 1.2rem; }
+.quote-installments { list-style: none; padding: 0; margin: .75rem 0; display: grid; gap: .55rem; }
+.quote-installments li { background: #f5f8fc; border: 1px solid #dce7f1; border-radius: .6rem; padding: .65rem; }
+.quote-installment-heading, .quote-documents { display: flex; flex-wrap: wrap; gap: .35rem .85rem; align-items: baseline; }
+.quote-installment-heading { justify-content: space-between; }
+.quote-documents { margin-top: .35rem; font-size: .9em; }

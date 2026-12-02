@@ -13,8 +13,11 @@ function renderTable(target, records) {
   const body = document.createDocumentFragment();
   for (const record of records) {
     const row = document.createElement('tr');
-    for (const value of record) {
+    for (const [index, value] of record.entries()) {
       const cell = document.createElement('td');
+      if (target === 'success-team' && index > 0 || target === 'success-quotes' && index === 3) {
+        cell.classList.add('table-number');
+      }
       if (value instanceof Node) cell.append(value);
       else cell.textContent = value || '—';
       row.append(cell);
@@ -58,14 +61,16 @@ function documentLink(doc) {
   return link;
 }
 
-function paymentDetails(audit) {
+function paymentSummary(audit) {
   if (!audit) return '—';
   const wrapper = document.createElement('div');
   const title = document.createElement('strong');
   const labels = {confirmed:'ยืนยันแบ่งจ่าย', deposit:'รับมัดจำแล้ว', linked:'พบใบเสร็จชำระครบ', fullValue:'พบใบเสร็จยอดเต็มหลายใบ · รอตรวจ', review:'รอตรวจ'};
+  title.className = 'quote-state quote-state-' + audit.status;
   title.textContent = labels[audit.status];
   wrapper.append(title);
   const balance = document.createElement('div');
+  balance.className = 'table-secondary quote-balance';
   if (audit.remainingCents != null) {
     balance.textContent = audit.remainingCents < 0
       ? 'รอตรวจ · ยอดรับสูงกว่า QT ' + money.format(-audit.remainingCents / 100) + ' บาท (ไม่รวม VAT)'
@@ -74,21 +79,32 @@ function paymentDetails(audit) {
   } else if (audit.status !== 'linked') {
     balance.textContent = 'รอตรวจยอดคงเหลือ';
   }
-  wrapper.append(balance);
+  if (balance.textContent) wrapper.append(balance);
+  return wrapper;
+}
+
+function paymentDetails(audit) {
+  if (!audit) return document.createTextNode('');
+  const wrapper = document.createElement('div');
+  wrapper.append(paymentSummary(audit));
   if (!audit.installments.length && !audit.pending.length) return wrapper;
-  const details = document.createElement('details');
-  const summary = document.createElement('summary');
-  summary.textContent = 'ดูงวดและเอกสาร';
-  details.append(summary, documentLink(audit.quote));
   const list = document.createElement('ul');
+  list.className = 'quote-installments';
   for (const [index, row] of audit.installments.entries()) {
     const item = document.createElement('li');
     const stages = {deposit:'มัดจำ', balance:'งวดถัดไป', installment:'งวดที่ ' + (index + 1), receipt:'ใบเสร็จ'};
-    item.append(stages[row.stage] + ' · ชำระแล้ว · ', documentLink(row));
-    if (row.date) item.append(' · ' + row.date);
-    item.append(row.netCents == null ? ' · รอตรวจยอดเฉพาะ QT' :
-      ' · ' + money.format(row.netCents / 100) + ' บาท (ไม่รวม VAT)');
-    for (const doc of row.sources) item.append(' · ', documentLink(doc));
+    const heading = document.createElement('div');
+    heading.className = 'quote-installment-heading';
+    const amount = document.createElement('strong');
+    amount.className = 'table-number';
+    amount.textContent = row.netCents == null ? 'รอตรวจยอดเฉพาะ QT' : money.format(row.netCents / 100) + ' บาท';
+    heading.append(stages[row.stage] + ' · ชำระแล้ว', amount);
+    const docs = document.createElement('div');
+    docs.className = 'quote-documents';
+    docs.append(documentLink(row));
+    for (const doc of row.sources) docs.append(documentLink(doc));
+    if (row.date) docs.append(document.createTextNode(row.date));
+    item.append(heading, docs);
     list.append(item);
   }
   for (const doc of audit.pending) {
@@ -96,8 +112,7 @@ function paymentDetails(audit) {
     item.append('รอตรวจการชำระ · ', documentLink(doc));
     list.append(item);
   }
-  details.append(list);
-  wrapper.append(details);
+  wrapper.append(list);
   return wrapper;
 }
 
@@ -176,10 +191,43 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
       }
       return links;
     }
-    renderTable('success-quotes', detail.slice(page * pageSize, (page + 1) * pageSize).map(row =>
-      [row.paymentAudit ? documentLink(row.paymentAudit.quote) : row.number, row.date, row.customer,
-        sellerOf(row), outcomes[row.outcome], row.status, receiptLinks(row),
-        receiptNet(row.receiptNetCents), paymentDetails(row.paymentAudit)]));
+    function stacked(primary, secondary) {
+      const cell = document.createElement('div');
+      const note = document.createElement('div');
+      note.className = 'table-secondary';
+      note.textContent = secondary;
+      cell.append(primary, note);
+      return cell;
+    }
+    function openQuote(row) {
+      $('quote-payment-title').textContent = row.number;
+      const content = $('quote-payment-content');
+      const heading = stacked(row.customer, sellerOf(row) + ' · ' + row.date);
+      const sourceStatus = document.createElement('p');
+      sourceStatus.className = 'table-secondary';
+      sourceStatus.textContent = 'สถานะ FlowAccount · ' + row.status;
+      const linked = receiptLinks(row);
+      const related = document.createElement('div');
+      related.className = 'quote-documents';
+      if (linked) related.append(linked);
+      if (row.paymentAudit) related.prepend(documentLink(row.paymentAudit.quote));
+      content.replaceChildren(heading, sourceStatus, paymentDetails(row.paymentAudit), related);
+      $('quote-payment-dialog').showModal();
+    }
+    renderTable('success-quotes', detail.slice(page * pageSize, (page + 1) * pageSize).map(row => {
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'quote-detail-button';
+      action.textContent = 'ดูเอกสาร';
+      action.setAttribute('aria-label', 'ดูเอกสาร ' + row.number);
+      action.onclick = () => openQuote(row);
+      const result = document.createElement('span');
+      result.className = 'quote-state quote-state-' + row.outcome;
+      result.textContent = outcomes[row.outcome];
+      return [stacked(row.paymentAudit ? documentLink(row.paymentAudit.quote) : row.number, row.date),
+        stacked(row.customer, sellerOf(row)), result, salesNet(row.receiptNetCents),
+        paymentSummary(row.paymentAudit), action];
+    }));
     const unlinked = (data.unlinkedReceipts ?? []).filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&

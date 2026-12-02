@@ -57,6 +57,13 @@
 </div>
 </section>
 </section>
+<dialog id="quote-payment-dialog" aria-labelledby="quote-payment-title">
+  <header class="quote-dialog-header">
+    <h2 id="quote-payment-title"></h2>
+    <form method="dialog"><button>ปิด</button></form>
+  </header>
+  <div id="quote-payment-content"></div>
+</dialog>
 <dialog id="receipt-products" aria-labelledby="receipt-products-title">
 <form method="dialog"><button>ปิด</button></form>
 <h2 id="receipt-products-title">รายละเอียดสินค้า</h2>
@@ -111,7 +118,7 @@
 <span id="success-page" role="status"></span>
 </div>
 <div class="success-table" tabindex="0" aria-label="รายละเอียดใบเสนอราคา">
-<table><thead><tr><th scope="col">เลขใบเสนอราคา</th><th scope="col">วันที่</th><th scope="col">ลูกค้า</th><th scope="col">เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col">สถานะ FlowAccount</th><th scope="col">เอกสารอ้างอิง / สถานะการเชื่อม</th><th scope="col">ยอดใบเสร็จที่เชื่อมกับ QT (ไม่รวม VAT)</th><th scope="col">สถานะงวดและยอดคงเหลือ</th></tr></thead><tbody id="success-quotes"></tbody></table>
+<table class="quote-table"><thead><tr><th scope="col">ใบเสนอราคา</th><th scope="col">ลูกค้า / เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col" class="table-number">ยอด RE ที่เชื่อม <span class="table-secondary">(ไม่รวม VAT)</span></th><th scope="col">การชำระ</th><th scope="col">รายละเอียด</th></tr></thead><tbody id="success-quotes"></tbody></table>
 </div>
 <details>
   <summary id="success-unlinked-count">ใบเสร็จรอตรวจ QT</summary>
