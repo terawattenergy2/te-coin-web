@@ -324,7 +324,8 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
       $('success-selected').hidden = true;
       $('success-selected').textContent = '';
       query.value = outcome.value = status.textContent = $('success-page').textContent = $('success-receipt-date').textContent = '';
-      for (const id of ['success-metrics', 'success-team', 'success-quotes']) $(id).replaceChildren();
+      for (const id of ['success-metrics', 'success-team', 'success-quotes', 'success-unlinked']) $(id).replaceChildren();
+      $('success-unlinked-count').textContent = 'ใบเสร็จรอตรวจ QT';
       $('success-prev').disabled = $('success-next').disabled = true;
     },
   };
