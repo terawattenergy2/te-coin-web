@@ -35,7 +35,7 @@
   const chartSources = {
     overview: ['ยอดและจำนวนใบเสร็จใช้ตัวกรองรายงาน ลูกค้าและเซลส์นับตามชื่อในใบเสร็จ'],
     trend: ['จัดกลุ่มตามวันที่เอกสารใบเสร็จ เลือกแสดงรายสัปดาห์ รายเดือน หรือรายปีได้'],
-    categories: ['ยอดแยกตามหมวดที่ CRM จัดจากชื่อสินค้า และใช้ช่วงเวลาที่เลือกเหนือกราฟ'],
+    categories: ['ยอดแยกตามหมวดที่ CRM จัดจากชื่อสินค้า และใช้ตัวกรองรายงานด้านบน'],
     bu: ['จัดกลุ่มเป็น Inverter, PV (แผง), Tlock และ TCable จากชื่อสินค้าและหมวดที่ CRM จัดไว้'],
     customers: ['จัดอันดับจากยอดสุทธิของใบเสร็จตามชื่อลูกค้าในเอกสาร ภายใต้ตัวกรองรายงาน'],
     sellers: ['จัดอันดับจากยอดสุทธิของใบเสร็จตามชื่อเซลส์ในเอกสาร โดยใช้ชื่อที่ยืนยันรวมในหน้าตรวจสอบข้อมูล'],
@@ -45,7 +45,7 @@
   section.innerHTML = `
     <div class="dashboard-heading"><div class="source-heading"><h2>ภาพรวมยอดขาย</h2>${source('overview', 'ภาพรวมยอดขาย')}</div>
       <div class="dashboard-actions">
-        <label class="dashboard-frequency">ช่วงเวลา<select id="dashboardPeriod">
+        <label class="dashboard-frequency">จัดกลุ่มแนวโน้มและ BU<select id="dashboardPeriod">
           <option value="month">รายเดือน</option><option value="week">รายสัปดาห์ (จันทร์–อาทิตย์)</option>
           <option value="year">รายปี</option>
         </select></label>
@@ -153,7 +153,8 @@
   function renderFilterSummary() {
     const fields = [
       ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
-      ['year', 'ปี'], ['month', 'เดือน'], ['product', 'สินค้า'], ['search', 'ค้นหา'],
+      ['year', 'ปี'], ['month', 'เดือน'], ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
+      ['product', 'สินค้า'], ['search', 'ค้นหา'],
     ];
     const active = fields.flatMap(([id, label]) => {
       const control = $(id);
@@ -167,7 +168,6 @@
       <span class="dashboard-filter-chip"><strong>ฐานยอด</strong> ${E(basis)}</span>`;
   }
 
-  let selectedCategoryPeriod;
   let reports;
   let detailKey;
   let receiptExport;
@@ -260,7 +260,6 @@
       return {id, serial, date, net: receiptSummary(lines).total, items, lookup:parent !== window && (!hasName || lines.some(row => row[5] !== unallocatedKey && rowQuantity(row).quantity == null) || lines.some(row => /มัดจำ|แบ่งจ่าย|แบ่งชำระ|ชำระงวด|ชำระส่วนที่เหลือ/i.test(row[21] || row[6]))) && /^\d{1,20}$/.test(id)};
     }).sort((a, b) => b.date.localeCompare(a.date) || b.serial.localeCompare(a.serial));
     const heading = key === otherCategory ? 'หมวดอื่น ๆ' : key;
-    const context = chart === 'categories' ? ` · ${selectedCategoryPeriod}` : '';
     const columns = ['เลขที่เอกสาร', 'วันที่ใบเสร็จ', 'ยอดสุทธิที่ใช้ในกราฟ (ไม่รวม VAT)'];
     receiptExport = () => [
       ['ใบเสร็จที่ใช้ในกราฟ', [columns, ...docs.map(doc => [doc.serial || doc.id, doc.date, doc.net])], [24, 18, 42]],
@@ -268,7 +267,7 @@
         (doc.lookup ? receiptItemCache.get(doc.id)?.items ?? doc.items : doc.items).map(item =>
           [doc.serial || doc.id, doc.date, item.name, item.quantity, item.unit, item.source ?? '']))], [24, 18, 56, 14, 14, 24]],
     ];
-    $('dashboardDetailTitle').textContent = `ใบเสร็จ · ${heading}${context}`;
+    $('dashboardDetailTitle').textContent = `ใบเสร็จ · ${heading}`;
     $('dashboardReceiptsBack').hidden = !fromDetail;
     $('dashboardDetailBody').innerHTML = `<p class="dashboard-caption">
       ${num(docs.length)} ใบ · รวม ${money(receiptSummary(rows).total)} บาท
@@ -373,7 +372,7 @@
     $('dashboardKpis').innerHTML = kpis.map(([label, total], index) =>
       `<div class="dashboard-kpi"><small>${E(label)}</small><strong>${index ? num(total) : money(total)}</strong></div>`).join('');
     $('dashboardTrend').innerHTML = trend(values);
-    const categories = new Map(periods.map(key => [key, aggregate(byPeriod.get(key), row => row[8])]));
+    const categories = aggregate(known, row => row[8]);
     const customerRows = known.filter(row => row[4]?.trim());
     const sellerRows = known.filter(row => row[3]?.trim());
     receiptGroups.customers = groupReceiptRows(customerRows, row => row[4].trim());
@@ -385,8 +384,8 @@
       trend: {headers: [periodLabel, 'ยอดสุทธิ (ไม่รวม VAT)', 'ใบเสร็จ', 'รายการ'], amountIndex: 1,
         rows: values.map(([key, amount]) => [key, amount, new Set(byPeriod.get(key).map(row => row[0])).size, byPeriod.get(key).length]),
         chart: trend(values, true)},
-      categories: {headers: [periodLabel, 'หมวดสินค้า', 'ยอดสุทธิ (ไม่รวม VAT)', 'ใบเสร็จ', 'รายการ'], amountIndex: 2,
-        rows: periods.flatMap(key => categories.get(key).map(group => [key, group.key, group.amount, group.docs.size, group.lines]))},
+      categories: {headers: ['หมวดสินค้า', 'ยอดสุทธิ (ไม่รวม VAT)', 'ใบเสร็จ', 'รายการ'], amountIndex: 1,
+        rows: categories.map(group => [group.key, group.amount, group.docs.size, group.lines])},
       customers: {headers: rankHeaders('ลูกค้า'), rows: rankRows(customers), amountIndex: 2},
       sellers: {headers: rankHeaders('เซลส์'), rows: rankRows(sellers), amountIndex: 2},
     };
@@ -395,24 +394,9 @@
       reports[key].chart = bars(groups.slice(0, 10), label, key);
       $(key === 'customers' ? 'dashboardCustomers' : 'dashboardSellers').innerHTML = reports[key].chart;
     }
-    $('dashboardCategories').innerHTML = periods.length ? `
-      <label class="dashboard-frequency">ช่วงเวลาของกราฟหมวดสินค้า<select id="dashboardCategoryPeriod">
-        ${periods.map(key => `<option value="${E(key)}">${E(key)}</option>`).join('')}
-      </select></label>
-      <div id="dashboardCategoryChart"></div>` : '<p class="muted">ไม่มีข้อมูลตามตัวกรอง</p>';
-    const categoryPeriod = $('dashboardCategoryPeriod');
-    const draw = () => {
-      selectedCategoryPeriod = categoryPeriod?.value;
-      const groups = categories.get(selectedCategoryPeriod) || [];
-      receiptGroups.categories = groupReceiptRows(byPeriod.get(selectedCategoryPeriod) ?? [], row => row[8]);
-      reports.categories.chart = pie(groups);
-      if (categoryPeriod) $('dashboardCategoryChart').innerHTML = reports.categories.chart;
-    };
-    if (categoryPeriod) {
-      if (categories.has(selectedCategoryPeriod)) categoryPeriod.value = selectedCategoryPeriod;
-      categoryPeriod.onchange = draw;
-    }
-    draw();
+    receiptGroups.categories = groupReceiptRows(known, row => row[8]);
+    reports.categories.chart = pie(categories);
+    $('dashboardCategories').innerHTML = reports.categories.chart;
     $('dashboardExport').onclick = () => {
       const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis, ['ช่วงเวลา', $('dashboardPeriod').selectedOptions[0].textContent],
         ['ตัวกรอง', filterSummary.textContent.trim().replace(/\s+/g, ' ')]], [48, 66]];
