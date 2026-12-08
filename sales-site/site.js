@@ -50,6 +50,7 @@ const reviewViews = $('review-views');
 let selectedReview = 'products';
 let sellerAliases = new Map();
 let rawReport;
+const sourceReports = new Map();
 let productGroups = new Map();
 let productGroupVersion = 0;
 let editingProduct;
@@ -68,6 +69,10 @@ const originalProjectBasis = $('project-basis').textContent;
 sourceTabs.addEventListener('click', async event => {
   const source = event.target.closest('button')?.dataset.source;
   if (!source || source === selectedSource) return;
+  if (sourceReports.has(source)) {
+    useSourceReport(source, sourceReports.get(source));
+    return;
+  }
   const epoch = loginEpoch;
   const finish = beginLoading('source', 'กำลังสลับแหล่งข้อมูล', 'กำลังอ่านเอกสารจาก FlowAccount');
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = true;
@@ -77,7 +82,7 @@ sourceTabs.addEventListener('click', async event => {
     if (epoch === loginEpoch) for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   }
 });
-const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, beginLoading, readCachedQuotes, showReceiptProducts, () => rawReport?.dataset);
+const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, readCachedQuotes, showReceiptProducts, () => rawReport?.dataset);
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
@@ -103,10 +108,10 @@ function cacheQuotes(data) {
   }
 }
 
-async function loadQuotes() {
+async function loadQuotes(refresh = false) {
   if (quotePending) return quotePending;
   const epoch = loginEpoch;
-  const request = reportRequest('sale-success').then(json).then(data => {
+  const request = reportRequest('sale-success', 'GET', undefined, undefined, selectedSource, refresh).then(json).then(data => {
     if (epoch === loginEpoch) {
       quoteNamesLoaded = true;
       cacheQuotes(data);
@@ -159,6 +164,7 @@ for (const [value, label] of labels) $('audit-filter').add(new Option(label, val
 
 const projectMoney = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
 let projectRows = [];
+let projectDataset;
 
 async function showReceiptProducts(number) {
   if (invoiceMode()) {
@@ -229,6 +235,7 @@ async function showReceiptProducts(number) {
 
 function renderProjects() {
   const dataset = rawReport?.dataset;
+  projectDataset = dataset;
   $('project-basis').textContent = invoiceMode()
     ? 'ยอดสุทธิทั้งใบไม่รวม VAT ตามโปรเจกต์และวันที่ในใบกำกับภาษีที่ยังมีผล'
     : originalProjectBasis;
@@ -311,13 +318,19 @@ function showView(view) {
   $('report').hidden = reviewing || measuring;
   frame.hidden = projects;
   $('projects').hidden = !projects;
-  if (projects) renderProjects();
+  if (projects && projectDataset !== rawReport?.dataset) renderProjects();
   success.hidden = !measuring;
   reviewPanel.hidden = !reviewing;
   if (reviewing) showReview(selectedReview);
   if (view === 'dashboard' && !auditRows) loadAudit();
-  if (measuring) saleSuccess.open();
-  if (!reviewing && !measuring && !projects) showReportView();
+  if (measuring) {
+    saleSuccess.regroup();
+    saleSuccess.open();
+  }
+  if (!reviewing && !measuring && !projects) {
+    if (rawReport && !frame.hasAttribute('srcdoc')) setReportFrame();
+    else showReportView();
+  }
 }
 
 function showReview(view) {
@@ -568,7 +581,7 @@ function tokenRequest(grant, body) {
   return fetch(authUrl + '/auth/v1/token?grant_type=' + grant, {method:'POST',
     headers:{apikey:publishableKey,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(json);
 }
-async function reportRequest(route, method = 'GET', id, payload, source = selectedSource) {
+async function reportRequest(route, method = 'GET', id, payload, source = selectedSource, refresh = false) {
   if (!session?.access_token) throw Error('กรุณาเข้าสู่ระบบ');
   if (session.expires_at * 1000 <= Date.now() + 30000) {
     const epoch = loginEpoch;
@@ -578,6 +591,7 @@ async function reportRequest(route, method = 'GET', id, payload, source = select
     if (epoch !== loginEpoch || !session) throw Error('กรุณาเข้าสู่ระบบ');
   }
   const params = new URLSearchParams({route});
+  if (refresh) params.set('refresh', '1');
   if (id) params.set('id', id);
   if (source === 'invoices') params.set('source', source);
   const headers = {Authorization:'Bearer '+session.access_token};
@@ -603,6 +617,7 @@ function showLogin(message = '') {
   selectedReview = 'products';
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = quotePending = undefined;
+  sourceReports.clear();
   for (const id of ['project-name', 'project-from', 'project-to']) $(id).value = '';
   $('projects').hidden = true;
   renderProjects();
@@ -653,6 +668,22 @@ function setReportFrame() {
   const groupedHtml = html.replace(datasetPattern, (_, start, original, end) => start + payload + end);
   frame.srcdoc = groupedHtml.replace(/<head>/i, '<head><meta name="crm-report" content="all-brands"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'">');
 }
+function useSourceReport(source, report) {
+  selectedSource = source;
+  $('receipt-refresh-note').hidden = invoiceMode();
+  for (const button of sourceTabs.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.source === source));
+  }
+  rawReport = report;
+  if (selectedView === 'success') saleSuccess.regroup();
+  if (auditRows && selectedView === 'review') renderAudit();
+  sellerReview.addNames(report.dataset.rows.map(row => row[3]));
+  if (selectedView === 'sales' || selectedView === 'dashboard') setReportFrame();
+  else frame.removeAttribute('srcdoc');
+  frame.hidden = false;
+  views.hidden = false;
+  showView(selectedView);
+}
 async function openReport(source = selectedSource) {
   const epoch = loginEpoch;
   const productVersion = productGroupVersion;
@@ -677,19 +708,9 @@ async function openReport(source = selectedSource) {
       productGroups = new Map(productResult.groups.map(group => [group.productKey, group]));
     }
     if ((dataset.meta.source ?? 'receipts') !== source) throw Error('รายงานแหล่งข้อมูลนี้ยังไม่พร้อมใช้งาน');
-    selectedSource = source;
-    $('receipt-refresh-note').hidden = invoiceMode();
-    for (const button of sourceTabs.querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.source === source));
-    }
-    rawReport = {html, dataset};
-    saleSuccess.regroup();
-    if (auditRows) renderAudit();
-    sellerReview.addNames(dataset.rows.map(row => row[3]));
-    setReportFrame();
-    frame.hidden = false;
-    views.hidden = false;
-    showView(selectedView);
+    const report = {html, dataset};
+    sourceReports.set(source, report);
+    useSourceReport(source, report);
     $('logout').hidden = false;
     setLoginVisible(false);
     status([groupResult.error && 'โหลดกลุ่มชื่อเซลส์ไม่ได้', productResult.error && 'โหลดหมวดสินค้าที่บันทึกไว้ไม่ได้'].filter(Boolean).join(' · '));

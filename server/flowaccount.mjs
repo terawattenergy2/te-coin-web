@@ -63,14 +63,35 @@ async function flow(path){
 }
 let invoiceReport;
 let invoicePending;
-async function invoiceData(flow, refresh = false) {
- if (!invoicePending && (refresh || !invoiceReport || Date.now() - Date.parse(invoiceReport.meta.loadedAt) >= 300000)) {
-  invoicePending = loadInvoiceReview(flow).then(data => (invoiceReport = data)).finally(() => { invoicePending = undefined; });
+async function invoiceData(refresh = false) {
+ if (!refresh && invoiceReport && Date.now() - Date.parse(invoiceReport.meta.loadedAt) < 300000) return invoiceReport;
+ if (!invoicePending) {
+  invoicePending = (async () => {
+   const stored = hosted && !refresh ? await hostedReview.data('tax-invoices') : null;
+   if (stored) return JSON.parse(stored);
+   const data = await loadInvoiceReview(flow);
+   if (hosted) await hostedReview.saveSnapshot('tax-invoices', data);
+   return data;
+  })().then(data => (invoiceReport = data)).finally(() => { invoicePending = undefined; });
  }
- return invoicePending ? await invoicePending : invoiceReport;
+ return invoicePending;
 }
 let saleSuccessCache;
 let saleSuccessPending;
+async function saleSuccessData(refresh = false) {
+ if (!refresh && saleSuccessCache && Date.now() - Date.parse(saleSuccessCache.loadedAt) < 300000) return saleSuccessCache;
+ if (!saleSuccessPending) {
+  saleSuccessPending = (async () => {
+   const stored = hosted && !refresh ? await hostedReview.data('sale-success-v1') : null;
+   if (stored) return JSON.parse(stored);
+   const snapshot = hosted ? JSON.parse(await hostedReview.data()) : null;
+   const data = await loadSaleSuccess(flow, snapshot?.meta.receiptNetVersion === 1 ? snapshot.receiptTotals : [], {trace: true});
+   if (hosted) await hostedReview.saveSnapshot('sale-success-v1', data);
+   return data;
+  })().then(data => (saleSuccessCache = data)).finally(() => { saleSuccessPending = undefined; });
+ }
+ return saleSuccessPending;
+}
 const reportPath = config.FLOWACCOUNT_SALES_REVIEW_PATH || new URL('./sales-review-paid-receipts-private.html', import.meta.url);
 const hostedReview = createHostedReview({
  flow, url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source,
@@ -327,9 +348,19 @@ export async function handler(req,res){
  const u=new URL(req.url,'http://localhost');const route=u.pathname.replace('/integration/flowaccount','');
  if(!u.pathname.startsWith('/integration/flowaccount/'))return reply(404,{message:'Not found'});
  if(environment !== 'v1' || !source || !sb || !config.SUPABASE_PUBLISHABLE_KEY) return reply(503,{message:'TeraCoin ต้องเชื่อม FlowAccount Production ใน .env.flowaccount'});
- if (hosted && route === '/sales-review/cron' && req.method === 'GET') {
+ if (hosted && ['/sales-review/cron', '/sales-review/cron-invoices', '/sales-review/cron-sale-success'].includes(route) && req.method === 'GET') {
   if (!validCron(req.headers.authorization, config.CRON_SECRET)) return reply(401, {message: 'Unauthorized'});
-  try { return reply(200, await hostedReview.refresh()); }
+  try {
+   if (route.endsWith('cron-invoices')) {
+    const data = await invoiceData(true);
+    return reply(200, {loadedAt: data.meta.loadedAt});
+   }
+   if (route.endsWith('cron-sale-success')) {
+    const data = await saleSuccessData(true);
+    return reply(200, {loadedAt: data.loadedAt});
+   }
+   return reply(200, await hostedReview.refresh());
+  }
   catch (error) { return reply(502, {message: error.message || 'ดึงรายงานยอดขายไม่สำเร็จ'}); }
  }
  // Exact-tax signup lookup provides the requested contact fields; it never
@@ -436,15 +467,16 @@ export async function handler(req,res){
   }
   if (req.method === 'GET' && route === '/sales-review/sale-success') {
    if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
-   if (!saleSuccessPending && (!saleSuccessCache || Date.now() - Date.parse(saleSuccessCache.loadedAt) >= 300000)) {
-    saleSuccessPending = (async () => {
-     const snapshot = hosted ? JSON.parse(await hostedReview.data()) : null;
-     return loadSaleSuccess(flow, snapshot?.meta.receiptNetVersion === 1 ? snapshot.receiptTotals : [], {trace: true});
-    })()
-     .then(data => (saleSuccessCache = data))
-     .finally(() => { saleSuccessPending = undefined; });
+   const data = await saleSuccessData(u.searchParams.get('refresh') === '1');
+   // Stream the larger private report through the Vercel response.
+   res.statusCode = 200;
+   const {rows, ...metadata} = data;
+   res.write(JSON.stringify(metadata).slice(0, -1) + ',"rows":[');
+   for (let start = 0; start < rows.length; start += 100) {
+    const chunk = JSON.stringify(rows.slice(start, start + 100)).slice(1, -1);
+    if (!res.write((start ? ',' : '') + chunk)) await new Promise(resolve => res.once('drain', resolve));
    }
-   return reply(200, saleSuccessPending ? await saleSuccessPending : saleSuccessCache);
+   return res.end(']}');
   }
   if (req.method === 'GET' && route === '/sales-review/product-audit') {
    if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
@@ -598,7 +630,7 @@ export async function handler(req,res){
   if (route === '/sales-review/refresh') {
    if (u.searchParams.get('source') === 'invoices' && req.method === 'POST') {
     if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
-    const data = await invoiceData(flow, true);
+    const data = await invoiceData(true);
     return reply(200, {state: 'succeeded', finishedAt: data.meta.loadedAt});
    }
    if (req.method === 'GET') return reply(200, hosted ? await hostedReview.status() : reviewSync.status());
@@ -613,7 +645,7 @@ export async function handler(req,res){
    if (invoiceMode) {
     if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
     const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
-    const data = await invoiceData(flow);
+    const data = await invoiceData();
     html = template.replace('__DATA__', () => JSON.stringify(data).replace(/</g, '\\u003c'));
    } else if (hosted) {
     const data = await hostedReview.data();

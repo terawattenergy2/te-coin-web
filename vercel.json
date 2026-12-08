@@ -15,6 +15,14 @@
     {
       "path": "/integration/flowaccount/sales-review/cron",
       "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/integration/flowaccount/sales-review/cron-invoices",
+      "schedule": "10 20 * * *"
+    },
+    {
+      "path": "/integration/flowaccount/sales-review/cron-sale-success",
+      "schedule": "20 20 * * *"
     }
   ]
 }

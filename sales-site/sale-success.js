@@ -116,7 +116,7 @@ function paymentDetails(audit) {
   return wrapper;
 }
 
-export function createSaleSuccess(request, canonicalSeller, beginLoading, readCache, showReceiptProducts, readReceiptReport) {
+export function createSaleSuccess(request, canonicalSeller, readCache, showReceiptProducts, readReceiptReport) {
   const sellerOf = row => canonicalSeller(row.seller) || missingSeller;
   let data;
   let pending = false;
@@ -136,7 +136,6 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
   const receiptBasis = $('success-basis').textContent;
 
   function render() {
-    if (!data) return;
     const term = query.value.trim().toLowerCase();
     const receiptReport = readReceiptReport();
     const invoiceMode = receiptReport?.meta?.source === 'invoices';
@@ -153,7 +152,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     $('success-linked-header').textContent = (invoiceMode ? 'ยอด INV' : 'ยอด RE') + ' ที่เชื่อม (ไม่รวม VAT)';
     $('success-payment-header').textContent = invoiceMode ? 'ใบกำกับภาษี' : 'การชำระ';
     $('success-unlinked-panel').hidden = invoiceMode;
-    const filtered = data.rows.filter(row =>
+    const filtered = (data?.rows ?? []).filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
       [row.customer, row.number, ...(invoiceMode ? linkedInvoices(row) : row.paymentAudit?.installments ?? []).map(item => item.number)]
@@ -167,8 +166,8 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     const sales = receiptReport ? summarizeReceiptSales(receiptReport.receiptTotals ?? [], canonicalSeller, year.value, selectedSellers) : null;
     $('success-receipt-date').textContent = receiptReport?.meta?.loaded
       ? 'ข้อมูลยอดขายตาม' + (invoiceMode ? 'ใบกำกับภาษี' : 'ใบเสร็จ') + ' ณ ' + receiptReport.meta.loaded : '';
-    const metrics = [['ใบเสนอราคา', thaiNumber.format(total.total)], ...Object.entries(outcomes).map(([key, label]) =>
-      [label, `${thaiNumber.format(total[key])} · ${total.total ? percent.format(total[key] / total.total) : '—'}`])];
+    const metrics = [['ใบเสนอราคา', data ? thaiNumber.format(total.total) : '—'], ...Object.entries(outcomes).map(([key, label]) =>
+      [label, `${data ? thaiNumber.format(total[key]) : '—'} · ${total.total ? percent.format(total[key] / total.total) : '—'}`])];
     metrics.push([$('success-sales-header').textContent, salesNet(sales?.total)]);
     $('success-metrics').replaceChildren(...metrics.map(([label, value]) => {
       const card = document.createElement('div');
@@ -252,7 +251,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
         stacked(row.customer, sellerOf(row)), result, salesNet(invoiceMode ? linkedInvoiceTotal(row) : row.receiptNetCents),
         invoiceMode ? (linkedInvoices(row).length ? linkedInvoices(row).length + ' ใบ' : 'ยังไม่พบใบกำกับอ้างอิง') : paymentSummary(row.paymentAudit), action];
     }));
-    const unlinked = (data.unlinkedReceipts ?? []).filter(row =>
+    const unlinked = (data?.unlinkedReceipts ?? []).filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
       (!term || row.number.toLowerCase().includes(term)));
@@ -272,7 +271,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     }));
     $('success-prev').disabled = page === 0;
     $('success-next').disabled = page + 1 >= pages;
-    $('success-page').textContent = detail.length ? `หน้า ${page + 1} จาก ${pages} · ${thaiNumber.format(detail.length)} ใบ` : 'ไม่มีใบเสนอราคาที่ตรงตัวกรอง';
+    $('success-page').textContent = detail.length ? `หน้า ${page + 1} จาก ${pages} · ${thaiNumber.format(detail.length)} ใบ` : (data ? 'ไม่มีใบเสนอราคาที่ตรงตัวกรอง' : 'กำลังรอข้อมูลใบเสนอราคา');
   }
 
   function useReport(next) {
@@ -290,7 +289,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     return `ข้อมูล ณ ${bangkokDate.format(new Date(data.loadedAt))} (เวลาไทย)`;
   }
 
-  async function load() {
+  async function load(refreshRequested = false) {
     if (pending) return;
     const requestEpoch = epoch;
     pending = true;
@@ -298,10 +297,9 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     const showingPrevious = Boolean(data);
     status.classList.toggle('success-updating', showingPrevious);
     status.textContent = showingPrevious ? reportTime() + ' · กำลังตรวจข้อมูลใหม่…' : '';
-    const finish = showingPrevious ? undefined : beginLoading('success', 'กำลังโหลด Sale Success',
-      'กำลังไล่เลขอ้างอิงใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จจาก FlowAccount');
+    if (!showingPrevious) status.textContent = 'กำลังโหลดการจับคู่เอกสารจาก FlowAccount · ยอดขายแสดงแล้ว';
     try {
-      const next = await request();
+      const next = await request(refreshRequested);
       if (requestEpoch !== epoch) return;
       if (!data || Date.parse(next.loadedAt) > Date.parse(data.loadedAt)) useReport(next);
       status.textContent = reportTime();
@@ -310,7 +308,6 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
         status.textContent = data ? reportTime() + ' · อัปเดตไม่สำเร็จ ' + error.message : error.message;
       }
     } finally {
-      finish?.();
       if (requestEpoch === epoch) {
         status.classList.remove('success-updating');
         pending = false;
@@ -368,7 +365,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
   }
   $('success-prev').onclick = () => { page--; render(); };
   $('success-next').onclick = () => { page++; render(); };
-  refresh.onclick = load;
+  refresh.onclick = () => load(true);
 
   return {
     open() {
@@ -376,9 +373,9 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
         const cached = readCache();
         if (cached) useReport(cached);
       }
-      load();
+      if (!data) { render(); load(); }
     },
-    regroup() { if (data) useReport(data); },
+    regroup() { if (data) useReport(data); else render(); },
     reset() {
       epoch++;
       status.classList.remove('success-updating');

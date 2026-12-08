@@ -28,6 +28,7 @@ export default async function handler(req, res) {
   if (['report', 'refresh'].includes(route) && url.searchParams.get('source') === 'invoices') {
     source.searchParams.set('source', 'invoices');
   }
+  if (route === 'sale-success' && url.searchParams.get('refresh') === '1') source.searchParams.set('refresh', '1');
   if (route === 'deposit' || route === 'receipt-items') {
     const id = url.searchParams.get('id');
     if (!/^\d{1,20}$/.test(id ?? '')) return res.status(400).json({message: 'รหัสใบเสร็จไม่ถูกต้อง'});

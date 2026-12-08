@@ -16,16 +16,16 @@ export function validCron(authorization, secret) {
 
 export function createHostedReview({ flow, url, key, source }) {
  const enabled = Boolean(url && key && source);
- const object = `${bucket}/${encodeURIComponent(source)}/paid-receipts.json.gz`;
+ const prefixPath = `${bucket}/${encodeURIComponent(source)}/`;
  const headers = { apikey: key };
  if (key?.startsWith('eyJ')) headers.Authorization = 'Bearer ' + key;
  let pending;
 
- async function storage(method, body, info = false) {
+ async function storage(method, body, info = false, name = 'paid-receipts') {
   if (!enabled) throw Error('ยังไม่ได้ตั้งค่าพื้นที่เก็บรายงานยอดขาย');
   const prefix = info ? 'info/' : method === 'POST' ? '' : 'authenticated/';
   const query = method === 'GET' ? '?refresh=' + Date.now() : '';
-  const response = await fetch(`${url}/storage/v1/object/${prefix}${object}${query}`, {
+  const response = await fetch(`${url}/storage/v1/object/${prefix}${prefixPath}${name}.json.gz${query}`, {
    method, body,
    headers: body ? {...headers, 'Content-Type': 'application/gzip', 'x-upsert': 'true', 'cache-control': 'max-age=0'} : headers,
    cache: 'no-store', signal: AbortSignal.timeout(30000),
@@ -57,8 +57,11 @@ export function createHostedReview({ flow, url, key, source }) {
    const time = Date.parse(info?.updated_at || info?.last_modified || '');
    return Number.isFinite(time) ? {state: 'succeeded', finishedAt: new Date(time).toISOString()} : {state: 'idle'};
   },
-  async data() {
-   const response = await storage('GET');
+  async saveSnapshot(name, data) {
+   await storage('POST', await compress(JSON.stringify(data)), false, name);
+  },
+  async data(name) {
+   const response = await storage('GET', undefined, false, name);
    return response && (await decompress(Buffer.from(await response.arrayBuffer()))).toString('utf8');
   },
  };

@@ -14,12 +14,22 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
   const pageSize = 200;
   const quotes = new Map();
   const quoteIdsByInvoice = new Map();
+  // Stagger request starts across document types while overlapping network time.
+  let nextRequest = 0;
+  let retryNotBefore = 0;
+  async function takeRequestSlot() {
+    const start = Math.max(Date.now(), nextRequest, retryNotBefore);
+    nextRequest = start + 350;
+    await delay(Math.max(0, start - Date.now()));
+    if (Date.now() < retryNotBefore) await takeRequestSlot();
+  }
   async function loadPage(endpoint, page) {
     for (let attempt = 0; ; attempt++) {
+      await takeRequestSlot();
       try { return await flow(`${endpoint}?currentPage=${page}&pageSize=${pageSize}`); }
       catch (error) {
         if (!error.retryAfter || error.retryAfter > 90 || attempt >= 1) throw error;
-        await delay(error.retryAfter * 1000 + 250);
+        retryNotBefore = Math.max(retryNotBefore, Date.now() + error.retryAfter * 1000 + 250);
       }
     }
   }
@@ -46,17 +56,18 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
         }
       }
       const remaining = Math.ceil(expected / pageSize) - page;
-      pages = await Promise.all(Array.from({length: Math.min(4, remaining)}, async (_, index) => {
-        if (index) await delay(index * 300);
-        return loadPage(endpoint, page + index + 1);
-      }));
+      pages = await Promise.all(Array.from({length: Math.min(4, remaining)}, (_, index) =>
+        loadPage(endpoint, page + index + 1)));
       page += pages.length;
     }
     if (docs.size !== expected) throw Error('FlowAccount ส่งรายการเอกสารมาไม่ครบ (' + endpoint + ')');
     return docs;
   }
 
-  const quoteDocs = await loadDocuments('quotations');
+  const endpoints = trace ? [...saleDocumentTypes] : [['quotations', '3']];
+  const documentGroups = new Map(await Promise.all(endpoints.map(async ([endpoint, type]) =>
+    [type, await loadDocuments(endpoint)])));
+  const quoteDocs = documentGroups.get('3');
   for (const [id, row] of quoteDocs) {
     const number = String(row.documentSerial ?? '').trim();
     const status = String(row.statusString ?? '').trim();
@@ -108,10 +119,7 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
   let traceResult;
   let paymentTrace;
   if (trace) {
-    const documents = new Map([['3', [...quoteDocs.values()]]]);
-    for (const [endpoint, type] of saleDocumentTypes) {
-      if (endpoint !== 'quotations') documents.set(type, [...(await loadDocuments(endpoint)).values()]);
-    }
+    const documents = new Map([...documentGroups].map(([type, docs]) => [type, [...docs.values()]]));
     traceResult = traceSaleDocuments(documents);
     paymentTrace = traceSaleDocuments(documents, {strictContact: true});
     const alreadyCounted = new Set([...receiptsByQuote.values()].flatMap(receipts => [...receipts.keys()].map(String)));
