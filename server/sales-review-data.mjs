@@ -198,7 +198,7 @@ function sourceProducts(item, receipt, quotes) {
   ? products.filter(line => Number(line.total) > 0).map(line => ({...line, quoteNumber: number})) : [];
 }
 
-export function buildReviewData(receipts, now = new Date(), quotes = new Map(), invoices = new Map(), cashInvoices = new Map(), installmentInvoices = [], trace) {
+export function buildReviewData(receipts, now = new Date(), quotes = new Map(), invoices = new Map(), cashInvoices = new Map(), installmentInvoices = [], trace, source = 'receipts') {
  const rows = [];
  const receiptTotals = [];
  const sourceQuantities = [];
@@ -214,7 +214,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
   const allocated = allocate(doc.items.map(item => item.total), base);
   const rawSum = totals.reduce((total, value) => total + (value ?? 0), 0);
   const status = String(doc.statusString ?? '');
-  const excluded = doc.isDelete === true || doc.isDelete === 'true' || ['void','awaiting'].includes(status);
+  const excluded = doc.isDelete === true || doc.isDelete === 'true' || ['void', ...(source === 'receipts' ? ['awaiting'] : [])].includes(status);
   const date = String(doc.publishedOn || doc.documentDate || '').slice(0, 10);
   const seller = String(doc.salesName || '').trim().replace(/\s+/g, ' ') || 'ไม่ระบุเซลส์';
   if (!excluded) receiptTotals.push([
@@ -411,7 +411,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
  }
  installments.sort((a,b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
  return {meta: {
-  receiptNetVersion: 1, receiptProjectVersion: 1, documents: receipts.length, rows: rows.length, rawNames: names.size, products: products.length,
+  source, receiptNetVersion: 1, receiptProjectVersion: 1, documents: receipts.length, rows: rows.length, rawNames: names.size, products: products.length,
   start: start || '—', end: end || '—', loaded: loaded + ' (เวลาไทย)', loadedAt: now.toISOString(),
   reconciled, unknownFinancialDocs: receipts.length - reconciled,
   depositsAllocated, depositsUnresolved, allocatedDepositCents, shippingAllocated, allocatedShippingCents, shippingUnresolved,

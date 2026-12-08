@@ -20,6 +20,11 @@
 <button type="button" data-view="review" aria-pressed="false">ตรวจสอบข้อมูล</button>
 </nav>
 </div>
+<nav id="report-sources" class="toolbar" aria-label="แหล่งข้อมูลรายงาน" hidden>
+<button type="button" data-source="receipts" aria-pressed="true">ใบเสร็จรับเงิน</button>
+<button type="button" data-source="invoices" aria-pressed="false">ใบกำกับภาษี</button>
+</nav>
+<div id="source-loading" class="loading-slot" hidden></div>
 <div id="startup-loading" class="loading-slot loading-startup" hidden></div>
 <section id="login-panel" class="login-panel" aria-labelledby="login-title" hidden>
 <div class="login-brand">
@@ -40,11 +45,11 @@
 </form>
 </section>
 <section id="report" hidden aria-label="รายงานยอดขาย">
-<div class="toolbar"><button id="refresh">ดึงข้อมูลล่าสุด</button><span>อัปเดตอัตโนมัติทุกวันช่วง 03:00–03:59 น. เวลาไทย</span></div>
+<div class="toolbar"><button id="refresh">ดึงข้อมูลล่าสุด</button><span id="receipt-refresh-note">อัปเดตอัตโนมัติทุกวันช่วง 03:00–03:59 น. เวลาไทย</span></div>
 <div id="report-loading" class="loading-slot" hidden></div>
 <iframe id="frame" title="รายงานยอดขายแยกตามเซลส์และสินค้า" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
 <section id="projects" hidden aria-label="ยอดตามโปรเจกต์">
-<p>เลือกโปรเจกต์และช่วงวันที่เพื่อดูยอดสุทธิทั้งใบของใบเสร็จที่เก็บเงินแล้ว ไม่รวม VAT กดดูสินค้าเพื่ออ่านรายการและเอกสารอ้างอิง</p>
+<p id="project-basis">เลือกโปรเจกต์และช่วงวันที่เพื่อดูยอดสุทธิทั้งใบของใบเสร็จที่เก็บเงินแล้ว ไม่รวม VAT กดดูสินค้าเพื่ออ่านรายการและเอกสารอ้างอิง</p>
 <div class="toolbar success-toolbar">
 <label>โปรเจกต์<select id="project-name"></select></label>
 <label>ตั้งแต่วันที่<input type="date" id="project-from"></label>
@@ -53,7 +58,7 @@
 </div>
 <p id="project-summary" role="status"></p>
 <div class="success-table" tabindex="0" aria-label="ใบเสร็จตามโปรเจกต์">
-<table><thead><tr><th scope="col">เลขที่ใบเสร็จ</th><th scope="col">วันที่</th><th scope="col">โปรเจกต์</th><th scope="col">ยอดท้ายใบเสร็จ (ไม่รวม VAT)</th></tr></thead><tbody id="project-rows"></tbody></table>
+<table><thead><tr><th scope="col" id="project-document-header">เลขที่ใบเสร็จ</th><th scope="col">วันที่</th><th scope="col">โปรเจกต์</th><th scope="col" id="project-amount-header">ยอดท้ายใบเสร็จ (ไม่รวม VAT)</th></tr></thead><tbody id="project-rows"></tbody></table>
 </div>
 </section>
 </section>
@@ -92,7 +97,7 @@
 <div id="success-loading" class="loading-slot" hidden></div>
 <p id="success-status" role="status"></p>
 <p id="success-selected" hidden></p>
-<p>ยอดขายรายเซลส์ใช้ใบเสร็จที่ชำระครบทั้งหมดและชื่อเซลส์บนใบเสร็จ จากชุดข้อมูลเดียวกับแดชบอร์ด (ไม่รวม VAT) ปีที่เลือกใช้วันที่ของเอกสารแต่ละประเภท ช่องค้นหากรองเฉพาะใบเสนอราคา</p><p id="success-receipt-date" class="muted"></p>
+<p id="success-basis">ยอดขายรายเซลส์ใช้ใบเสร็จที่ชำระครบทั้งหมดและชื่อเซลส์บนใบเสร็จ จากชุดข้อมูลเดียวกับแดชบอร์ด (ไม่รวม VAT) ปีที่เลือกใช้วันที่ของเอกสารแต่ละประเภท ช่องค้นหากรองเฉพาะใบเสนอราคา</p><p id="success-receipt-date" class="muted"></p>
 <div id="success-metrics" class="success-metrics"></div>
 <div class="source-heading">
 <h2>ผลงานรายเซลส์</h2>
@@ -108,7 +113,7 @@
 </ul>
 </section>
 <div class="success-table" tabindex="0" aria-label="ผลงานรายเซลส์">
-<table><thead><tr><th scope="col">เซลส์</th><th scope="col">ใบเสนอราคา</th><th scope="col">ปิดได้</th><th scope="col">ปิดไม่ได้</th><th scope="col">ยังเปิดอยู่</th><th scope="col">อัตราปิดได้</th><th scope="col">อัตราปิดไม่ได้</th><th scope="col">ยอดสุทธิใบเสร็จ (ไม่รวม VAT)</th></tr></thead><tbody id="success-team"></tbody></table>
+<table><thead><tr><th scope="col">เซลส์</th><th scope="col">ใบเสนอราคา</th><th scope="col">ปิดได้</th><th scope="col">ปิดไม่ได้</th><th scope="col">ยังเปิดอยู่</th><th scope="col">อัตราปิดได้</th><th scope="col">อัตราปิดไม่ได้</th><th scope="col" id="success-sales-header">ยอดสุทธิใบเสร็จ (ไม่รวม VAT)</th></tr></thead><tbody id="success-team"></tbody></table>
 </div>
 <h2>รายละเอียดใบเสนอราคา</h2>
 <div class="toolbar success-toolbar">
@@ -118,9 +123,9 @@
 <span id="success-page" role="status"></span>
 </div>
 <div class="success-table" tabindex="0" aria-label="รายละเอียดใบเสนอราคา">
-<table class="quote-table"><thead><tr><th scope="col">ใบเสนอราคา</th><th scope="col">ลูกค้า / เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col" class="table-number">ยอด RE ที่เชื่อม <span class="table-secondary">(ไม่รวม VAT)</span></th><th scope="col">การชำระ</th><th scope="col">รายละเอียด</th></tr></thead><tbody id="success-quotes"></tbody></table>
+<table class="quote-table"><thead><tr><th scope="col">ใบเสนอราคา</th><th scope="col">ลูกค้า / เซลส์</th><th scope="col">ผลลัพธ์</th><th scope="col" class="table-number" id="success-linked-header">ยอด RE ที่เชื่อม <span class="table-secondary">(ไม่รวม VAT)</span></th><th scope="col" id="success-payment-header">การชำระ</th><th scope="col">รายละเอียด</th></tr></thead><tbody id="success-quotes"></tbody></table>
 </div>
-<details>
+<details id="success-unlinked-panel">
   <summary id="success-unlinked-count">ใบเสร็จรอตรวจ QT</summary>
   <div class="success-table" tabindex="0" aria-label="ใบเสร็จรอตรวจ QT">
     <table><thead><tr><th scope="col">เซลส์</th><th scope="col">วันที่</th><th scope="col">ใบเสร็จ</th><th scope="col">เอกสารต้นทาง</th><th scope="col">สถานะ</th></tr></thead><tbody id="success-unlinked"></tbody></table>

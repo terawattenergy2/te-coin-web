@@ -262,3 +262,7 @@ body.dashboard-detail-open #report::after {
 .quote-installment-heading, .quote-documents { display: flex; flex-wrap: wrap; gap: .35rem .85rem; align-items: baseline; }
 .quote-installment-heading { justify-content: space-between; }
 .quote-documents { margin-top: .35rem; font-size: .9em; }
+
+#report-sources { gap: 0; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid #c5d8ea; border-radius: 12px; background: #e6eff9; }
+#report-sources button { background: transparent; color: #174981; }
+#report-sources button[aria-pressed="true"] { background: #185497; color: white; }

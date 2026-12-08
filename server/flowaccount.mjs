@@ -8,7 +8,7 @@ import http from 'node:http';
 import { createGzip } from 'node:zlib';
 import { createHostedReview, validCron } from './sales-review-hosted.mjs';
 import { loadCustomerPurchases } from './customer-purchases.mjs';
-import { createReviewSync } from './sales-review-sync.mjs';
+import { createReviewSync, loadInvoiceReview } from './sales-review-sync.mjs';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
@@ -60,6 +60,14 @@ async function flow(path){
  const r=await fetch(`https://openapi.flowaccount.com/${environment}/${path}`,{headers:{Authorization:'Bearer '+accessToken,Accept:'application/json'},signal:AbortSignal.timeout(30000)});
  if (r.status === 429) checkFlowRateLimit(r);
  if(!r.ok)throw Error(`FlowAccount HTTP ${r.status}${r.status===401?' — Token หมดอายุ ให้เปลี่ยน Token ฝั่งเซิร์ฟเวอร์':''}`);return r.json();
+}
+let invoiceReport;
+let invoicePending;
+async function invoiceData(flow, refresh = false) {
+ if (!invoicePending && (refresh || !invoiceReport || Date.now() - Date.parse(invoiceReport.meta.loadedAt) >= 300000)) {
+  invoicePending = loadInvoiceReview(flow).then(data => (invoiceReport = data)).finally(() => { invoicePending = undefined; });
+ }
+ return invoicePending ? await invoicePending : invoiceReport;
 }
 let saleSuccessCache;
 let saleSuccessPending;
@@ -588,6 +596,11 @@ export async function handler(req,res){
    return reply(200, {sources});
   }
   if (route === '/sales-review/refresh') {
+   if (u.searchParams.get('source') === 'invoices' && req.method === 'POST') {
+    if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
+    const data = await invoiceData(flow, true);
+    return reply(200, {state: 'succeeded', finishedAt: data.meta.loadedAt});
+   }
    if (req.method === 'GET') return reply(200, hosted ? await hostedReview.status() : reviewSync.status());
    if (req.method === 'POST') {
     if (!hosted) return reply(202, reviewSync.start());
@@ -596,7 +609,13 @@ export async function handler(req,res){
   }
   if (req.method === 'GET' && route === '/sales-review') {
    let html;
-   if (hosted) {
+   const invoiceMode = u.searchParams.get('source') === 'invoices';
+   if (invoiceMode) {
+    if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
+    const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
+    const data = await invoiceData(flow);
+    html = template.replace('__DATA__', () => JSON.stringify(data).replace(/</g, '\\u003c'));
+   } else if (hosted) {
     const data = await hostedReview.data();
     if (!data) return reply(404, {message: 'กดดึงข้อมูลล่าสุดเพื่อสร้างรายงานยอดขายครั้งแรก'});
     const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
@@ -623,6 +642,21 @@ export async function handler(req,res){
 const modelKey = ${modelKey.toString()};
 ${buildModelSegments.toString()}
 ${reportAnalysis}</script><script>${reportDashboard}</script></body>`);
+   if (invoiceMode) {
+    const datasetTag = /(<script id="dataset" type="application\/json">)([\s\S]*?)(<\/script>)/;
+    const dataset = html.match(datasetTag)?.[0];
+    html = html.replace(datasetTag, '<!--invoice-dataset-->')
+     .replaceAll('/v1/receipts', '/v1/tax-invoices')
+     .replace(' สำหรับใบเสร็จรวม REC ที่เข้าเงื่อนไข ระบบใช้ vatableAmount', '')
+     .replaceAll('ใบเสร็จที่เก็บเงินแล้ว', 'ใบกำกับภาษีที่ยังมีผล')
+     .replaceAll('ใบเสร็จรับเงินที่ชำระครบ', 'ใบกำกับภาษีที่ยังมีผล')
+     .replaceAll('ใบเสร็จที่ชำระครบ', 'ใบกำกับภาษีที่ยังมีผล')
+     .replaceAll('ใบเสร็จรับเงิน', 'ใบกำกับภาษี')
+     .replaceAll('ใบเสร็จ', 'ใบกำกับภาษี')
+     .replace("const statusNames={paid:'ชำระครบ',void:'ยกเลิก',awaiting:'รออนุมัติ'}",
+      "const statusNames={invoiceReceived:'เปิดใบเสร็จแล้ว',invoiceDelivered:'ส่งเอกสารแล้ว',awaiting:'รอเก็บเงิน',approvedAndProcessed:'ดำเนินการแล้ว',void:'ยกเลิก'}")
+     .replace('<!--invoice-dataset-->', () => dataset);
+   }
    res.setHeader('Content-Type', 'text/html; charset=utf-8');
    res.setHeader('X-Content-Type-Options', 'nosniff');
    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'");

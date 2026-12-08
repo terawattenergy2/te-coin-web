@@ -128,7 +128,9 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
   const rows = [...quotes].filter(([, quote]) => quote.outcome !== 'excluded').map(([id, quote]) => {
     const receipts = [...(receiptsByQuote.get(id)?.values() ?? [])];
     const receiptNetCents = receipts.length ? receipts.reduce((sum, receipt) => sum + receipt.netCents, 0) : null;
-    return {...quote, receiptNetCents, receipts, paymentAudit: paymentTrace?.paymentAudit(id, receipts.length),
+    const invoices = paymentTrace?.documentsAfterQuote(id).filter(doc =>
+      doc.type === '7' && !/^(void|cancelled|canceled|draft)$/i.test(doc.status));
+    return {...quote, invoices, receiptNetCents, receipts, paymentAudit: paymentTrace?.paymentAudit(id, receipts.length),
       receiptIssue: receiptNetCents == null && quote.outcome === 'won' ? traceResult?.issue(id) : undefined};
   });
   rows.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));

@@ -10,14 +10,14 @@ import { traceSaleDocuments } from './sale-document-trace.mjs';
 
 const pageSize = 200;
 
-async function fetchReviewReceipts(flow, interval) {
+async function fetchReviewReceipts(flow, interval, endpoint = 'receipts') {
   const receipts = new Map();
   let expected;
   for (let page = 1; page <= 1000; page++) {
     let response;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        response = await flow(`receipts?currentPage=${page}&pageSize=${pageSize}`);
+        response = await flow(`${endpoint}?currentPage=${page}&pageSize=${pageSize}`);
         break;
       } catch (error) {
         if (!error.retryAfter || error.retryAfter > 120 || attempt === 2) throw error;
@@ -54,6 +54,14 @@ const isPaidReceipt = receipt => String(receipt.status) === '5' && String(receip
 
 export async function fetchPaidReviewReceipts(flow, interval = 300) {
   return (await fetchReviewReceipts(flow, interval)).filter(isPaidReceipt);
+}
+
+export async function loadInvoiceReview(flow, interval = 250) {
+  const documents = await fetchReviewReceipts(flow, interval, 'tax-invoices');
+  const invoices = documents.filter(doc =>
+    !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim()) &&
+    ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))));
+  return buildReviewData(invoices, new Date(), undefined, undefined, undefined, undefined, undefined, 'invoices');
 }
 
 async function findReportDocuments(flow, path, keys, keyOf, matches) {

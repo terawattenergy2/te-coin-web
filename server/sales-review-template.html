@@ -96,6 +96,7 @@ const auditDocumentPath = {'3':'quotations','5':'billing-notes','7':'invoices','
 const auditDocumentLink = doc => documentLink(auditDocumentPath[doc.type],doc.id,doc.number)+
  (doc.type === '9' ? ' ('+(doc.paid ? 'เก็บเงินแล้ว' : 'ยังไม่ยืนยันการเก็บเงิน')+')' : '');
 const audit = $('installmentAuditRows');
+if (meta.source === 'invoices') $('installmentAudit').hidden = true;
 if (DATA.installments) {
  const rows = DATA.installments.map(payment => '<tr><td>'+documentLink('quotations',payment.id,payment.number)+
   '<br>'+E(payment.customer)+'</td><td>'+money(payment.net)+'</td><td>'+money(payment.paid)+'</td><td>'+money(payment.remaining)+

@@ -25,6 +25,9 @@ export default async function handler(req, res) {
     return res.status(403).json({message: 'ต้นทางไม่ได้รับอนุญาต'});
   }
   const source = new URL('/integration/flowaccount/sales-review' + target[1], upstream);
+  if (['report', 'refresh'].includes(route) && url.searchParams.get('source') === 'invoices') {
+    source.searchParams.set('source', 'invoices');
+  }
   if (route === 'deposit' || route === 'receipt-items') {
     const id = url.searchParams.get('id');
     if (!/^\d{1,20}$/.test(id ?? '')) return res.status(400).json({message: 'รหัสใบเสร็จไม่ถูกต้อง'});

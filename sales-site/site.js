@@ -33,7 +33,7 @@ async function withLoading(area, title, description, action) {
 }
 
 const storageKey = 'terawatt.sales.session';
-const quoteCacheKey = 'terawatt.crm.sale-success.v2';
+const quoteCacheKey = 'terawatt.crm.sale-success.v3';
 const frame = $('frame');
 let session;
 let refreshPromise;
@@ -60,6 +60,23 @@ let quotePending;
 let quoteNamesLoaded = false;
 let groupReadSucceeded = false;
 const canonicalSeller = name => sellerAliases.get(String(name ?? '').trim()) ?? name;
+let selectedSource = 'receipts';
+const sourceTabs = $('report-sources');
+const invoiceMode = () => selectedSource === 'invoices';
+const documentLabel = () => invoiceMode() ? 'ใบกำกับภาษี' : 'ใบเสร็จ';
+const originalProjectBasis = $('project-basis').textContent;
+sourceTabs.addEventListener('click', async event => {
+  const source = event.target.closest('button')?.dataset.source;
+  if (!source || source === selectedSource) return;
+  const epoch = loginEpoch;
+  const finish = beginLoading('source', 'กำลังสลับแหล่งข้อมูล', 'กำลังอ่านเอกสารจาก FlowAccount');
+  for (const button of sourceTabs.querySelectorAll('button')) button.disabled = true;
+  try { await openReport(source); }
+  finally {
+    finish();
+    if (epoch === loginEpoch) for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
+  }
+});
 const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, beginLoading, readCachedQuotes, showReceiptProducts, () => rawReport?.dataset);
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
@@ -144,6 +161,21 @@ const projectMoney = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, ma
 let projectRows = [];
 
 async function showReceiptProducts(number) {
+  if (invoiceMode()) {
+    const match = rawReport?.dataset.receiptTotals.find(doc => doc[1] === number);
+    if (!match) return;
+    const dialog = $('receipt-products');
+    $('receipt-products-title').textContent = 'สินค้าในใบกำกับภาษี ' + number;
+    const items = rawReport.dataset.rows.filter(row => row[0] === match[0] && row[6]);
+    $('receipt-products-status').textContent = items.length ? 'รายการตามใบกำกับภาษี' : 'ไม่พบรายการสินค้า';
+    $('receipt-products-list').replaceChildren(...items.map(row => {
+      const li = document.createElement('li');
+      li.textContent = [row[6], row[9] == null ? 'ไม่ระบุจำนวน' : [row[9], row[10]].filter(Boolean).join(' ')].join(' · ');
+      return li;
+    }));
+    if (!dialog.open) dialog.showModal();
+    return;
+  }
   const receipts = rawReport?.dataset.receiptTotals ?? [];
   const matches = receipts.filter(receipt => receipt[1] === number);
   const dialog = $('receipt-products');
@@ -197,6 +229,11 @@ async function showReceiptProducts(number) {
 
 function renderProjects() {
   const dataset = rawReport?.dataset;
+  $('project-basis').textContent = invoiceMode()
+    ? 'ยอดสุทธิทั้งใบไม่รวม VAT ตามโปรเจกต์และวันที่ในใบกำกับภาษีที่ยังมีผล'
+    : originalProjectBasis;
+  $('project-document-header').textContent = 'เลขที่' + documentLabel();
+  $('project-amount-header').textContent = 'ยอดท้าย' + documentLabel() + ' (ไม่รวม VAT)';
   const projectsReady = dataset?.meta.receiptProjectVersion === 1;
   const receipts = projectsReady ? dataset.receiptTotals : [];
   const select = $('project-name');
@@ -214,7 +251,7 @@ function renderProjects() {
   const missing = projectRows.filter(receipt => receipt[7] == null).length;
   $('project-summary').textContent = !projectsReady ? 'กรุณากดดึงข้อมูลล่าสุดเพื่อโหลดชื่อโปรเจกต์'
     : invalidDates ? 'วันที่เริ่มต้นต้องอยู่ก่อนหรือเท่ากับวันที่สิ้นสุด'
-    : `${projectRows.length.toLocaleString('th-TH')} ใบเสร็จ · รวม ${projectMoney.format(total / 100)} บาท (ไม่รวม VAT)${missing ? ` · รอตรวจยอด ${missing} ใบ` : ''}`;
+    : `${projectRows.length.toLocaleString('th-TH')} ${documentLabel()} · รวม ${projectMoney.format(total / 100)} บาท (ไม่รวม VAT)${missing ? ` · รอตรวจยอด ${missing} ใบ` : ''}`;
   $('project-export').disabled = !projectRows.length;
   const table = document.createDocumentFragment();
   for (const receipt of projectRows) {
@@ -223,13 +260,13 @@ function renderProjects() {
     const cell = row.insertCell();
     if (/^\d{1,20}$/.test(id)) {
       const link = document.createElement('a');
-      link.href = 'https://advance.flowaccount.com/N355072/business/receipts/' + id;
+      link.href = 'https://advance.flowaccount.com/N355072/business/' + (invoiceMode() ? 'invoices/' : 'receipts/') + id;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = number;
       cell.append(link);
     } else cell.textContent = number;
-    for (const value of [date, receipt[11] || 'ไม่มีชื่อโปรเจกต์บนใบเสร็จ', receipt[7] == null ? 'รอตรวจ' : projectMoney.format(receipt[7])]) {
+    for (const value of [date, receipt[11] || 'ไม่มีชื่อโปรเจกต์บน' + documentLabel(), receipt[7] == null ? 'รอตรวจ' : projectMoney.format(receipt[7])]) {
       row.insertCell().textContent = value;
     }
     const details = document.createElement('button');
@@ -248,13 +285,13 @@ $('project-export').onclick = () => {
     const text = String(value ?? '');
     return '"' + (/^[=+@\t\r-]/.test(text) && typeof value === 'string' ? "'" : '') + text.replaceAll('"', '""') + '"';
   };
-  const rows = [['เลขที่ใบเสร็จ', 'วันที่', 'โปรเจกต์', 'ยอดท้ายใบเสร็จ (ไม่รวม VAT)'],
+  const rows = [['เลขที่' + documentLabel(), 'วันที่', 'โปรเจกต์', 'ยอดท้าย' + documentLabel() + ' (ไม่รวม VAT)'],
     ...projectRows.map(receipt => [receipt[1], receipt[2], receipt[11], receipt[7]])];
   const url = URL.createObjectURL(new Blob(['\ufeff', rows.map(row => row.map(csv).join(',')).join('\r\n')],
     {type:'text/csv;charset=utf-8'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'crm-project-receipts.csv';
+  link.download = 'crm-project-' + selectedSource + '.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -267,6 +304,7 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(button.dataset.view === view));
   }
   const reviewing = view === 'review';
+  sourceTabs.hidden = reviewing;
   const measuring = view === 'success';
   const projects = view === 'projects';
   $('title').textContent = views.querySelector('[aria-pressed="true"]').textContent;
@@ -530,7 +568,7 @@ function tokenRequest(grant, body) {
   return fetch(authUrl + '/auth/v1/token?grant_type=' + grant, {method:'POST',
     headers:{apikey:publishableKey,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(json);
 }
-async function reportRequest(route, method = 'GET', id, payload) {
+async function reportRequest(route, method = 'GET', id, payload, source = selectedSource) {
   if (!session?.access_token) throw Error('กรุณาเข้าสู่ระบบ');
   if (session.expires_at * 1000 <= Date.now() + 30000) {
     const epoch = loginEpoch;
@@ -541,6 +579,7 @@ async function reportRequest(route, method = 'GET', id, payload) {
   }
   const params = new URLSearchParams({route});
   if (id) params.set('id', id);
+  if (source === 'invoices') params.set('source', source);
   const headers = {Authorization:'Bearer '+session.access_token};
   if (payload) headers['Content-Type'] = 'application/json';
   return fetch('/api/report?' + params, {method, headers, body:payload && JSON.stringify(payload), cache:'no-store'});
@@ -552,6 +591,9 @@ function showLogin(message = '') {
   try { sessionStorage.removeItem(quoteCacheKey); } catch {}
   save(null);
   selectedView = 'sales';
+  selectedSource = 'receipts';
+  sourceTabs.hidden = true;
+  for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   auditRows = undefined;
   auditBusy = false;
   $('audit-refresh').disabled = false;
@@ -611,12 +653,12 @@ function setReportFrame() {
   const groupedHtml = html.replace(datasetPattern, (_, start, original, end) => start + payload + end);
   frame.srcdoc = groupedHtml.replace(/<head>/i, '<head><meta name="crm-report" content="all-brands"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'">');
 }
-async function openReport() {
+async function openReport(source = selectedSource) {
   const epoch = loginEpoch;
   const productVersion = productGroupVersion;
   try {
     const [response, groupResult, productResult] = await Promise.all([
-      reportRequest('report'),
+      reportRequest('report', 'GET', undefined, undefined, source),
       reportRequest('seller-groups').then(json).catch(error => ({error})),
       reportRequest('product-groups').then(json).catch(error => ({error})),
     ]);
@@ -633,6 +675,12 @@ async function openReport() {
     }
     if (productVersion === productGroupVersion && productResult.groups) {
       productGroups = new Map(productResult.groups.map(group => [group.productKey, group]));
+    }
+    if ((dataset.meta.source ?? 'receipts') !== source) throw Error('รายงานแหล่งข้อมูลนี้ยังไม่พร้อมใช้งาน');
+    selectedSource = source;
+    $('receipt-refresh-note').hidden = invoiceMode();
+    for (const button of sourceTabs.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.source === source));
     }
     rawReport = {html, dataset};
     saleSuccess.regroup();
@@ -673,7 +721,7 @@ $('logout').onclick = () => showLogin();
 $('refresh').onclick = async () => {
   $('refresh').disabled = true;
   status('');
-  const finish = beginLoading('report', 'กำลังดึงใบเสร็จล่าสุด',
+  const finish = beginLoading('report', 'กำลังดึง' + documentLabel() + 'ล่าสุด',
     'กำลังซิงก์ข้อมูลจาก FlowAccount และคำนวณยอดรายงานใหม่');
   try {
     await json(await reportRequest('refresh','POST'));
@@ -695,7 +743,7 @@ window.addEventListener('message', async event => {
     return;
   }
   if (event.data?.type === 'crm-open-receipt-products') {
-    if (typeof event.data.number === 'string' && /^RE[0-9]+$/i.test(event.data.number)) showReceiptProducts(event.data.number);
+    if (typeof event.data.number === 'string' && /^(RE|INV)[0-9]+$/i.test(event.data.number)) showReceiptProducts(event.data.number);
     return;
   }
   if (event.data?.type === 'crm-receipt-items-request') {
@@ -703,6 +751,13 @@ window.addEventListener('message', async event => {
     if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) return;
     if (!rawReport?.dataset.receiptTotals?.some(receipt => String(receipt[0]) === id)) {
       event.source.postMessage({type:'crm-receipt-items-result', id, error:true}, '*');
+      return;
+    }
+    if (invoiceMode()) {
+      const number = rawReport.dataset.receiptTotals.find(doc => String(doc[0]) === id)[1];
+      const items = rawReport.dataset.rows.filter(row => String(row[0]) === id && row[6])
+        .map(row => ({name: row[6], quantity: row[9], unit: row[10], source: number}));
+      event.source.postMessage({type:'crm-receipt-items-result', id, items, missing:[]}, '*');
       return;
     }
     const epoch = loginEpoch;
@@ -714,7 +769,7 @@ window.addEventListener('message', async event => {
     }
     return;
   }
-  if (event.data?.type !== 'teracoin-deposit-request' ||
+  if (invoiceMode() || event.data?.type !== 'teracoin-deposit-request' ||
       typeof event.data.id !== 'string' || !/^\d{1,20}$/.test(event.data.id)) return;
   const {id} = event.data;
   try {

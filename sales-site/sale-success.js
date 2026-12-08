@@ -133,14 +133,30 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
   let sellerNames = [];
   const query = $('success-search');
   const outcome = $('success-outcome');
+  const receiptBasis = $('success-basis').textContent;
 
   function render() {
     if (!data) return;
     const term = query.value.trim().toLowerCase();
+    const receiptReport = readReceiptReport();
+    const invoiceMode = receiptReport?.meta?.source === 'invoices';
+    const invoices = new Map(invoiceMode ? (receiptReport.receiptTotals ?? []).map(doc => [String(doc[0]), doc]) : []);
+    const linkedInvoices = row => (row.invoices ?? []).filter(doc => invoices.has(doc.id));
+    const linkedInvoiceTotal = row => {
+      const values = linkedInvoices(row).map(doc => invoices.get(doc.id)[7]);
+      return values.length && values.every(Number.isFinite) ? values.reduce((sum, v) => sum + Math.round(v * 100), 0) : null;
+    };
+    $('success-basis').textContent = invoiceMode
+      ? 'ยอดใช้ใบกำกับภาษีที่ยังมีผลตามชื่อเซลส์และวันที่บนใบกำกับภาษี (ไม่รวม VAT) ผลปิดการขายใช้สถานะบนใบเสนอราคา'
+      : receiptBasis;
+    $('success-sales-header').textContent = 'ยอดสุทธิ' + (invoiceMode ? 'ใบกำกับภาษี' : 'ใบเสร็จ') + ' (ไม่รวม VAT)';
+    $('success-linked-header').textContent = (invoiceMode ? 'ยอด INV' : 'ยอด RE') + ' ที่เชื่อม (ไม่รวม VAT)';
+    $('success-payment-header').textContent = invoiceMode ? 'ใบกำกับภาษี' : 'การชำระ';
+    $('success-unlinked-panel').hidden = invoiceMode;
     const filtered = data.rows.filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
-      [row.customer, row.number, ...(row.paymentAudit?.installments ?? []).map(item => item.number)]
+      [row.customer, row.number, ...(invoiceMode ? linkedInvoices(row) : row.paymentAudit?.installments ?? []).map(item => item.number)]
         .some(value => value.toLowerCase().includes(term)));
     const selected = sellerNames.filter(name => selectedSellers.has(name));
     $('success-seller-summary').textContent = selected.length ? `เลือก ${thaiNumber.format(selected.length)} คน` : 'ทุกคน';
@@ -148,13 +164,12 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     selectedLabel.hidden = !selected.length;
     selectedLabel.textContent = selected.length ? 'กำลังดู ' + selected.join(' · ') : '';
     const total = counts(filtered);
-    const receiptReport = readReceiptReport();
     const sales = receiptReport ? summarizeReceiptSales(receiptReport.receiptTotals ?? [], canonicalSeller, year.value, selectedSellers) : null;
     $('success-receipt-date').textContent = receiptReport?.meta?.loaded
-      ? 'ข้อมูลยอดขายตามใบเสร็จ ณ ' + receiptReport.meta.loaded : '';
+      ? 'ข้อมูลยอดขายตาม' + (invoiceMode ? 'ใบกำกับภาษี' : 'ใบเสร็จ') + ' ณ ' + receiptReport.meta.loaded : '';
     const metrics = [['ใบเสนอราคา', thaiNumber.format(total.total)], ...Object.entries(outcomes).map(([key, label]) =>
       [label, `${thaiNumber.format(total[key])} · ${total.total ? percent.format(total[key] / total.total) : '—'}`])];
-    metrics.push(['ยอดสุทธิใบเสร็จ (ไม่รวม VAT)', salesNet(sales?.total)]);
+    metrics.push([$('success-sales-header').textContent, salesNet(sales?.total)]);
     $('success-metrics').replaceChildren(...metrics.map(([label, value]) => {
       const card = document.createElement('div');
       const heading = document.createElement('span');
@@ -178,6 +193,15 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
     const pages = Math.max(1, Math.ceil(detail.length / pageSize));
     page = Math.min(page, pages - 1);
     function receiptLinks(row) {
+      if (invoiceMode) {
+        const links = document.createDocumentFragment();
+        for (const doc of linkedInvoices(row)) {
+          const line = document.createElement('div');
+          line.append(documentLink(doc), ' · ' + salesNet(invoices.get(doc.id)[7] == null ? null : Math.round(invoices.get(doc.id)[7] * 100)));
+          links.append(line);
+        }
+        return links;
+      }
       if (!row.receipts?.length) return row.receiptIssue;
       const links = document.createDocumentFragment();
       for (const [index, receipt] of row.receipts.entries()) {
@@ -211,7 +235,7 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
       related.className = 'quote-documents';
       if (linked) related.append(linked);
       if (row.paymentAudit) related.prepend(documentLink(row.paymentAudit.quote));
-      content.replaceChildren(heading, sourceStatus, paymentDetails(row.paymentAudit), related);
+      content.replaceChildren(heading, sourceStatus, invoiceMode ? document.createTextNode('ใบกำกับภาษีอ้างอิง · ยอดไม่รวม VAT') : paymentDetails(row.paymentAudit), related);
       $('quote-payment-dialog').showModal();
     }
     renderTable('success-quotes', detail.slice(page * pageSize, (page + 1) * pageSize).map(row => {
@@ -225,8 +249,8 @@ export function createSaleSuccess(request, canonicalSeller, beginLoading, readCa
       result.className = 'quote-state quote-state-' + row.outcome;
       result.textContent = outcomes[row.outcome];
       return [stacked(row.paymentAudit ? documentLink(row.paymentAudit.quote) : row.number, row.date),
-        stacked(row.customer, sellerOf(row)), result, salesNet(row.receiptNetCents),
-        paymentSummary(row.paymentAudit), action];
+        stacked(row.customer, sellerOf(row)), result, salesNet(invoiceMode ? linkedInvoiceTotal(row) : row.receiptNetCents),
+        invoiceMode ? (linkedInvoices(row).length ? linkedInvoices(row).length + ' ใบ' : 'ยังไม่พบใบกำกับอ้างอิง') : paymentSummary(row.paymentAudit), action];
     }));
     const unlinked = (data.unlinkedReceipts ?? []).filter(row =>
       (!year.value || row.date.startsWith(year.value + '-')) &&

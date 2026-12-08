@@ -276,7 +276,7 @@
         <tbody>${docs.map(({id, serial, date, net, items, lookup}) => {
           const number = E(serial || id);
           const link = /^\d{1,20}$/.test(id)
-            ? `<a href="https://advance.flowaccount.com/N355072/business/receipts/${id}" target="_blank" rel="noopener noreferrer" aria-label="เปิด ${number} ใน FlowAccount">${number}</a>`
+            ? `<a href="https://advance.flowaccount.com/N355072/business/${meta.source === 'invoices' ? 'invoices' : 'receipts'}/${id}" target="_blank" rel="noopener noreferrer" aria-label="เปิด ${number} ใน FlowAccount">${number}</a>`
             : number;
           const products = lookup ? renderReceiptLookup(receiptItemCache.get(id))
             : items.length ? renderReceiptItems(items) : 'ไม่พบรายการสินค้า';
