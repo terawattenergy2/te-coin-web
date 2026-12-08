@@ -719,7 +719,7 @@ async function openReport(source = selectedSource) {
     if (error.status === 401 || error.status === 403) showLogin(error.message);
     else if (session) {
       setLoginVisible(false);
-      $('report').hidden = false;
+      if (!rawReport) $('report').hidden = false;
       $('logout').hidden = false;
       status(error.message);
     } else showLogin(error.message);

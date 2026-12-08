@@ -10,6 +10,12 @@ const outcomes = new Map([
   ['draft', 'excluded'],
 ]);
 
+class DocumentListChanged extends Error {
+  constructor(endpoint) {
+    super('จำนวนเอกสารเปลี่ยนระหว่างโหลด (' + endpoint + ') กรุณาลองใหม่');
+  }
+}
+
 export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} = {}) {
   const pageSize = 200;
   const quotes = new Map();
@@ -34,7 +40,7 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
     }
   }
 
-  async function loadDocuments(endpoint) {
+  async function readDocuments(endpoint) {
     const docs = new Map();
     let page = 1;
     let pages = [await loadPage(endpoint, page)];
@@ -48,7 +54,7 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
           throw Error('FlowAccount ส่งรายการเอกสารไม่สำเร็จ (' + endpoint + ')');
         }
         expected ??= total;
-        if (total !== expected) throw Error('จำนวนเอกสารเปลี่ยนระหว่างโหลด กรุณาลองใหม่');
+        if (total !== expected) throw new DocumentListChanged(endpoint);
         for (const row of list) {
           const id = String(row.documentId ?? row.recordId ?? row.documentSerial ?? '').trim();
           if (!id) throw Error('พบเอกสารที่ไม่มีรหัส');
@@ -60,8 +66,19 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
         loadPage(endpoint, page + index + 1)));
       page += pages.length;
     }
-    if (docs.size !== expected) throw Error('FlowAccount ส่งรายการเอกสารมาไม่ครบ (' + endpoint + ')');
+    if (docs.size !== expected) throw new DocumentListChanged(endpoint);
     return docs;
+  }
+
+  async function loadDocuments(endpoint) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await readDocuments(endpoint);
+      } catch (error) {
+        if (!(error instanceof DocumentListChanged) || attempt === 2) throw error;
+        await delay(500);
+      }
+    }
   }
 
   const endpoints = trace ? [...saleDocumentTypes] : [['quotations', '3']];
