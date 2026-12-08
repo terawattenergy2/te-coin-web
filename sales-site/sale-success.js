@@ -371,7 +371,11 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
     open() {
       if (!data && !pending) {
         const cached = readCache();
-        if (cached) useReport(cached);
+        if (cached) {
+          useReport(cached);
+          status.textContent = reportTime();
+          if (Date.now() - Date.parse(cached.loadedAt) >= 300000) load();
+        }
       }
       if (!data) { render(); load(); }
     },
