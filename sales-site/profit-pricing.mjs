@@ -1,6 +1,6 @@
 import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
-import {commissionRuleForDate, commissionRate} from './commission-rules.mjs';
+import {commissionLevels, commissionRuleForDate, commissionRate} from './commission-rules.mjs';
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase()
   .replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
 const compactKey = value => key(value).replace(/(?:สินค้าโปรโมชั่น|โปรสินค้าโมชั่น)$/, '').replace(/[\s-]+/g, '');
@@ -80,9 +80,16 @@ function quoteTier(quotes, options, candidates, lookup) {
   const {quote, item} = matches[0];
   const line = markedLevels(item.description);
   const levels = line.length ? line : quote.items.some(entry => markedLevels(entry.description).length) ? [] : markedLevels(quote.notes);
-  if (levels.length !== 1) return null;
-  const eligible = candidates.filter(candidate => candidate.level === levels[0]);
-  return eligible.length === 1 ? {...eligible[0], reference:quote.number, method:'Tier บนใบเสนอราคา'} : null;
+  if (levels.length > 1) return null;
+  const unitPrice = Number(item.pricePerUnit);
+  const vat = Number(item.vatRate);
+  const quotePrice = Number.isFinite(unitPrice) && unitPrice > 0 && (!quote.vatInclusive || vat > 0)
+    ? Math.round(unitPrice * 100 / (quote.vatInclusive ? 1 + vat / 100 : 1)) : null;
+  const eligible = candidates.filter(candidate => levels.length ? candidate.level === levels[0]
+    : quotePrice != null && options.some(product => product.group === candidate.group &&
+      product.prices[candidate.level]?.includes(quotePrice)));
+  return eligible.length === 1 ? {...eligible[0], reference:quote.number,
+    method:levels.length ? 'Tier บนใบเสนอราคา' : 'ราคาต่อหน่วยบนใบเสนอราคา'} : null;
 }
 
 export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], decisions = new Map(), quotesByDocument = new Map()} = {}) {
@@ -122,12 +129,16 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const costs = listedCosts.size > 1 && priceMatches.length
       ? new Set(priceMatches.map(({product}) => product.cost)) : listedCosts;
     const rule = commissionRuleForDate(date, rules);
-    const candidates = [...new Map((rule ? priceMatches.map(({product, level}) =>
+    const rateOptions = pairs => [...new Map((rule ? pairs.map(({product, level}) =>
       ({group: product.group, level, ...commissionRate(rule, product.group, level, date)}))
       .filter(match => Number.isInteger(match.rate)) : [])
       .map(match => [match.group + ':' + match.level, match])).values()];
-    const matchingRates = new Set(candidates.map(match => match.rate));
-    const needsReview = hasUnits && matchingRates.size > 1 && Number.isFinite(net);
+    const exactRates = rateOptions(priceMatches);
+    const candidates = priceMatches.length ? exactRates :
+      rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
+    const matchingRates = new Set(exactRates.map(match => match.rate));
+    const needsReview = hasUnits && Number.isFinite(net) && candidates.length > 0 &&
+      (!priceMatches.length || matchingRates.size > 1);
     const quotes = quotesByDocument.get(source + ':' + id);
     const saved = decisions.get(lineKey);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);

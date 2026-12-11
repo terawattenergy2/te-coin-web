@@ -23,7 +23,8 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id) {
   for (const [type, doc, depth] of queue) {
     if (type === 'quotations') {
       quotes.push({id:idOf(doc), number:doc.documentSerial, notes:[doc.internalNotes,doc.remarks].filter(Boolean).join('\n'),
-        items:(doc.items ?? []).map(({name,description}) => ({name,description}))});
+        vatInclusive:/^(true|1)$/i.test(String(doc.isVatInclusive)),
+        items:(doc.items ?? []).map(({name,description,pricePerUnit,vatRate}) => ({name,description,pricePerUnit,vatRate}))});
       continue;
     }
     if (depth >= 4) continue;
