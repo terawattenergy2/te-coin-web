@@ -1,4 +1,5 @@
-import {calculateProfit, quarterMonths, inputFields, salesForMonth, validMonth} from './profit-calculation.mjs';
+import {priceSigSales} from './profit-pricing.mjs';
+import {calculateProfit, quarterMonths, importFields, sumKnown, validMonth} from './profit-calculation.mjs';
 
 const money = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const showMoney = cents => cents == null ? 'รอข้อมูล' : money.format(cents / 100);
@@ -6,8 +7,24 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource}) {
+export function createProfit({getRecord, saveRecord, readReport, currentSource, getCatalog, saveCatalog, getExpenses}) {
   const $ = id => document.getElementById(id);
+  const inputFields = ['bu', ...importFields];
+  const catalogForm = $('profit-catalog-form');
+  const catalogStatus = $('profit-catalog-status');
+  let catalogRequest;
+  let expenseRequest;
+  let expenseLoadedAt = 0;
+  let generation = 0;
+  const readCatalog = () => catalogRequest ??= getCatalog().catch(error => { catalogRequest = undefined; throw error; });
+  function readExpenses() {
+    if (!expenseRequest || expenseLoadedAt && Date.now() - expenseLoadedAt >= 300000) {
+      expenseLoadedAt = 0;
+      expenseRequest = getExpenses().then(data => { expenseLoadedAt = Date.now(); return data; })
+        .catch(error => { expenseRequest = undefined; throw error; });
+    }
+    return expenseRequest;
+  }
   const form = $('profit-form');
   const submit = form.querySelector('button[type="submit"]');
   const controls = [...form.elements].filter(element => element !== $('profit-edit-month'));
@@ -50,17 +67,32 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
     const source = currentSource();
     const months = quarterMonths(month);
     try {
-      const [cashReport, salesReport, inputs] = await Promise.all([
-        readReport('receipts'), readReport(source), Promise.all(months.map(get)),
+      const [cashReport, salesReport, inputs, catalog, costs] = await Promise.all([
+        readReport('receipts'), readReport(source), Promise.all(months.map(get)), readCatalog(), readExpenses(),
       ]);
       if (version !== reportVersion) return;
-      const monthly = {...inputs[2], sales: salesForMonth(salesReport, month)};
-      const result = calculateProfit(monthly, months.map((key, i) => ({
-        ...inputs[i], sales: salesForMonth(cashReport, key),
-      })));
+      const selected = priceSigSales(salesReport, month, catalog);
+      const salaryDocs = costs.months[month]?.salary ?? [];
+      const monthly = {...inputs[2], ...selected, salary: sumKnown(salaryDocs.map(doc => doc.cents))};
+      const cashMonths = months.map((key, index) => {
+        const input = inputs[index];
+        const priced = priceSigSales(cashReport, key, catalog);
+        const excluded = new Set(input?.excludedExpenseNumbers ?? []);
+        const expenses = (costs.months[key]?.expenses ?? []).filter(doc => !excluded.has(doc.number?.toUpperCase()));
+        return {...input, ...priced, expenses};
+      });
+      const result = calculateProfit(monthly, cashMonths);
+      const issues = [...new Map([...selected.issues, ...cashMonths.flatMap(row => row.issues)]
+        .map(issue => [JSON.stringify(issue), issue])).values()];
+      $('profit-issue-count').textContent = 'รายการขายรอตรวจ (' + issues.length + ')';
+      $('profit-issues').replaceChildren(...issues.map(issue => {
+        const item = document.createElement('li');
+        item.textContent = [issue.number, issue.model, issue.reason].join(' · ');
+        return item;
+      }));
       $('profit-sales-basis').textContent = source === 'invoices'
-        ? 'ยอดขายก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
-        : 'ยอดขายก่อน VAT จากใบเสร็จที่ชำระครบ';
+        ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
+        : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
       const operating = $('profit-operating');
       operating.replaceChildren();
       for (const [label, value, total] of [
@@ -74,9 +106,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
       months.forEach((key, i) => appendRow(cash, [key, ...amounts(result.cash[i])]));
       appendRow(cash, ['รวม 3 เดือน', ...amounts(result.cashTotals)], true);
       $('profit-cash-net').textContent = showMoney(result.cashNet);
-      $('profit-expense-links').replaceChildren(...inputs.flatMap(input => input?.expenses ?? []).map(doc => {
+      $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => row.expenses.map(doc => ({...doc, type: 'G'})))].map(doc => {
         const item = document.createElement('li');
-        item.textContent = doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
+        item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
         return item;
       }));
       $('profit-results').hidden = false;
@@ -98,8 +130,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
       const data = await get(month);
       if (version !== editVersion) return;
       for (const field of inputFields) form.elements[field].value = data?.[field] == null ? '' : (data[field] / 100).toFixed(2);
-      form.elements.expenseNumbers.value = (data?.expenseNumbers ?? []).join('\n');
-      form.elements.noExpenses.checked = Array.isArray(data?.expenseNumbers) && !data.expenseNumbers.length;
+      form.elements.excludedExpenseNumbers.value = (data?.excludedExpenseNumbers ?? []).join('\n');
       loadedMonth = month;
       for (const control of controls) control.disabled = false;
       saveStatus.textContent = data ? 'แก้ไขรายการของเดือนนี้ได้' : 'ยังไม่มีข้อมูลเดือนนี้';
@@ -108,6 +139,29 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
     }
   }
 
+  catalogForm.onsubmit = async event => {
+    event.preventDefault();
+    const button = catalogForm.querySelector('button');
+    const version = generation;
+    button.disabled = true;
+    catalogStatus.textContent = 'กำลังบันทึกตารางราคา…';
+    try {
+      const file = $('profit-catalog-file').files[0];
+      if (!file || file.size > 150000) throw Error('กรุณาเลือกไฟล์ JSON ขนาดไม่เกิน 150 KB');
+      const catalog = JSON.parse(await file.text());
+      catalog.effectiveFrom = $('profit-catalog-date').value;
+      const saved = await saveCatalog(catalog);
+      if (version !== generation) return;
+      catalogRequest = Promise.resolve(saved);
+      catalogForm.reset();
+      catalogStatus.textContent = 'นำเข้าตารางราคา ' + saved.version + ' แล้ว · ' + saved.products.length + ' รายการ';
+    } catch (error) {
+      if (version === generation) catalogStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+
   reportMonth.onchange = render;
   editMonth.onchange = loadEditor;
   form.onsubmit = async event => {
@@ -115,12 +169,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
     if (saving || loadedMonth !== editMonth.value) return;
     const month = loadedMonth;
     const version = editVersion;
-    const numbers = form.elements.expenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
-    if (numbers.length && form.elements.noExpenses.checked) {
-      saveStatus.textContent = 'เลือกกรอกเลขเอกสารหรือยืนยันว่าไม่มีค่าใช้จ่ายอย่างใดอย่างหนึ่ง';
-      return;
-    }
-    const payload = {month, expenseNumbers: numbers.length ? numbers : form.elements.noExpenses.checked ? [] : null};
+    const excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+    const payload = {month, expenseNumbers: null, excludedExpenseNumbers};
     for (const field of inputFields) {
       const value = form.elements[field].value;
       payload[field] = value === '' ? null : Math.round(Number(value) * 100);
@@ -159,6 +209,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource})
       reportVersion++;
       editVersion++;
       records.clear();
+      generation++;
+      catalogRequest = expenseRequest = undefined;
+      expenseLoadedAt = 0;
+      catalogForm.reset();
+      catalogStatus.textContent = '';
+      $('profit-issues').replaceChildren();
       form.reset();
       reportMonth.value = '';
       loadedMonth = undefined;

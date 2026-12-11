@@ -279,3 +279,5 @@ body.dashboard-detail-open #report::after {
 #profit-form textarea { max-width: 100%; display: block; width: min(100%, 44rem); box-sizing: border-box; font: inherit; padding: .6rem; }
 #profit-form .profit-confirm { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; }
 #profit-form .profit-confirm input { width: auto; }
+#profit-catalog-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 22px; }
+#profit-catalog-status { flex-basis: 100%; margin: 0; }

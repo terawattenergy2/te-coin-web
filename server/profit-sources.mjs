@@ -1,0 +1,62 @@
+import {setTimeout as delay} from 'node:timers/promises';
+
+export function parseProfitCatalog(value) {
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(value?.effectiveFrom ?? '') || !/^\d{8}$/.test(value?.version ?? '') ||
+    !Array.isArray(value.products) || !value.products.length || value.products.length > 1000) return null;
+  return value.products.every(product => product && typeof product.model === 'string' && product.model.trim() &&
+    product.model.length <= 200 && ['Resi', 'Neo & Micro', 'C&I Utility'].includes(product.group) &&
+    Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000 && product.prices &&
+    Object.entries(product.prices).every(([level, prices]) => /^(C1|C2|B1|A1|A2)$/.test(level) &&
+      Array.isArray(prices) && prices.length <= 12 && prices.every(price => Number.isSafeInteger(price) && price > 0))) ? value : null;
+}
+
+const isSig = value => /\bBU[\s_-]*SIG\b/i.test(String(value ?? '').replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, ''));
+const isPaid = doc => ['paid', 'paidByPaymentSlip'].includes(doc.statusString) &&
+  ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag)));
+
+export async function readProfitExpenses(flow) {
+  const seen = new Set();
+  const months = {};
+  let expected;
+  for (let page = 1; page <= 100; page++) {
+    if (page > 1) await delay(300);
+    let result;
+    for (let attempt = 0; ; attempt++) {
+      try { result = await flow('expenses?currentPage=' + page + '&pageSize=200'); break; }
+      catch (error) {
+        if (attempt || !error.retryAfter || error.retryAfter > 90) throw error;
+        await delay(error.retryAfter * 1000 + 250);
+      }
+    }
+    const {list, totalDocument} = result.data ?? {};
+    const total = Number(totalDocument);
+    if (result.status === false || totalDocument == null || !Number.isSafeInteger(total) || total < 0 ||
+      !Array.isArray(list) || expected != null && expected !== total) throw Error('FlowAccount ส่งค่าใช้จ่ายมาไม่ครบ กรุณาลองใหม่');
+    expected = total;
+    for (const doc of list) {
+      const id = String(doc.documentId ?? doc.recordId ?? '');
+      if (!id || seen.has(id)) throw Error('พบเอกสารค่าใช้จ่ายซ้ำหรือไม่มีรหัส');
+      seen.add(id);
+      if (!isPaid(doc)) continue;
+      const date = String(doc.payments?.paymentDate ?? '').slice(0, 10);
+      const items = doc.items ?? [];
+      const salary = items.filter(item => String(item.debitCode) === '53011.01');
+      const wholeSig = isSig(doc.projectName);
+      const sig = wholeSig ? items : items.filter(item => isSig(item.description));
+      if (!/^20\d{2}-\d{2}-\d{2}$/.test(date) || !salary.length && !sig.length && !wholeSig) continue;
+      const month = (months[date.slice(0, 7)] ??= {salary: [], expenses: []});
+      const amount = lines => {
+        const collected = Number(doc.payments?.collected);
+        if (lines.length === items.length && collected > 0) return Math.round(collected * 100);
+        if (!lines.length || lines.some(line => line.total == null || line.total === '' || !Number.isFinite(Number(line.total)))) return null;
+        return lines.reduce((sum, item) => sum + Math.round(Number(item.total) * 100), 0);
+      };
+      const link = {number: doc.documentSerial, date};
+      if (salary.length) month.salary.push({...link, cents: amount(salary)});
+      if (sig.length || wholeSig) month.expenses.push({...link, cents: amount(sig)});
+    }
+    if (seen.size === total) return {months, loadedAt: new Date().toISOString()};
+    if (!list.length) break;
+  }
+  throw Error('จำนวนเอกสารค่าใช้จ่ายไม่ตรงกับ FlowAccount');
+}

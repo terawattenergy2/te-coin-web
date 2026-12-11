@@ -88,18 +88,22 @@
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
  <div class="success-table"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
  <p><strong>Net Profit 3 เดือน (A − C − F − G)</strong> <output id="profit-cash-net"></output></p>
- <ul id="profit-expense-links"></ul>
+ <details><summary id="profit-issue-count">รายการขายรอตรวจ</summary><ul id="profit-issues"></ul></details>
+ <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
 </section>
 <section id="profit-admin" hidden aria-label="บันทึกต้นทุนและค่าใช้จ่าย">
+ <form id="profit-catalog-form">
+  <label>ตารางราคา BaseCost (.json)<input type="file" id="profit-catalog-file" accept=".json,application/json" required></label>
+  <label>มีผลตั้งแต่<input type="date" id="profit-catalog-date" value="2026-11-09" required></label>
+  <button type="submit">นำเข้าตารางราคา</button>
+  <p id="profit-catalog-status" role="status"></p>
+ </form>
  <form id="profit-form">
  <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2000-01" max="2099-12" required></label>
  <p>กรอกยอดรวมเป็นบาท ช่องว่างหมายถึงรอข้อมูล กรอก 0 เมื่อยืนยันว่าไม่มียอดในรายการนั้น</p>
- <fieldset><legend>ต้นทุนขายและค่าใช้จ่าย (B–E)</legend><div class="profit-grid">
- <label>B · Base Cost ของสินค้าที่ขาย<input name="base" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
-<label>C · ค่าคอมมิชชัน<input name="commission" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
+ <fieldset><legend>ค่าใช้จ่าย BU ที่แอดมินบันทึก (D)</legend><div class="profit-grid">
 <label>D · ค่าใช้จ่าย BU ที่แอดมินบันทึก<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
-<label>E · เงินเดือน<input name="salary" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
  </div></fieldset>
  <fieldset><legend>ต้นทุนนำเข้า (F)</legend><div class="profit-grid">
  <label>CIF (บาท)<input name="cif" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
@@ -108,10 +112,9 @@
 <label>VAT นำเข้า<input name="vat" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>ค่าดำเนินการ<input name="operations" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
  </div><p>กรอกตามยอดจริงที่จ่ายในเดือนนั้น แปลง CIF เป็นบาทตามยอดชำระ และรวมค่าธรรมเนียม ค่าจ้าง และค่าขนส่งในประเทศที่อยู่ในต้นทุนนำเข้าไว้ในค่าดำเนินการ</p></fieldset>
- <fieldset><legend>ค่าใช้จ่าย BU จาก FlowAccount (G)</legend>
- <label>เลขเอกสารค่าใช้จ่าย<textarea name="expenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
- <label class="profit-confirm"><input type="checkbox" name="noExpenses"> ยืนยันว่าเดือนนี้ไม่มีค่าใช้จ่าย BU จาก FlowAccount</label>
- <p>ระบบอ่านเฉพาะเอกสารที่ระบุและตรวจวันที่จ่ายจริง เลือกเอกสาร BU ที่ไม่รวมอยู่ในต้นทุนนำเข้า</p>
+ <fieldset><legend>เอกสารที่รวมในต้นทุนนำเข้าแล้ว</legend>
+ <label>เลขเอกสาร BU Sig ที่รวมอยู่ใน F<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
+ <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก G เฉพาะเดือนที่บันทึก</p>
  </fieldset>
  <button type="submit" disabled>บันทึกใน CRM</button>
  <p id="profit-save-status" role="status"></p>

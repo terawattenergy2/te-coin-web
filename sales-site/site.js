@@ -88,6 +88,9 @@ const sellerReview = createSellerReview(payload => withLoading('seller', 'กำ
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
 const profit = createProfit({
+  getCatalog: async () => (await json(await reportRequest('profit-catalog'))).catalog,
+  saveCatalog: async catalog => (await json(await reportRequest('save-profit-catalog', 'POST', undefined, catalog))).catalog,
+  getExpenses: async () => json(await reportRequest('profit-expenses')),
   getRecord: async month => (await json(await reportRequest('profit-inputs', 'GET', month))).record,
   saveRecord: async (month, payload) => (await json(await reportRequest('save-profit-inputs', 'POST', month, payload))).record,
   currentSource: () => selectedSource,

@@ -1,3 +1,4 @@
+import {parseProfitCatalog, readProfitExpenses} from './profit-sources.mjs';
 import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
 import {validMonth} from '../sales-site/profit-calculation.mjs';
 import {createSellerGroupStore, parseSellerGroup} from './seller-groups.mjs';
@@ -63,6 +64,8 @@ async function flow(path){
  if (r.status === 429) checkFlowRateLimit(r);
  if(!r.ok)throw Error(`FlowAccount HTTP ${r.status}${r.status===401?' — Token หมดอายุ ให้เปลี่ยน Token ฝั่งเซิร์ฟเวอร์':''}`);return r.json();
 }
+let profitExpensesPending;
+let profitExpensesCache;
 let invoiceReport;
 let invoicePending;
 async function invoiceData(refresh = false) {
@@ -466,6 +469,24 @@ export async function handler(req,res){
     await sellerGroups.confirm(group, user.id);
    } else if (req.method !== 'GET') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    return reply(200, {groups: await sellerGroups.read()});
+  }
+  if (route === '/sales-review/profit-catalog') {
+   if (req.method === 'GET') {
+    const data = await hostedReview.data('profit-catalog');
+    return reply(200, {catalog: data ? JSON.parse(data) : null});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const catalog = parseProfitCatalog(await body(req));
+   if (!catalog) return reply(400, {message: 'ไฟล์ราคาไม่ถูกต้อง'});
+   await hostedReview.saveSnapshot('profit-catalog', catalog);
+   return reply(200, {catalog});
+  }
+  if (req.method === 'GET' && route === '/sales-review/profit-expenses') {
+   if (!profitExpensesPending && (!profitExpensesCache || Date.now() - Date.parse(profitExpensesCache.loadedAt) >= 300000)) {
+    profitExpensesPending = readProfitExpenses(flow).then(data => (profitExpensesCache = data))
+     .finally(() => { profitExpensesPending = undefined; });
+   }
+   return reply(200, profitExpensesPending ? await profitExpensesPending : profitExpensesCache);
   }
   if (route === '/sales-review/profit-inputs') {
    const month = u.searchParams.get('month');

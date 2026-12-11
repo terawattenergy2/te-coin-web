@@ -12,7 +12,10 @@ export function parseProfitInputs(input) {
   if (numbers !== null && (!Array.isArray(numbers) || numbers.length > 30 ||
       numbers.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number)) ||
       new Set(numbers).size !== numbers.length)) return null;
-  return {month: input.month, ...values, expenseNumbers: numbers};
+  const exclusions = input.excludedExpenseNumbers ?? [];
+  if (!Array.isArray(exclusions) || exclusions.length > 200 ||
+      exclusions.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number))) return null;
+  return {month: input.month, ...values, expenseNumbers: numbers, excludedExpenseNumbers: [...new Set(exclusions)]};
 }
 
 export async function resolveProfitExpenses(flow, month, numbers) {
