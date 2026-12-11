@@ -167,7 +167,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้';
-      issues.push({lineKey, number, model, reason: baseIssue});
+      issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
     const appliedRate = rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
     const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
@@ -184,7 +184,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
-      if (options.length && hasUnits) issues.push({lineKey, number, model, reason: commissionIssue});
+      if (options.length && hasUnits) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {

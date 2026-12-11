@@ -1,0 +1,95 @@
+const pageSize = 10;
+const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase('th');
+
+export function createProfitIssueList({panel, summary, search, list, status, paging, previous, next, open}) {
+  let issues = [];
+  let page = 0;
+  const expanded = new Set();
+
+  function render() {
+    if (!panel.open) return;
+    const terms = searchKey(search.value).trim().split(/\s+/).filter(Boolean);
+    const documents = new Map();
+    let count = 0;
+    for (const issue of issues) {
+      if (!terms.every(term => issue.search.includes(term))) continue;
+      if (!documents.has(issue.documentKey)) documents.set(issue.documentKey, []);
+      documents.get(issue.documentKey).push(issue);
+      count++;
+    }
+    const pages = Math.max(1, Math.ceil(documents.size / pageSize));
+    page = Math.min(page, pages - 1);
+    status.textContent = count ? count.toLocaleString('th-TH') + ' รายการ · ' +
+      documents.size.toLocaleString('th-TH') + ' เอกสาร' : terms.length ? 'ไม่พบรายการที่ตรงกับคำค้น' : 'ไม่มีรายการรอตรวจ';
+    list.replaceChildren();
+    for (const [key, rows] of [...documents].slice(page * pageSize, (page + 1) * pageSize)) {
+      const group = document.createElement('details');
+      group.className = 'profit-issue-document';
+      group.open = documents.size === 1 || expanded.has(key);
+      group.ontoggle = () => {
+        if (!group.isConnected || documents.size === 1) return;
+        if (group.open) expanded.add(key);
+        else expanded.delete(key);
+      };
+      const heading = document.createElement('summary');
+      const number = document.createElement('strong');
+      number.textContent = rows[0].number || 'ไม่ระบุเลขเอกสาร';
+      const quantity = document.createElement('span');
+      quantity.textContent = rows.length + ' รายการรอตรวจ';
+      heading.append(number, quantity);
+      const products = document.createElement('ul');
+      products.className = 'profit-issue-products';
+      for (const issue of rows) {
+        const item = document.createElement('li');
+        const product = document.createElement('div');
+        const name = document.createElement('strong');
+        name.textContent = issue.model || 'ไม่ระบุชื่อสินค้า';
+        product.append(name);
+        for (const [kind, reason] of issue.reasons) {
+          const note = document.createElement('div');
+          note.className = 'profit-issue-reason';
+          const label = document.createElement('span');
+          label.textContent = kind === 'B' ? 'B · ต้นทุน' : 'C · คอมมิชชัน';
+          label.dataset.kind = kind;
+          note.append(label, document.createTextNode(reason));
+          product.append(note);
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'ตรวจรายการ';
+        button.setAttribute('aria-label', 'ตรวจรายการ ' + issue.number + ' ' + issue.model);
+        button.onclick = () => open(issue.view, issue.lineKey);
+        item.append(product, button);
+        products.append(item);
+      }
+      group.append(heading, products);
+      list.append(group);
+    }
+    paging.hidden = pages <= 1;
+    previous.disabled = page === 0;
+    next.disabled = page + 1 === pages;
+    paging.querySelector('span').textContent = 'หน้า ' + (page + 1) + ' / ' + pages;
+  }
+
+  panel.ontoggle = render;
+  search.oninput = () => { page = 0; render(); };
+  previous.onclick = () => { page--; render(); };
+  next.onclick = () => { page++; render(); };
+  function update(rows) {
+    issues = [...rows].map(row => ({...row,
+      search: searchKey([row.number, row.model, ...row.reasons.values()].join(' ')),
+    }));
+    summary.textContent = 'รายการขายรอตรวจ (' + issues.length.toLocaleString('th-TH') + ')';
+    render();
+  }
+  return {
+    update,
+    reset() {
+      page = 0;
+      search.value = '';
+      expanded.clear();
+      list.replaceChildren();
+      update([]);
+    },
+  };
+}

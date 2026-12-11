@@ -108,7 +108,18 @@
  <p class="profit-net"><strong>Net Profit (A − C − F − G)</strong><output id="profit-cash-net"></output></p>
  </section>
  </div>
- <details><summary id="profit-issue-count">รายการขายรอตรวจ</summary><ul id="profit-issues"></ul></details>
+ <details id="profit-issue-panel">
+  <summary id="profit-issue-count">รายการขายรอตรวจ</summary>
+  <div class="profit-issue-toolbar">
+    <label>ค้นหารายการรอตรวจ<input type="search" id="profit-issue-search" placeholder="เลขเอกสารหรือชื่อสินค้า"></label>
+    <span id="profit-issue-status" role="status"></span>
+  </div>
+  <div id="profit-issues"></div>
+  <div class="toolbar" id="profit-issue-paging" hidden>
+    <button type="button" id="profit-issue-prev">ก่อนหน้า</button><span></span>
+    <button type="button" id="profit-issue-next">ถัดไป</button>
+  </div>
+ </details>
  <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
 </section>

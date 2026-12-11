@@ -1,3 +1,4 @@
+import {createProfitIssueList} from './profit-issue-list.js';
 import {createExpenseSummaryChart} from './expense-summary-chart.js';
 import {createExpenseGroupEditor} from './expense-group-editor.js';
 import {calculateImportEntry, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
@@ -14,6 +15,12 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
 
 export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
   const $ = id => document.getElementById(id);
+  const issueList = createProfitIssueList({
+    panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
+    list: $('profit-issues'), status: $('profit-issue-status'), paging: $('profit-issue-paging'),
+    previous: $('profit-issue-prev'), next: $('profit-issue-next'),
+    open: (view, lineKey) => commissionUI.openDetails(view, lineKey),
+  });
   const inputFields = ['bu', ...importFields];
   const catalogForm = $('profit-catalog-form');
   const catalogStatus = $('profit-catalog-status');
@@ -348,23 +355,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const issueRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashMonths]]) {
         for (const issue of periods.flatMap(row => row.issues)) {
-          if (!issueRows.has(issue.lineKey)) issueRows.set(issue.lineKey, {...issue, view, reasons: new Set()});
-          issueRows.get(issue.lineKey).reasons.add(issue.reason);
+          if (!issueRows.has(issue.lineKey)) issueRows.set(issue.lineKey, {...issue, view, reasons: new Map()});
+          issueRows.get(issue.lineKey).reasons.set(issue.kind, issue.reason);
         }
       }
-      $('profit-issue-count').textContent = 'รายการขายรอตรวจ (' + issueRows.size + ')';
-      $('profit-issues').replaceChildren(...[...issueRows.values()].map(issue => {
-        const item = document.createElement('li');
-        const open = document.createElement('button');
-        open.type = 'button';
-        open.className = 'profit-issue-link';
-        open.textContent = [issue.number, issue.model].join(' · ');
-        open.onclick = () => commissionUI.openDetails(issue.view, issue.lineKey);
-        const reason = document.createElement('span');
-        reason.textContent = [...issue.reasons].join(' · ');
-        item.append(open, reason);
-        return item;
-      }));
+      issueList.update(issueRows.values());
       $('profit-sales-basis').textContent = source === 'invoices'
         ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
         : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
@@ -639,7 +634,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       expenseLoadedAt = 0;
       catalogForm.reset();
       catalogStatus.textContent = '';
-      $('profit-issues').replaceChildren();
+      issueList.reset();
       form.reset();
       groupEditor.reset();
       renderExpenseGroups(defaultExpenseGroups);

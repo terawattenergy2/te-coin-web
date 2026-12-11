@@ -505,8 +505,21 @@ body.dashboard-detail-open #report::after {
   #company-expense-chart button { grid-template-columns: 12px minmax(0, 1fr); }
   #company-expense-chart button strong { grid-column: 2; }
 }
-#profit-issues li { margin-bottom: 8px; }
-#profit-issues .profit-issue-link {
-  background: transparent; color: #185497; text-decoration: underline; text-align: left; padding: 4px 0; min-height: 0;
-}
-#profit-issues li > span { display: block; color: #40556c; }
+
+
+.profit-issue-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; margin: 12px 0; }
+.profit-issue-toolbar label { display: grid; gap: 4px; width: min(100%, 26rem); }
+.profit-issue-toolbar input { box-sizing: border-box; width: 100%; }
+#profit-issue-status { color: #40556c; padding-bottom: 8px; }
+#profit-issues { display: grid; gap: 8px; }
+#profit #profit-issues .profit-issue-document { margin: 0; border: 1px solid #d6e1ee; border-radius: 10px; overflow: hidden; }
+.profit-issue-document > summary { cursor: pointer; padding: 10px 14px; background: #f0f5fb; }
+.profit-issue-document > summary span { margin-inline-start: 12px; color: #40556c; font-size: .875rem; }
+.profit-issue-products { margin: 0; padding: 0; list-style: none; }
+.profit-issue-products li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; }
+.profit-issue-products li + li { border-top: 1px solid #e0e9f3; }
+.profit-issue-products li > div { flex: 1 1 23rem; min-width: 0; overflow-wrap: anywhere; }
+.profit-issue-reason { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 5px; font-size: .875rem; color: #354c65; }
+.profit-issue-reason span { padding: 2px 7px; border-radius: 5px; background: #e5eef9; color: #154d89; font-weight: 650; }
+.profit-issue-reason span[data-kind="C"] { background: #fff1d9; color: #654407; }
+#profit-issue-paging { margin-top: 10px; }
