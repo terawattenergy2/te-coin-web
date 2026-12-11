@@ -1,3 +1,4 @@
+import {matchesDateRange} from './date-range.mjs';
 const rates = {
   Resi: {C1: 60, C2: 85, B1: 120, A1: 150, A2: 150},
   'Neo & Micro': {C1: 40, C2: 70, B1: 100, A1: 120, A2: 150},
@@ -6,7 +7,7 @@ const rates = {
 const special = {C2: 50, B1: 100, A1: 100, A2: 100};
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 
-export function priceSigSales(report, month, catalog) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true} = {}) {
   const products = new Map();
   for (const product of catalog?.products ?? []) {
     const model = key(product.model);
@@ -21,8 +22,9 @@ export function priceSigSales(report, month, catalog) {
   let baseComplete = Boolean(report && catalog);
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
-    const [, number, date, , , , model, brand, , quantity, , raw, net, , excluded] = row;
-    if (!date.startsWith(month + '-') || excluded || brand !== 'Sigenergy') continue;
+    const [, number, date, seller, , , model, brand, , quantity, , raw, net, , excluded] = row;
+    if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
+        brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
     const options = products.get(key(model)) ?? [];

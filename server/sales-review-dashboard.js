@@ -153,7 +153,7 @@
   function renderFilterSummary() {
     const fields = [
       ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
-      ['year', 'ปี'], ['month', 'เดือน'], ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
+      ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
       ['product', 'สินค้า'], ['search', 'ค้นหา'],
     ];
     const active = fields.flatMap(([id, label]) => {

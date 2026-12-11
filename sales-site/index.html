@@ -25,8 +25,8 @@
 <div class="page-heading">
 <h1 id="title">ยอดขายตามเซลส์</h1>
 <nav id="report-sources" class="toolbar" aria-label="แหล่งข้อมูลรายงาน" hidden>
-<button type="button" data-source="receipts" aria-pressed="true">ใบเสร็จรับเงิน</button>
-<button type="button" data-source="invoices" aria-pressed="false">ใบกำกับภาษี</button>
+<button type="button" data-source="receipts" aria-pressed="false">ใบเสร็จรับเงิน</button>
+<button type="button" data-source="invoices" aria-pressed="true">ใบกำกับภาษี</button>
 </nav>
 </div>
 <div id="source-loading" class="loading-slot" hidden></div>
@@ -81,7 +81,17 @@
 <ul id="receipt-products-list"></ul>
 </dialog>
 <section id="profit" hidden aria-label="กำไร">
- <div class="toolbar"><label>เดือนรายงาน<input type="month" id="profit-month" min="2000-01" max="2099-12" required></label></div>
+ <div class="toolbar success-toolbar">
+  <label>ขอบเขตยอดขาย<select id="profit-seller"><option value="">ภาพรวม Sigenergy</option><option value="bu">BU SIG · ทั้งทีม</option></select></label>
+ </div>
+ <div class="toolbar success-toolbar">
+  <label>ยอดขายตั้งแต่วันที่<input type="date" id="profit-from" min="2000-01-01" max="2099-12-31" required></label>
+  <label>ยอดขายถึงวันที่<input type="date" id="profit-to" min="2000-01-01" max="2099-12-31" required></label>
+ </div>
+ <div class="toolbar success-toolbar">
+  <label>รายรับและรายจ่ายตั้งแต่วันที่<input type="date" id="profit-cash-from" min="2000-01-01" max="2099-12-31" required></label>
+  <label>รายรับและรายจ่ายถึงวันที่<input type="date" id="profit-cash-to" min="2000-01-01" max="2099-12-31" required></label>
+ </div>
  <p id="profit-status" role="status"></p>
  <div id="profit-results">
  <h2>กำไรจากสินค้าที่ขายได้จริง</h2>
@@ -90,7 +100,7 @@
  <h2>กำไรจากรายรับและรายจ่ายจริง</h2>
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
  <div class="success-table"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
- <p><strong>Net Profit 3 เดือน (A − C − F − G)</strong> <output id="profit-cash-net"></output></p>
+ <p><strong>Net Profit ตามช่วงที่เลือก (A − C − F − G)</strong> <output id="profit-cash-net"></output></p>
  <details><summary id="profit-issue-count">รายการขายรอตรวจ</summary><ul id="profit-issues"></ul></details>
  <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
@@ -126,7 +136,8 @@
 <section id="success" hidden aria-label="Sale Success">
 <p class="success-help">วัดตามชื่อเซลส์บนใบเสนอราคา ปิดได้เมื่อ FlowAccount ระบุว่าอนุมัติและดำเนินการแล้ว ปิดไม่ได้เมื่อถูกปฏิเสธ ใบที่ยังรออนุมัติ รับมัดจำ หรือแบ่งบิลอยู่ในกลุ่มยังเปิดอยู่ เปอร์เซ็นต์คิดจากใบเสนอราคาที่นับทั้งหมด</p>
 <div class="toolbar success-toolbar">
-<label>ปีเอกสาร<select id="success-year"><option value="">ทุกปี</option></select></label>
+<label>ตั้งแต่วันที่<input type="date" id="success-from" aria-describedby="success-date-error"></label>
+<label>ถึงวันที่<input type="date" id="success-to" aria-describedby="success-date-error"></label>
 <div class="success-seller-field">
 <span id="success-seller-label">เซลส์</span>
 <details id="success-seller" class="success-seller-picker">
@@ -143,6 +154,7 @@
 <button type="button" id="success-refresh">โหลดข้อมูลอีกครั้ง</button>
 </div>
 <div id="success-loading" class="loading-slot" hidden></div>
+<p id="success-date-error" role="status" hidden>วันที่เริ่มต้นต้องอยู่ก่อนหรือเท่ากับวันที่สิ้นสุด</p>
 <p id="success-status" role="status"></p>
 <p id="success-selected" hidden></p>
 <p id="success-basis">ยอดขายรายเซลส์ใช้ใบเสร็จที่ชำระครบทั้งหมดและชื่อเซลส์บนใบเสร็จ จากชุดข้อมูลเดียวกับแดชบอร์ด (ไม่รวม VAT) ปีที่เลือกใช้วันที่ของเอกสารแต่ละประเภท ช่องค้นหากรองเฉพาะใบเสนอราคา</p><p id="success-receipt-date" class="muted"></p>

@@ -1,3 +1,4 @@
+import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 export function parseProfitCatalog(value) {
@@ -52,7 +53,17 @@ export async function readProfitExpenses(flow) {
         return lines.reduce((sum, item) => sum + Math.round(Number(item.total) * 100), 0);
       };
       const link = {number: doc.documentSerial, date};
-      if (salary.length) month.salary.push({...link, cents: amount(salary)});
+      if (salary.length) {
+        const bySeller = new Map();
+        for (const item of salary) {
+          const sellerId = payrollSellerId(doc.contactName, item.description);
+          const lines = bySeller.get(sellerId) ?? [];
+          lines.push(item);
+          bySeller.set(sellerId, lines);
+        }
+        month.salary.push({...link, cents: amount(salary),
+          allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, cents: amount(lines)}))});
+      }
       if (sig.length || wholeSig) month.expenses.push({...link, cents: amount(sig)});
     }
     if (seen.size === total) return {months, loadedAt: new Date().toISOString()};

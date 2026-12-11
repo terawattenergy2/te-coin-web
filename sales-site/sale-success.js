@@ -1,3 +1,4 @@
+import {matchesDateRange} from './date-range.mjs';
 const $ = id => document.getElementById(id);
 const outcomes = {won: 'ปิดได้', lost: 'ปิดไม่ได้', open: 'ยังเปิดอยู่'};
 const missingSeller = 'ไม่ระบุเซลส์';
@@ -33,14 +34,14 @@ function counts(rows) {
   return result;
 }
 
-export function summarizeReceiptSales(receipts, canonicalSeller, year, sellers) {
+export function summarizeReceiptSales(receipts, canonicalSeller, from, to, sellers) {
   const bySeller = new Map();
   const added = new Set();
   let total = 0;
   for (const [id, , date, seller, , , , net] of receipts) {
     const name = canonicalSeller(seller) || missingSeller;
     if (added.has(String(id)) || !Number.isFinite(net) ||
-        year && !date?.startsWith(year + '-') || sellers.size && !sellers.has(name)) continue;
+        !matchesDateRange(date, from, to) || sellers.size && !sellers.has(name)) continue;
     added.add(String(id));
     const cents = Math.round(net * 100);
     bySeller.set(name, (bySeller.get(name) ?? 0) + cents);
@@ -124,7 +125,8 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
   let page = 0;
   const status = $('success-status');
   const refresh = $('success-refresh');
-  const year = $('success-year');
+  const from = $('success-from');
+  const to = $('success-to');
   const seller = $('success-seller');
   const sellerSearch = $('success-seller-search');
   const sellerOptions = $('success-seller-options');
@@ -136,6 +138,10 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
   const receiptBasis = $('success-basis').textContent;
 
   function render() {
+    const invalidRange = Boolean(from.value && to.value && from.value > to.value);
+    $('success-date-error').hidden = !invalidRange;
+    for (const field of [from, to]) field.setAttribute('aria-invalid', String(invalidRange));
+    const inRange = date => !invalidRange && matchesDateRange(date, from.value, to.value);
     const term = query.value.trim().toLowerCase();
     const receiptReport = readReceiptReport();
     const invoiceMode = receiptReport?.meta?.source === 'invoices';
@@ -153,7 +159,7 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
     $('success-payment-header').textContent = invoiceMode ? 'ใบกำกับภาษี' : 'การชำระ';
     $('success-unlinked-panel').hidden = invoiceMode;
     const filtered = (data?.rows ?? []).filter(row =>
-      (!year.value || row.date.startsWith(year.value + '-')) &&
+      inRange(row.date) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
       [row.customer, row.number, ...(invoiceMode ? linkedInvoices(row) : row.paymentAudit?.installments ?? []).map(item => item.number)]
         .some(value => value.toLowerCase().includes(term)));
@@ -163,7 +169,7 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
     selectedLabel.hidden = !selected.length;
     selectedLabel.textContent = selected.length ? 'กำลังดู ' + selected.join(' · ') : '';
     const total = counts(filtered);
-    const sales = receiptReport ? summarizeReceiptSales(receiptReport.receiptTotals ?? [], canonicalSeller, year.value, selectedSellers) : null;
+    const sales = receiptReport && !invalidRange ? summarizeReceiptSales(receiptReport.receiptTotals ?? [], canonicalSeller, from.value, to.value, selectedSellers) : null;
     $('success-receipt-date').textContent = receiptReport?.meta?.loaded
       ? 'ข้อมูลยอดขายตาม' + (invoiceMode ? 'ใบกำกับภาษี' : 'ใบเสร็จ') + ' ณ ' + receiptReport.meta.loaded : '';
     const metrics = [['ใบเสนอราคา', data ? thaiNumber.format(total.total) : '—'], ...Object.entries(outcomes).map(([key, label]) =>
@@ -252,7 +258,7 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
         invoiceMode ? (linkedInvoices(row).length ? linkedInvoices(row).length + ' ใบ' : 'ยังไม่พบใบกำกับอ้างอิง') : paymentSummary(row.paymentAudit), action];
     }));
     const unlinked = (data?.unlinkedReceipts ?? []).filter(row =>
-      (!year.value || row.date.startsWith(year.value + '-')) &&
+      inRange(row.date) &&
       (!selectedSellers.size || selectedSellers.has(sellerOf(row))) &&
       (!term || row.number.toLowerCase().includes(term)));
     $('success-unlinked-count').textContent = 'ใบเสร็จรอตรวจ QT (' + thaiNumber.format(unlinked.length) + ')';
@@ -276,11 +282,6 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
 
   function useReport(next) {
     data = next;
-    const selectedYear = year.value;
-    const dates = [...data.rows.map(row => row.date), ...(readReceiptReport()?.receiptTotals ?? []).map(row => row[2])];
-    const years = [...new Set(dates.map(date => date?.slice(0, 4)).filter(value => /^\d{4}$/.test(value)))].sort().reverse();
-    year.replaceChildren(year.options[0], ...years.map(value => new Option(value, value)));
-    if (years.includes(selectedYear)) year.value = selectedYear;
     updateSellerOptions();
     render();
   }
@@ -360,7 +361,7 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
     seller.querySelector('summary').focus();
   };
 
-  for (const control of [year, query, outcome]) {
+  for (const control of [from, to, query, outcome]) {
     control.addEventListener(control === query ? 'input' : 'change', () => { page = 0; render(); });
   }
   $('success-prev').onclick = () => { page--; render(); };
@@ -387,7 +388,8 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
       pending = false;
       page = 0;
       refresh.disabled = false;
-      year.replaceChildren(year.options[0]);
+      from.value = to.value = '';
+      $('success-date-error').hidden = true;
       sellerNames = [];
       selectedSellers.clear();
       seller.open = false;

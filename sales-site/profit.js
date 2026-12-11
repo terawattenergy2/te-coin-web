@@ -1,3 +1,5 @@
+import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
+import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
 import {calculateProfit, quarterMonths, importFields, sumKnown, validMonth} from './profit-calculation.mjs';
 
@@ -7,7 +9,7 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource, getCatalog, saveCatalog, getExpenses}) {
+export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses}) {
   const $ = id => document.getElementById(id);
   const inputFields = ['bu', ...importFields];
   const catalogForm = $('profit-catalog-form');
@@ -29,7 +31,13 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   const submit = form.querySelector('button[type="submit"]');
   const controls = [...form.elements].filter(element => element !== $('profit-edit-month'));
   const editMonth = $('profit-edit-month');
-  const reportMonth = $('profit-month');
+  const seller = $('profit-seller');
+  for (const [id, th, en] of buSigSellers) seller.add(new Option(th + ' / ' + en, id));
+  const fromField = $('profit-from');
+  const toField = $('profit-to');
+  const cashFromField = $('profit-cash-from');
+  const cashToField = $('profit-cash-to');
+  const dates = [fromField, toField, cashFromField, cashToField];
   const saveStatus = $('profit-save-status');
   const records = new Map();
   let reportVersion = 0;
@@ -56,33 +64,64 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
 
   async function render() {
     const version = ++reportVersion;
-    const month = reportMonth.value;
+    const [from, to, cashFrom, cashTo] = dates.map(field => field.value);
+    const scope = seller.value;
+    const individual = scope && scope !== 'bu';
+    const sellerMatches = name => {
+      if (!scope) return true;
+      const id = buSigSellerId(name) ?? buSigSellerId(canonicalSeller(name));
+      return scope === 'bu' ? Boolean(id) : id === scope;
+    };
     const status = $('profit-status');
     $('profit-results').hidden = true;
-    if (!validMonth(month)) {
-      status.textContent = 'กรุณาเลือกเดือนรายงาน';
+    if (dates.some(field => !field.value || !field.validity.valid) || from > to || cashFrom > cashTo) {
+      status.textContent = 'กรุณาเลือกวันที่เริ่มต้นและสิ้นสุดให้ถูกต้องทั้งสองช่วง';
       return;
     }
     status.textContent = 'กำลังอ่านข้อมูลกำไร…';
     const source = currentSource();
-    const months = quarterMonths(month);
+    const salesMonths = monthsInRange(from, to);
+    const months = monthsInRange(cashFrom, cashTo);
+    const inputMonths = [...new Set([...salesMonths.filter(key => containsFullMonth(key, from, to)),
+      ...months])];
+    async function loadInputs() {
+      const inputs = new Map();
+      for (let offset = 0; offset < inputMonths.length; offset += 6) {
+        if (version !== reportVersion) break;
+        await Promise.all(inputMonths.slice(offset, offset + 6).map(async key => inputs.set(key, await get(key))));
+      }
+      return inputs;
+    }
     try {
       const [cashReport, salesReport, inputs, catalog, costs] = await Promise.all([
-        readReport('receipts'), readReport(source), Promise.all(months.map(get)), readCatalog(), readExpenses(),
+        readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(),
       ]);
       if (version !== reportVersion) return;
-      const selected = priceSigSales(salesReport, month, catalog);
-      const salaryDocs = costs.months[month]?.salary ?? [];
-      const monthly = {...inputs[2], ...selected, salary: sumKnown(salaryDocs.map(doc => doc.cents))};
-      const cashMonths = months.map((key, index) => {
-        const input = inputs[index];
-        const priced = priceSigSales(cashReport, key, catalog);
+      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches}));
+      const allSalaryDocs = salesMonths.flatMap(key => costs.months[key]?.salary ?? [])
+        .filter(doc => matchesDateRange(doc.date, from, to));
+      const salaryDocs = scope ? allSalaryDocs.flatMap(doc => (doc.allocations ?? [])
+        .filter(part => part.sellerId && (scope === 'bu' || part.sellerId === scope))
+        .map(part => ({...doc, cents: part.cents}))) : allSalaryDocs;
+      const salaryPending = Boolean(scope && allSalaryDocs.some(doc => !doc.allocations?.length ||
+        doc.allocations.some(part => !part.sellerId)));
+      const salarySubtotal = sumKnown(salaryDocs.map(doc => doc.cents));
+      const monthly = {
+        ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
+        bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
+        salary: salaryPending ? null : salarySubtotal,
+      };
+      const cashMonths = months.map(key => {
+        const input = inputs.get(key);
+        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches});
         const excluded = new Set(input?.excludedExpenseNumbers ?? []);
-        const expenses = (costs.months[key]?.expenses ?? []).filter(doc => !excluded.has(doc.number?.toUpperCase()));
-        return {...input, ...priced, expenses};
+        const expenses = (costs.months[key]?.expenses ?? []).filter(doc =>
+          matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
+        return {...input, ...priced, expenses: individual ? null : expenses,
+          includeImport: !individual && containsFullMonth(key, cashFrom, cashTo)};
       });
       const result = calculateProfit(monthly, cashMonths);
-      const issues = [...new Map([...selected.issues, ...cashMonths.flatMap(row => row.issues)]
+      const issues = [...new Map([...selected.flatMap(row => row.issues), ...cashMonths.flatMap(row => row.issues)]
         .map(issue => [JSON.stringify(issue), issue])).values()];
       $('profit-issue-count').textContent = 'รายการขายรอตรวจ (' + issues.length + ')';
       $('profit-issues').replaceChildren(...issues.map(issue => {
@@ -98,22 +137,29 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       for (const [label, value, total] of [
         ['A · ยอดขาย', monthly.sales], ['B · Base Cost', monthly.base], ['C · ค่าคอมมิชชัน', monthly.commission],
         ['Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
-        ['E · เงินเดือน', monthly.salary], ['Net Profit (Gross Profit − D − E)', result.operatingNet, true],
+        ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], ['Net Profit (Gross Profit − D − E)', result.operatingNet, true],
       ]) appendRow(operating, [label, showMoney(value)], total);
       const cash = $('profit-cash');
       cash.replaceChildren();
       const amounts = row => [row.sales, row.commission, row.importCost, row.expenses].map(showMoney);
       months.forEach((key, i) => appendRow(cash, [key, ...amounts(result.cash[i])]));
-      appendRow(cash, ['รวม 3 เดือน', ...amounts(result.cashTotals)], true);
+      appendRow(cash, ['รวมช่วงที่เลือก', ...amounts(result.cashTotals)], true);
       $('profit-cash-net').textContent = showMoney(result.cashNet);
-      $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => row.expenses.map(doc => ({...doc, type: 'G'})))].map(doc => {
+      $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
         const item = document.createElement('li');
         item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
         return item;
       }));
       $('profit-results').hidden = false;
-      status.textContent = result.operatingNet == null || result.cashNet == null
-        ? 'มีรายการรอข้อมูล กรุณาบันทึกยอดของเดือนที่เกี่ยวข้องก่อนสรุปกำไร' : '';
+      const notes = [];
+      if (individual) notes.push('D, F และ G เป็นค่าใช้จ่ายรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
+      if (salaryPending) notes.push('มีเอกสารเงินเดือนที่ยังระบุผู้รับไม่ได้');
+      if (salesMonths.some(key => !containsFullMonth(key, from, to)) ||
+          months.some(key => !containsFullMonth(key, cashFrom, cashTo))) {
+        notes.push('ค่าใช้จ่ายที่บันทึกเป็นรายเดือนจะแสดงเมื่อเลือกครอบคลุมทั้งเดือน');
+      }
+      if (result.operatingNet == null || result.cashNet == null) notes.push('ยังสรุปกำไรสุทธิไม่ได้จนกว่าข้อมูลจะครบ');
+      status.textContent = notes.join(' · ');
     } catch (error) {
       if (version === reportVersion) status.textContent = error.message;
     }
@@ -162,7 +208,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     }
   };
 
-  reportMonth.onchange = render;
+  for (const filter of [...dates, seller]) filter.onchange = render;
   editMonth.onchange = loadEditor;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -183,7 +229,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const data = await saveRecord(month, payload);
       if (version !== editVersion) return;
       records.set(month, data);
-      reportMonth.value = month;
+      fromField.value = month + '-01';
+      toField.value = lastDayOfMonth(month);
       saveStatus.textContent = 'บันทึกใน CRM แล้ว';
     } catch (error) {
       if (version === editVersion) saveStatus.textContent = error.message;
@@ -198,10 +245,14 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   return {
     open(editing) {
       if (editing) {
-        editMonth.value ||= reportMonth.value || currentMonth();
+        editMonth.value ||= toField.value.slice(0, 7) || currentMonth();
         if (!saving && loadedMonth !== editMonth.value) loadEditor();
       } else {
-        reportMonth.value ||= currentMonth();
+        const month = currentMonth();
+        fromField.value ||= month + '-01';
+        toField.value ||= lastDayOfMonth(month);
+        cashFromField.value ||= quarterMonths(month)[0] + '-01';
+        cashToField.value ||= lastDayOfMonth(month);
         render();
       }
     },
@@ -216,7 +267,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       catalogStatus.textContent = '';
       $('profit-issues').replaceChildren();
       form.reset();
-      reportMonth.value = '';
+      for (const filter of [...dates, seller]) filter.value = '';
       loadedMonth = undefined;
       saving = false;
       editMonth.disabled = false;

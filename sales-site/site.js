@@ -62,14 +62,25 @@ let quotePending;
 let quoteNamesLoaded = false;
 let groupReadSucceeded = false;
 const canonicalSeller = name => sellerAliases.get(String(name ?? '').trim()) ?? name;
-let selectedSource = 'receipts';
+const defaultReportSource = 'invoices';
+let selectedSource = defaultReportSource;
+let profitSource = 'receipts';
 const sourceTabs = $('report-sources');
 const invoiceMode = () => selectedSource === 'invoices';
 const documentLabel = () => invoiceMode() ? 'ใบกำกับภาษี' : 'ใบเสร็จ';
 const originalProjectBasis = $('project-basis').textContent;
 sourceTabs.addEventListener('click', async event => {
   const source = event.target.closest('button')?.dataset.source;
-  if (!source || source === selectedSource) return;
+  if (!source) return;
+  if (selectedView === 'profit') {
+    if (source !== profitSource) {
+      profitSource = source;
+      updateSourceButtons();
+      profit.open(false);
+    }
+    return;
+  }
+  if (source === selectedSource) return;
   if (sourceReports.has(source)) {
     useSourceReport(source, sourceReports.get(source));
     return;
@@ -93,7 +104,8 @@ const profit = createProfit({
   getExpenses: async () => json(await reportRequest('profit-expenses')),
   getRecord: async month => (await json(await reportRequest('profit-inputs', 'GET', month))).record,
   saveRecord: async (month, payload) => (await json(await reportRequest('save-profit-inputs', 'POST', month, payload))).record,
-  currentSource: () => selectedSource,
+  currentSource: () => profitSource,
+  canonicalSeller,
   readReport: async source => {
     const cached = sourceReports.get(source);
     if (cached) return cached.dataset;
@@ -339,6 +351,7 @@ function showView(view) {
   const profitView = view === 'profit';
   const profitAdmin = view === 'profit-admin';
   sourceTabs.hidden = reviewing || profitAdmin;
+  updateSourceButtons();
   $('profit').hidden = !profitView;
   $('profit-admin').hidden = !profitAdmin;
   if (profitView || profitAdmin) profit.open(profitAdmin);
@@ -635,7 +648,8 @@ function showLogin(message = '') {
   try { sessionStorage.removeItem(quoteCacheKey); } catch {}
   save(null);
   selectedView = 'sales';
-  selectedSource = 'receipts';
+  selectedSource = defaultReportSource;
+  profitSource = 'receipts';
   sourceTabs.hidden = true;
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   auditRows = undefined;
@@ -700,12 +714,15 @@ function setReportFrame() {
   const groupedHtml = html.replace(datasetPattern, (_, start, original, end) => start + payload + end);
   frame.srcdoc = groupedHtml.replace(/<head>/i, '<head><meta name="crm-report" content="all-brands"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'">');
 }
+function updateSourceButtons() {
+  const displayedSource = selectedView === 'profit' ? profitSource : selectedSource;
+  for (const button of sourceTabs.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.source === displayedSource));
+  }
+}
 function useSourceReport(source, report) {
   selectedSource = source;
   $('receipt-refresh-note').hidden = invoiceMode();
-  for (const button of sourceTabs.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.source === source));
-  }
   rawReport = report;
   if (selectedView === 'success') saleSuccess.regroup();
   if (auditRows && selectedView === 'review') renderAudit();

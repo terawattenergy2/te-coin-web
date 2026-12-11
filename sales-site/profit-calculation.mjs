@@ -24,7 +24,7 @@ export function calculateProfit(monthly, cashMonths) {
   const cash = cashMonths.map(row => ({
     sales: row.sales,
     commission: row.commission,
-    importCost: sumKnown(importFields.map(field => row[field])),
+    importCost: row.includeImport === false ? null : sumKnown(importFields.map(field => row[field])),
     expenses: Array.isArray(row.expenses) ? sumKnown(row.expenses.map(doc => doc.cents)) : null,
   }));
   const cashTotals = Object.fromEntries(['sales', 'commission', 'importCost', 'expenses']
