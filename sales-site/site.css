@@ -453,3 +453,23 @@ body.dashboard-detail-open #report::after {
   .company-expense-row { grid-template-columns: minmax(0, 1fr) auto; }
   .company-expense-row > label:first-child { grid-column: 1 / -1; }
 }
+
+.company-expense-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; }
+.company-expense-heading h3 { margin: 0; }
+.company-expense-heading button, #expense-group-settings > summary {
+  color: #174981; background: #e7effa; border-radius: 8px; padding: 7px 12px; font-size: .9rem;
+}
+#expense-group-editor input { scroll-margin-top: 95px; }
+.company-expense-save-bar {
+  position: sticky; bottom: 0; z-index: 2; box-sizing: border-box; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 12px; background: white; border: 1px solid #d3dfed; border-radius: 10px;
+}
+.company-expense-save-bar p { margin: 0; }
+.company-expense-save-bar p:empty { display: none; }
+.company-expense-row :is(select,input) { scroll-margin-bottom: 92px; }
+
+.company-expense-row { grid-template-columns: minmax(0, 1.2fr) minmax(125px, 1fr) minmax(0, .8fr) auto; }
+@media (max-width: 1000px) {
+  .company-expense-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

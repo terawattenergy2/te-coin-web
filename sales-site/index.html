@@ -164,7 +164,7 @@
 </section>
 <section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท">
  <details id="expense-group-settings">
-  <summary>จัดการหมวดหมู่</summary>
+  <summary>เพิ่มหรือแก้ไขหมวดหมู่</summary>
   <form id="expense-group-form">
    <div id="expense-group-editor"></div>
    <div class="expense-group-toolbar">
@@ -217,8 +217,11 @@
  <label>เลขเอกสาร BU Sig ที่รวมอยู่ใน F<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
  <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก G เฉพาะเดือนที่บันทึก</p>
  </fieldset>
+ <div id="profit-save-bar">
+ <span id="company-expense-batch" hidden></span>
  <button type="submit" disabled>บันทึกใน CRM</button>
  <p id="profit-save-status" role="status"></p>
+ </div>
  </form>
 <section id="success" hidden aria-label="Sale Success">
 <p class="success-help">วัดตามชื่อเซลส์บนใบเสนอราคา ปิดได้เมื่อ FlowAccount ระบุว่าอนุมัติและดำเนินการแล้ว ปิดไม่ได้เมื่อถูกปฏิเสธ ใบที่ยังรออนุมัติ รับมัดจำ หรือแบ่งบิลอยู่ในกลุ่มยังเปิดอยู่ เปอร์เซ็นต์คิดจากใบเสนอราคาที่นับทั้งหมด</p>

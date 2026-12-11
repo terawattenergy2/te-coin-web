@@ -9,7 +9,7 @@ export function parseProfitInputs(input) {
     if (value != null && (!Number.isSafeInteger(value) || value < 0 || value > 100_000_000_000_000)) return null;
     values[field] = value ?? null;
   }
-  const expenseItems = parseExpenseItems(input.expenseItems ?? []);
+  const expenseItems = parseExpenseItems(input.expenseItems ?? [], input.month);
   if (!expenseItems) return null;
   if (expenseItems.length) values.bu = expenseItems.reduce((sum, item) => sum + item.cents, 0);
   const importEntry = input.importEntry ?? null;

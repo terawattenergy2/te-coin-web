@@ -43,6 +43,16 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     section.className = 'company-expense-group';
     const title = document.createElement('h3');
     title.textContent = category;
+    const heading = document.createElement('div');
+    heading.className = 'company-expense-heading';
+    heading.append(title);
+    if (descriptions.length) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = 'แก้หมวดและรายการย่อย';
+      edit.onclick = () => groupEditor.edit(category);
+      heading.append(edit);
+    }
     const actions = document.createElement('div');
     actions.className = 'company-expense-actions';
     const rows = document.createElement('div');
@@ -63,7 +73,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       actions.append(add);
     }
-    section.append(title, actions, rows);
+    section.append(heading, actions, rows);
     expenseRows.append(section);
     return rows;
   }
@@ -110,9 +120,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const category = row.querySelector('.company-expense-category-field select').value;
       const description = row.querySelector(':scope > label select').value;
       const amount = row.querySelector('input[type="number"]').value;
+      const date = row.querySelector('input[type="date"]').value;
       const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
         .map(input => [input.dataset.claimField, input.value.trim()]));
-      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), ...claim};
+      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), date, ...claim};
     });
   }
 
@@ -120,8 +131,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     $('company-expense-legacy').hidden = expenseRowList().length > 0 || (!form.elements.bu.value && !editorData?.bu);
     $('company-expense-confirm-empty').hidden = expenseRowList().length > 0 || !$('company-expense-legacy').hidden;
     legacyExpenseRows.parentElement.hidden = !legacyExpenseRows.children.length;
+    const items = expenseItems();
+    $('company-expense-batch').textContent = items.length + ' รายการในเดือนนี้';
     const groups = new Map();
-    for (const {category, cents} of expenseItems()) {
+    for (const {category, cents} of items) {
       const label = category.trim();
       if (label && Number.isSafeInteger(cents) && cents >= 0) groups.set(label, (groups.get(label) ?? 0) + cents);
     }
@@ -148,6 +161,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     const category = document.createElement('select');
     const description = document.createElement('select');
     const amount = document.createElement('input');
+    const date = document.createElement('input');
+    const month = $('profit-edit-month').value;
+    Object.assign(date, {type: 'date', value: item.date ?? '',
+      min: validMonth(month) ? month + '-01' : '',
+      max: validMonth(month) ? lastDayOfMonth(month) : '',
+    });
 
     function setOptions(select, placeholder, choices, saved = '') {
       select.replaceChildren(new Option(placeholder, ''), ...choices.map(choice => new Option(choice)));
@@ -171,7 +190,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       value: item.cents == null ? '' : item.cents / 100,
     });
     for (const [caption, control] of [
-      ['หมวดหลัก', category], ['รายการย่อย', description], ['จำนวนเงิน (บาท)', amount],
+      ['หมวดหลัก', category], ['รายการย่อย', description], ['วันที่ค่าใช้จ่าย', date], ['จำนวนเงิน (บาท)', amount],
     ]) {
       const label = document.createElement('label');
       label.textContent = caption;
@@ -221,7 +240,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   }
 
   expenseRows.oninput = event => {
-    if (!event.target.dataset.claimField) renderExpenseChart();
+    if (!event.target.dataset.claimField && event.target.type !== 'date') renderExpenseChart();
   };
 
   function renderImport() {
@@ -465,11 +484,19 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       expenseItems: editorData?.expenseItems ?? [], importEntry: editorData?.importEntry ?? null};
     for (const field of inputFields) payload[field] = editorData?.[field] ?? null;
     if (company) {
-      payload.expenseItems = parseExpenseItems(expenseItems());
-      if (!payload.expenseItems) {
-        saveStatus.textContent = 'กรุณากรอกหมวด รายการย่อย และจำนวนเงินให้ครบทุกแถว';
+      const items = expenseItems();
+      const invalid = items.findIndex(item => !parseExpenseItems([item], month));
+      if (invalid !== -1) {
+        const row = expenseRowList()[invalid];
+        const item = items[invalid];
+        const missing = item.category ? item.description ? 'input[type="number"]' : ':scope > label select' :
+          '.company-expense-category-field select';
+        if (!item.category) row.querySelector('details').open = true;
+        row.querySelector(missing).focus();
+        saveStatus.textContent = 'กรุณาเลือกหมวด รายการย่อย และกรอกจำนวนเงินให้ครบในรายการที่ ' + (invalid + 1);
         return;
       }
+      payload.expenseItems = parseExpenseItems(items, month);
       const value = form.elements.bu.value;
       payload.bu = payload.expenseItems.length ? null :
         !$('company-expense-legacy').hidden && value !== '' ? Math.round(Number(value) * 100) :
@@ -501,7 +528,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         fromField.value = month + '-01';
         toField.value = lastDayOfMonth(month);
       }
-      saveStatus.textContent = 'บันทึกใน CRM แล้ว';
+      saveStatus.textContent = company ? 'บันทึกแล้ว ' + data.expenseItems.length + ' รายการ' : 'บันทึกใน CRM แล้ว';
     } catch (error) {
       if (version === editVersion) saveStatus.textContent = error.message;
     } finally {
@@ -522,6 +549,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         $(company ? 'company-expense-host' : 'profit-input-host').append(form);
         form.hidden = false;
         expenseFields.hidden = !company;
+        $('company-expense-batch').hidden = !company;
+        $('profit-save-bar').classList.toggle('company-expense-save-bar', company);
+        submit.textContent = company ? 'บันทึกทั้งหมด' : 'บันทึกใน CRM';
         importFieldsPanel.hidden = $('profit-import-exclusions').hidden = company;
         for (const fieldset of [expenseFields, importFieldsPanel, $('profit-import-exclusions')]) {
           fieldset.disabled = fieldset.hidden;

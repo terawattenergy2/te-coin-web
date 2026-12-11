@@ -31,6 +31,7 @@ export function createExpenseGroupEditor({readGroups, saveGroups, onChange}) {
   function addGroup(group = {name: '', aliases: [], items: []}) {
     const card = document.createElement('fieldset');
     card.className = 'expense-group-editor-card';
+    card.dataset.category = group.name;
     const legend = document.createElement('legend');
     legend.textContent = group.name || 'หมวดใหม่';
     const {label, input} = nameField(group, 'ชื่อหมวดหลัก', 80);
@@ -65,7 +66,7 @@ export function createExpenseGroupEditor({readGroups, saveGroups, onChange}) {
   }
 
   function load() {
-    if (!readGroups || request) return;
+    if (!readGroups || request) return request;
     const current = version;
     request = readGroups().then(result => {
       if (current !== version) return;
@@ -78,6 +79,7 @@ export function createExpenseGroupEditor({readGroups, saveGroups, onChange}) {
       request = undefined;
       status.textContent = error.message;
     });
+    return request;
   }
 
   add.onclick = () => {
@@ -115,6 +117,13 @@ export function createExpenseGroupEditor({readGroups, saveGroups, onChange}) {
   form.hidden = true;
   return {
     load,
+    async edit(category) {
+      panel.open = true;
+      await load();
+      const card = [...editor.children].find(card => card.dataset.category === category);
+      if (card) card.querySelector('input').focus();
+      else panel.querySelector('summary').focus();
+    },
     reset() {
       version++;
       request = groups = undefined;

@@ -34,7 +34,7 @@ export function calculateImportEntry(entry) {
   return amounts;
 }
 
-export function parseExpenseItems(items) {
+export function parseExpenseItems(items, month) {
   if (!Array.isArray(items) || items.length > 100) return null;
   const parsed = [];
   for (const item of items) {
@@ -42,13 +42,18 @@ export function parseExpenseItems(items) {
     const description = typeof item?.description === 'string' && item.description.trim();
     if (!category || category.length > 80 || !description || description.length > 160 ||
         !Number.isSafeInteger(item.cents) || !nonnegative(item.cents, 1e10)) return null;
+    const date = item.date ?? '';
+    if (typeof date !== 'string') return null;
+    if (date && (!/^20\d{2}-\d{2}-\d{2}$/.test(date) ||
+        (month && !date.startsWith(month + '-')) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) return null;
     const claim = {};
     for (const {key, limit} of claimFields) {
       const value = item[key] ?? '';
       if (typeof value !== 'string' || value.length > limit) return null;
       if (value.trim()) claim[key] = value.trim();
     }
-    parsed.push({category, description, cents: item.cents, ...claim});
+    parsed.push({category, description, cents: item.cents, ...(date && {date}), ...claim});
   }
   return parsed;
 }
