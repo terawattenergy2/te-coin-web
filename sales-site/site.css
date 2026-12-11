@@ -417,3 +417,11 @@ body.dashboard-detail-open #report::after {
 .company-expense-claim summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
 .company-expense-claim .profit-grid { margin-top: 0.75rem; }
 #profit-form .company-expense-claim textarea { width: 100%; resize: vertical; }
+
+.company-expense-group { background: #f7faff; border: 1px solid #d3dfed; border-radius: 10px; padding: 14px; }
+.company-expense-group h3 { margin: 0 0 10px; }
+.company-expense-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.company-expense-actions button { background: #e8f1fb; color: #164d85; }
+.company-expense-items { display: grid; gap: 12px; }
+.company-expense-items:not(:empty) { margin-top: 12px; }
+.company-expense-row { background: white; border: 1px solid #d3dfed; border-radius: 8px; padding: 12px; }

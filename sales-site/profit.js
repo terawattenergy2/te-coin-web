@@ -31,6 +31,46 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   const form = $('profit-form');
   const expenseRows = $('company-expense-rows');
   const expenseFields = $('company-expense-fields');
+  const expenseGroups = new Map();
+  const expenseRowList = () => [...expenseRows.querySelectorAll('.company-expense-row')];
+
+  function createExpenseGroup(category, descriptions = []) {
+    const section = document.createElement('section');
+    section.className = 'company-expense-group';
+    const title = document.createElement('h3');
+    title.textContent = category;
+    const actions = document.createElement('div');
+    actions.className = 'company-expense-actions';
+    const rows = document.createElement('div');
+    rows.className = 'company-expense-items';
+    for (const description of descriptions) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.textContent = '+ ' + description;
+      add.setAttribute('aria-label', 'เพิ่ม' + description + ' · ' + category);
+      add.onclick = () => {
+        if (expenseRowList().length >= 100) {
+          saveStatus.textContent = 'เพิ่มได้สูงสุด 100 รายการต่อเดือน';
+          return;
+        }
+        const row = addExpenseRow({category, description}, true);
+        renderExpenseChart();
+        row.querySelector('input[type="number"]').focus();
+      };
+      actions.append(add);
+    }
+    section.append(title, actions, rows);
+    expenseRows.append(section);
+    return rows;
+  }
+
+  for (const [category, descriptions] of expenseCategories) {
+    expenseGroups.set(category, createExpenseGroup(category, descriptions));
+  }
+  const legacyExpenseRows = createExpenseGroup('หมวดเดิม');
+  const clearExpenseRows = () => {
+    for (const group of [...expenseGroups.values(), legacyExpenseRows]) group.replaceChildren();
+  };
   const importFieldsPanel = $('profit-import-fields');
   const importToggle = $('profit-import-convert');
   const importNumbers = ['cifUsd', 'exchangeRate', 'operationsAmount',
@@ -45,7 +85,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   let editorData = null;
 
   function expenseItems() {
-    return [...expenseRows.children].map(row => {
+    return expenseRowList().map(row => {
       const [category, description, amount] = [...row.querySelectorAll('select, input[type="number"]')].map(input => input.value);
       const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
         .map(input => [input.dataset.claimField, input.value.trim()]));
@@ -54,7 +94,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   }
 
   function renderExpenseChart() {
-    $('company-expense-legacy').hidden = expenseRows.children.length > 0;
+    $('company-expense-legacy').hidden = expenseRowList().length > 0 || (!form.elements.bu.value && !editorData?.bu);
+    $('company-expense-confirm-empty').hidden = expenseRowList().length > 0 || !$('company-expense-legacy').hidden;
+    legacyExpenseRows.parentElement.hidden = !legacyExpenseRows.children.length;
     const groups = new Map();
     for (const {category, cents} of expenseItems()) {
       const label = category.trim();
@@ -77,7 +119,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     }
   }
 
-  function addExpenseRow(item = {}) {
+  function addExpenseRow(item, isNew = false) {
     const row = document.createElement('div');
     row.className = 'company-expense-row';
     const category = document.createElement('select');
@@ -97,6 +139,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     updateDescriptions(item.description);
     category.onchange = () => {
       updateDescriptions('');
+      (expenseGroups.get(category.value) ?? legacyExpenseRows).append(row);
+      category.focus();
       renderExpenseChart();
     };
     Object.assign(amount, {
@@ -118,7 +162,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     row.append(remove);
     const disclosure = document.createElement('details');
     disclosure.className = 'company-expense-claim';
-    disclosure.open = !item.category;
+    disclosure.open = isNew;
     const summary = document.createElement('summary');
     const updateSummary = () => {
       const heading = [row.querySelector('[data-claim-field="claimant"]').value.trim(),
@@ -142,15 +186,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     disclosure.append(summary, fields);
     row.append(disclosure);
     updateSummary();
-    expenseRows.append(row);
+    (expenseGroups.get(item.category) ?? legacyExpenseRows).append(row);
+    return row;
   }
 
-  $('company-expense-add').onclick = () => {
-    if (expenseRows.children.length >= 100) return;
-    addExpenseRow();
-    renderExpenseChart();
-    expenseRows.lastElementChild.querySelector('select').focus();
-  };
   expenseRows.oninput = event => {
     if (!event.target.dataset.claimField) renderExpenseChart();
   };
@@ -341,9 +380,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       if (version !== editVersion) return;
       for (const field of inputFields) form.elements[field].value = data?.[field] == null ? '' : (data[field] / 100).toFixed(2);
       editorData = data;
-      expenseRows.replaceChildren();
+      $('company-expense-zero').checked = data?.bu === 0 && !data?.expenseItems?.length;
+      clearExpenseRows();
       for (const item of data?.expenseItems ?? []) addExpenseRow(item);
-      if (expenseRows.children.length) form.elements.bu.value = '';
+      if (expenseRowList().length) form.elements.bu.value = '';
       renderExpenseChart();
       importToggle.checked = Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null);
       for (const field of importNumbers) form.elements[field].value = data?.importEntry?.[field] ?? '';
@@ -401,7 +441,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         return;
       }
       const value = form.elements.bu.value;
-      payload.bu = payload.expenseItems.length ? null : value === '' ? null : Math.round(Number(value) * 100);
+      payload.bu = payload.expenseItems.length ? null :
+        !$('company-expense-legacy').hidden && value !== '' ? Math.round(Number(value) * 100) :
+          $('company-expense-zero').checked ? 0 : null;
     } else {
       payload.excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
       payload.importEntry = importToggle.checked ? importValues() : null;
@@ -476,7 +518,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       catalogStatus.textContent = '';
       $('profit-issues').replaceChildren();
       form.reset();
-      expenseRows.replaceChildren();
+      clearExpenseRows();
       renderExpenseChart();
       editorData = null;
       for (const filter of [...dates, seller]) filter.value = '';

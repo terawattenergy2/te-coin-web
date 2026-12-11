@@ -167,8 +167,9 @@
  <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2000-01" max="2099-12" required></label>
  <fieldset id="company-expense-fields" hidden><legend>ค่าใช้จ่าย BU (D)</legend>
  <div id="company-expense-rows"></div>
- <button type="button" id="company-expense-add">เพิ่มรายการ</button>
+
  <label id="company-expense-legacy">ยอดรวมแบบเดิม (บาท)<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
+ <label id="company-expense-confirm-empty" class="profit-confirm"><input type="checkbox" id="company-expense-zero">ยืนยันว่าเดือนนี้ไม่มีค่าใช้จ่าย</label>
  <p>ยอดรวมค่าใช้จ่าย BU Sig และงบ Marketing จะใช้เป็นยอด D ของเดือนนั้น</p>
  <h2>ค่าใช้จ่ายตามหมวด</h2><p id="company-expense-total"></p><ul id="company-expense-chart"></ul>
  </fieldset>
