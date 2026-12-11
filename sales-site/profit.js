@@ -1,3 +1,4 @@
+import {createExpenseSummaryChart} from './expense-summary-chart.js';
 import {createExpenseGroupEditor} from './expense-group-editor.js';
 import {calculateImportEntry, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
@@ -141,22 +142,6 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     }
     const total = [...groups.values()].reduce((sum, value) => sum + value, 0);
     $('company-expense-total').textContent = groups.size ? 'ยอดรวมในฟอร์ม ' + showMoney(total) + ' บาท' : '';
-  }
-
-  function drawExpenseBars(groups, total) {
-    const chart = $('company-expense-chart');
-    chart.replaceChildren();
-    for (const [label, cents] of [...groups].sort((a, b) => b[1] - a[1])) {
-      const li = document.createElement('li');
-      const text = document.createElement('span');
-      text.textContent = label + ' · ' + showMoney(cents) + ' บาท';
-      const bar = document.createElement('meter');
-      bar.max = total || 1;
-      bar.value = cents;
-      bar.setAttribute('aria-label', text.textContent);
-      li.append(text, bar);
-      chart.append(li);
-    }
   }
 
   function addExpenseRow(item) {
@@ -553,11 +538,16 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   };
   let summaryVersion = 0;
   const summaryMonth = $('expense-summary-month');
+  const summaryChart = createExpenseSummaryChart({
+    canvas: $('expense-pie'), legend: $('company-expense-chart'), layout: $('expense-chart-layout'),
+    details: $('expense-chart-details'), heading: $('expense-chart-heading'), subtotal: $('expense-chart-subtotal'),
+    breakdown: $('expense-chart-breakdown'), rows: $('expense-chart-rows'), empty: $('expense-chart-empty'), showMoney,
+  });
   async function renderExpenseSummary() {
     const version = ++summaryVersion;
     const month = summaryMonth.value;
     const total = $('expense-summary-total');
-    drawExpenseBars(new Map(), 0);
+    summaryChart.render(new Map());
     if (!validMonth(month)) {
       total.textContent = 'เลือกเดือนที่ต้องการดู';
       return;
@@ -568,13 +558,17 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       if (version !== summaryVersion) return;
       const groups = new Map();
       for (const item of data?.expenseItems ?? []) {
-        const {category, cents} = resolveExpenseNames(item, groupDefinitions);
-        groups.set(category, (groups.get(category) ?? 0) + cents);
+        const resolved = resolveExpenseNames(item, groupDefinitions);
+        const {category, cents} = resolved;
+        if (!groups.has(category)) groups.set(category, {cents: 0, items: []});
+        const group = groups.get(category);
+        group.cents += cents;
+        group.items.push(resolved);
       }
-      if (!groups.size && data?.bu != null) groups.set('ยอดรวมแบบเดิม', data.bu);
+      if (!groups.size && data?.bu != null) groups.set('ยอดรวมแบบเดิม', {cents: data.bu, items: []});
       total.textContent = data?.bu == null ? 'ยังไม่มีค่าใช้จ่ายที่บันทึกสำหรับเดือนนี้' :
         showMoney(data.bu) + ' บาท';
-      drawExpenseBars(groups, data?.bu ?? 0);
+      summaryChart.render(groups);
     } catch (error) {
       if (version === summaryVersion) total.textContent = error.message;
     }
@@ -626,7 +620,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       editVersion++;
       summaryVersion++;
       summaryMonth.value = '';
-      drawExpenseBars(new Map(), 0);
+      summaryChart.render(new Map());
       records.clear();
       generation++;
       catalogRequest = expenseRequest = undefined;

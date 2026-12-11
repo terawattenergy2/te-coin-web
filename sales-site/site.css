@@ -407,7 +407,6 @@ body.dashboard-detail-open #report::after {
 }
 #company-expense-legacy { display: block; margin-top: 12px; }
 #company-expense-chart { display: grid; gap: 12px; list-style: none; padding: 0; max-width: 54rem; }
-#company-expense-chart meter { display: block; width: 100%; height: 1.15rem; }
 .profit-tax-grid { margin-top: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
 @media (max-width: 700px) {
   .company-expense-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -481,5 +480,28 @@ body.dashboard-detail-open #report::after {
 .expense-summary-heading h2 { font-size: 1rem; margin: 0 0 4px; }
 #expense-summary-total { margin: 0; font-size: clamp(1.25rem, 2.5vw, 2rem); font-weight: 700; }
 #expense-summary-panel #company-expense-chart { margin: 24px 0 0; gap: 16px; }
-#company-expense-chart meter::-webkit-meter-optimum-value { background: #246bb0; }
-#company-expense-chart meter::-moz-meter-bar { background: #246bb0; }
+
+#expense-chart-layout {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px;
+  margin-top: 24px; padding-top: 20px; border-top: 1px solid #e1eaf4;
+}
+#expense-pie { width: min(100%, 280px); height: auto; cursor: pointer; }
+#expense-summary-panel #company-expense-chart { flex: 1 1 255px; margin: 0; gap: 8px; }
+#company-expense-chart button {
+  width: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center;
+  gap: 10px; text-align: start; background: #f3f7fc; color: #173554; border: 1px solid transparent;
+}
+#company-expense-chart button[aria-pressed="true"] { background: #e5effb; border-color: #88add8; }
+#company-expense-chart button strong { font-variant-numeric: tabular-nums; }
+.expense-chart-swatch { width: 12px; height: 12px; border-radius: 50%; }
+#expense-chart-details { margin-top: 24px; border-top: 1px solid #d3dfed; padding-top: 16px; }
+#expense-chart-details > header { position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 20px; }
+#expense-chart-details h3 { margin: 0; }
+#expense-chart-breakdown { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
+#expense-chart-breakdown li { background: #edf4fb; border-radius: 8px; padding: 6px 10px; }
+#expense-chart-rows td { white-space: pre-line; }
+#expense-chart-rows td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 500px) {
+  #company-expense-chart button { grid-template-columns: 12px minmax(0, 1fr); }
+  #company-expense-chart button strong { grid-column: 2; }
+}

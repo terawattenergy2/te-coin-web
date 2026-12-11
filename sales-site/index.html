@@ -158,7 +158,19 @@
    <label>เดือนที่สรุป<input type="month" id="expense-summary-month" min="2000-01" max="2099-12"></label>
    <div><h2>ยอดค่าใช้จ่ายที่บันทึกแล้ว (D)</h2><p id="expense-summary-total" role="status"></p></div>
   </div>
-  <ul id="company-expense-chart" aria-label="กราฟค่าใช้จ่ายตามหมวด"></ul>
+  <div id="expense-chart-layout" hidden>
+   <canvas id="expense-pie" width="560" height="560" role="img" aria-label="กราฟวงกลมสัดส่วนยอดค่าใช้จ่ายตามหมวดหลัก"></canvas>
+   <ul id="company-expense-chart" aria-label="เลือกหมวดเพื่อดูรายละเอียด"></ul>
+  </div>
+  <section id="expense-chart-details" aria-labelledby="expense-chart-heading" hidden>
+   <header><h3 id="expense-chart-heading"></h3><strong id="expense-chart-subtotal"></strong></header>
+   <ul id="expense-chart-breakdown" aria-label="ยอดรวมตามรายการย่อย"></ul>
+   <p id="expense-chart-empty" hidden>เดือนนี้บันทึกเป็นยอดรวม จึงไม่มีรายละเอียดรายรายการ</p>
+   <div class="success-table" tabindex="0" aria-label="รายละเอียดค่าใช้จ่ายตามหมวด">
+    <table><thead><tr><th scope="col">วันที่</th><th scope="col">รายการย่อย</th><th scope="col">ผู้เบิก</th><th scope="col">หัวข้อเบิก</th><th scope="col">วัตถุประสงค์</th><th scope="col">รายละเอียด</th><th scope="col">ยอด (บาท)</th></tr></thead>
+    <tbody id="expense-chart-rows"></tbody></table>
+   </div>
+  </section>
  </section>
  <section id="expense-entry-panel" aria-label="บันทึกค่าใช้จ่าย" hidden>
  <details id="expense-group-settings">
