@@ -70,7 +70,6 @@ let profitSource = 'receipts';
 const sourceTabs = $('report-sources');
 const invoiceMode = () => selectedSource === 'invoices';
 const documentLabel = () => invoiceMode() ? 'ใบกำกับภาษี' : 'ใบเสร็จ';
-const originalProjectBasis = $('project-basis').textContent;
 sourceTabs.addEventListener('click', async event => {
   const source = event.target.closest('button')?.dataset.source;
   if (!source) return;
@@ -217,8 +216,6 @@ const labels = new Map([
 for (const [value, label] of labels) $('audit-filter').add(new Option(label, value));
 
 const projectMoney = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
-let projectRows = [];
-let projectDataset;
 
 async function showReceiptProducts(number) {
   if (invoiceMode()) {
@@ -287,76 +284,6 @@ async function showReceiptProducts(number) {
   }
 }
 
-function renderProjects() {
-  const dataset = rawReport?.dataset;
-  projectDataset = dataset;
-  $('project-basis').textContent = invoiceMode()
-    ? 'ยอดสุทธิทั้งใบไม่รวม VAT ตามโปรเจกต์และวันที่ในใบกำกับภาษีที่ยังมีผล'
-    : originalProjectBasis;
-  $('project-document-header').textContent = 'เลขที่' + documentLabel();
-  $('project-amount-header').textContent = 'ยอดท้าย' + documentLabel() + ' (ไม่รวม VAT)';
-  const projectsReady = dataset?.meta.receiptProjectVersion === 1;
-  const receipts = projectsReady ? dataset.receiptTotals : [];
-  const select = $('project-name');
-  const current = select.value;
-  const projects = [...new Set(receipts.map(receipt => receipt[11]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
-  select.replaceChildren(new Option('ทุกโปรเจกต์', ''), ...projects.map(name => new Option(name)));
-  if (projects.includes(current)) select.value = current;
-  const from = $('project-from').value;
-  const to = $('project-to').value;
-  const invalidDates = from && to && from > to;
-  projectRows = invalidDates ? [] : receipts.filter(receipt =>
-    (!select.value || receipt[11] === select.value) && (!from || receipt[2] >= from) && (!to || receipt[2] <= to))
-    .sort((a, b) => b[2].localeCompare(a[2]) || b[1].localeCompare(a[1]));
-  const total = projectRows.reduce((sum, receipt) => sum + Math.round((receipt[7] ?? 0) * 100), 0);
-  const missing = projectRows.filter(receipt => receipt[7] == null).length;
-  $('project-summary').textContent = !projectsReady ? 'กรุณากดดึงข้อมูลล่าสุดเพื่อโหลดชื่อโปรเจกต์'
-    : invalidDates ? 'วันที่เริ่มต้นต้องอยู่ก่อนหรือเท่ากับวันที่สิ้นสุด'
-    : `${projectRows.length.toLocaleString('th-TH')} ${documentLabel()} · รวม ${projectMoney.format(total / 100)} บาท (ไม่รวม VAT)${missing ? ` · รอตรวจยอด ${missing} ใบ` : ''}`;
-  $('project-export').disabled = !projectRows.length;
-  const table = document.createDocumentFragment();
-  for (const receipt of projectRows) {
-    const [id, number, date] = receipt;
-    const row = document.createElement('tr');
-    const cell = row.insertCell();
-    if (/^\d{1,20}$/.test(id)) {
-      const link = document.createElement('a');
-      link.href = 'https://advance.flowaccount.com/N355072/business/' + (invoiceMode() ? 'invoices/' : 'receipts/') + id;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = number;
-      cell.append(link);
-    } else cell.textContent = number;
-    for (const value of [date, receipt[11] || 'ไม่มีชื่อโปรเจกต์บน' + documentLabel(), receipt[7] == null ? 'รอตรวจ' : projectMoney.format(receipt[7])]) {
-      row.insertCell().textContent = value;
-    }
-    const details = document.createElement('button');
-    details.type = 'button';
-    details.textContent = 'ดูสินค้า';
-    details.addEventListener('click', () => showReceiptProducts(number));
-    row.insertCell().append(details);
-    table.append(row);
-  }
-  $('project-rows').replaceChildren(table);
-}
-
-for (const id of ['project-name', 'project-from', 'project-to']) $(id).onchange = renderProjects;
-$('project-export').onclick = () => {
-  const csv = value => {
-    const text = String(value ?? '');
-    return '"' + (/^[=+@\t\r-]/.test(text) && typeof value === 'string' ? "'" : '') + text.replaceAll('"', '""') + '"';
-  };
-  const rows = [['เลขที่' + documentLabel(), 'วันที่', 'โปรเจกต์', 'ยอดท้าย' + documentLabel() + ' (ไม่รวม VAT)'],
-    ...projectRows.map(receipt => [receipt[1], receipt[2], receipt[11], receipt[7]])];
-  const url = URL.createObjectURL(new Blob(['\ufeff', rows.map(row => row.map(csv).join(',')).join('\r\n')],
-    {type:'text/csv;charset=utf-8'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'crm-project-' + selectedSource + '.csv';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-
 function showView(view) {
   selectedView = view;
   frame.classList.toggle('dashboard-frame', view === 'dashboard');
@@ -374,17 +301,15 @@ function showView(view) {
   updateSourceButtons();
   $('profit').hidden = !profitView;
   $('profit-admin').hidden = view !== 'profit-admin';
-  $('company-expenses').hidden = !companyExpenses;
+  $('company-expenses').hidden = $('company-expense-tabs').hidden = !companyExpenses;
   $('commission-admin').hidden = !commissionAdmin;
   if (commissionAdmin) commissionUI.openAdmin();
-  if (profitView || profitAdmin) profit.open(profitAdmin, companyExpenses);
+  if (companyExpenses) profit.showCompanyExpenses('summary');
+  else if (profitView || profitAdmin) profit.open(profitAdmin);
   const measuring = view === 'success';
-  const projects = view === 'projects';
   $('title').textContent = views.querySelector('[aria-current="page"]').textContent;
   $('report').hidden = reviewing || measuring || profitView || profitAdmin || commissionAdmin;
-  frame.hidden = projects;
-  $('projects').hidden = !projects;
-  if (projects && projectDataset !== rawReport?.dataset) renderProjects();
+  frame.hidden = false;
   success.hidden = !measuring;
   reviewPanel.hidden = !reviewing;
   if (reviewing) showReview(selectedReview);
@@ -393,7 +318,7 @@ function showView(view) {
     saleSuccess.regroup();
     saleSuccess.open();
   }
-  if (!reviewing && !measuring && !projects && !profitView && !profitAdmin && !commissionAdmin) {
+  if (!reviewing && !measuring && !profitView && !profitAdmin && !commissionAdmin) {
     if (rawReport && !frame.hasAttribute('srcdoc')) setReportFrame();
     else showReportView();
   }
@@ -673,7 +598,7 @@ function showLogin(message = '') {
   selectedView = 'sales';
   selectedSource = defaultReportSource;
   profitSource = 'receipts';
-  sourceTabs.hidden = true;
+  sourceTabs.hidden = $('company-expense-tabs').hidden = true;
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   auditRows = undefined;
   auditBusy = false;
@@ -685,9 +610,6 @@ function showLogin(message = '') {
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = quotePending = undefined;
   sourceReports.clear();
-  for (const id of ['project-name', 'project-from', 'project-to']) $(id).value = '';
-  $('projects').hidden = true;
-  renderProjects();
   productGroups.clear();
   productGroupVersion++;
   editingProduct = undefined;

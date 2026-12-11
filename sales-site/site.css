@@ -473,3 +473,13 @@ body.dashboard-detail-open #report::after {
 @media (max-width: 1000px) {
   .company-expense-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+#company-expense-tabs { gap: 0; margin: 0 0 0 auto; padding: 4px; border: 1px solid #c5d8ea; border-radius: 12px; background: #e6eff9; }
+#company-expense-tabs button { background: transparent; color: #174981; }
+#company-expense-tabs button[aria-pressed="true"] { background: #185497; color: white; }
+.expense-summary-heading { display: flex; align-items: end; flex-wrap: wrap; gap: 16px 32px; }
+.expense-summary-heading h2 { font-size: 1rem; margin: 0 0 4px; }
+#expense-summary-total { margin: 0; font-size: clamp(1.25rem, 2.5vw, 2rem); font-weight: 700; }
+#expense-summary-panel #company-expense-chart { margin: 24px 0 0; gap: 16px; }
+#company-expense-chart meter::-webkit-meter-optimum-value { background: #246bb0; }
+#company-expense-chart meter::-moz-meter-bar { background: #246bb0; }

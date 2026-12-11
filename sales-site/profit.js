@@ -97,6 +97,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     onChange(groups) {
       renderExpenseGroups(groups, expenseItems());
       renderExpenseChart();
+      if (!$('expense-summary-panel').hidden) renderExpenseSummary();
     },
   });
   const clearExpenseRows = () => {
@@ -139,9 +140,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       if (label && Number.isSafeInteger(cents) && cents >= 0) groups.set(label, (groups.get(label) ?? 0) + cents);
     }
     const total = [...groups.values()].reduce((sum, value) => sum + value, 0);
+    $('company-expense-total').textContent = groups.size ? 'ยอดรวมในฟอร์ม ' + showMoney(total) + ' บาท' : '';
+  }
+
+  function drawExpenseBars(groups, total) {
     const chart = $('company-expense-chart');
     chart.replaceChildren();
-    $('company-expense-total').textContent = groups.size ? 'รวม ' + showMoney(total) + ' บาท' : 'ยังไม่มีรายการแยกหมวด';
     for (const [label, cents] of [...groups].sort((a, b) => b[1] - a[1])) {
       const li = document.createElement('li');
       const text = document.createElement('span');
@@ -528,6 +532,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         fromField.value = month + '-01';
         toField.value = lastDayOfMonth(month);
       }
+      if (company) {
+        summaryMonth.value = month;
+        if (!$('expense-summary-panel').hidden) renderExpenseSummary();
+      }
       saveStatus.textContent = company ? 'บันทึกแล้ว ' + data.expenseItems.length + ' รายการ' : 'บันทึกใน CRM แล้ว';
     } catch (error) {
       if (version === editVersion) saveStatus.textContent = error.message;
@@ -543,7 +551,52 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       }
     }
   };
-  return {
+  let summaryVersion = 0;
+  const summaryMonth = $('expense-summary-month');
+  async function renderExpenseSummary() {
+    const version = ++summaryVersion;
+    const month = summaryMonth.value;
+    const total = $('expense-summary-total');
+    drawExpenseBars(new Map(), 0);
+    if (!validMonth(month)) {
+      total.textContent = 'เลือกเดือนที่ต้องการดู';
+      return;
+    }
+    total.textContent = 'กำลังอ่านยอดค่าใช้จ่าย…';
+    try {
+      const data = await get(month);
+      if (version !== summaryVersion) return;
+      const groups = new Map();
+      for (const item of data?.expenseItems ?? []) {
+        const {category, cents} = resolveExpenseNames(item, groupDefinitions);
+        groups.set(category, (groups.get(category) ?? 0) + cents);
+      }
+      if (!groups.size && data?.bu != null) groups.set('ยอดรวมแบบเดิม', data.bu);
+      total.textContent = data?.bu == null ? 'ยังไม่มีค่าใช้จ่ายที่บันทึกสำหรับเดือนนี้' :
+        showMoney(data.bu) + ' บาท';
+      drawExpenseBars(groups, data?.bu ?? 0);
+    } catch (error) {
+      if (version === summaryVersion) total.textContent = error.message;
+    }
+  }
+
+  const page = {
+    showCompanyExpenses(view) {
+      const summary = view === 'summary';
+      $('expense-summary-panel').hidden = !summary;
+      $('expense-entry-panel').hidden = summary;
+      for (const button of $('company-expense-tabs').querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.expenseView === view));
+      }
+      if (summary) {
+        summaryMonth.value ||= editMonth.value || currentMonth();
+        groupEditor.load();
+        renderExpenseSummary();
+      } else {
+        editMonth.value ||= summaryMonth.value;
+        page.open(true, true);
+      }
+    },
     open(editing, company = false) {
       if (editing) {
         $(company ? 'company-expense-host' : 'profit-input-host').append(form);
@@ -571,6 +624,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     reset() {
       reportVersion++;
       editVersion++;
+      summaryVersion++;
+      summaryMonth.value = '';
+      drawExpenseBars(new Map(), 0);
       records.clear();
       generation++;
       catalogRequest = expenseRequest = undefined;
@@ -594,4 +650,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       $('profit-commission-sales').onclick = $('profit-commission-cash').onclick = null;
     },
   };
+  summaryMonth.onchange = renderExpenseSummary;
+  $('company-expense-tabs').onclick = event => {
+    const view = event.target.closest('button')?.dataset.expenseView;
+    if (view) page.showCompanyExpenses(view);
+  };
+  return page;
 }
