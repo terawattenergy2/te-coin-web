@@ -56,7 +56,7 @@ export default async function handler(req, res) {
     if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-profit-catalog' || route === 'save-commission-rules' || route === 'save-commission-decision') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
-      if (body.length > (route === 'save-profit-catalog' ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});
+      if (body.length > (['save-profit-catalog', 'save-profit-inputs'].includes(route) ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});
     }
     const response = await fetch(source, {method: req.method, headers, body,
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(280000)});

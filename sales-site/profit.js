@@ -1,4 +1,4 @@
-import {calculateImportEntry, importTaxFields, parseExpenseItems} from './company-expenses.mjs';
+import {calculateImportEntry, claimFields, expenseCategories, importTaxFields, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
@@ -46,8 +46,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
 
   function expenseItems() {
     return [...expenseRows.children].map(row => {
-      const [category, description, amount] = [...row.querySelectorAll('input')].map(input => input.value);
-      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100)};
+      const [category, description, amount] = [...row.querySelectorAll('select, input[type="number"]')].map(input => input.value);
+      const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
+        .map(input => [input.dataset.claimField, input.value.trim()]));
+      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), ...claim};
     });
   }
 
@@ -78,17 +80,35 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   function addExpenseRow(item = {}) {
     const row = document.createElement('div');
     row.className = 'company-expense-row';
-    for (const [caption, value, max] of [
-      ['หมวดหลัก', item.category, 80], ['รายการย่อย', item.description, 160],
-      ['จำนวนเงิน (บาท)', item.cents == null ? '' : item.cents / 100],
+    const category = document.createElement('select');
+    const description = document.createElement('select');
+    const amount = document.createElement('input');
+
+    function setOptions(select, placeholder, choices, saved = '') {
+      select.replaceChildren(new Option(placeholder, ''), ...choices.map(choice => new Option(choice)));
+      if (saved && !choices.includes(saved)) select.add(new Option(saved));
+      select.value = saved;
+    }
+
+    setOptions(category, 'เลือกหมวดหลัก', [...expenseCategories.keys()], item.category);
+    const updateDescriptions = saved => {
+      setOptions(description, 'เลือกรายการย่อย', expenseCategories.get(category.value) ?? [], saved);
+    };
+    updateDescriptions(item.description);
+    category.onchange = () => {
+      updateDescriptions('');
+      renderExpenseChart();
+    };
+    Object.assign(amount, {
+      type: 'number', min: '0', max: '100000000', step: '0.01',
+      value: item.cents == null ? '' : item.cents / 100,
+    });
+    for (const [caption, control] of [
+      ['หมวดหลัก', category], ['รายการย่อย', description], ['จำนวนเงิน (บาท)', amount],
     ]) {
       const label = document.createElement('label');
-      const input = document.createElement('input');
       label.textContent = caption;
-      input.value = value ?? '';
-      if (max) input.maxLength = max;
-      else Object.assign(input, {type: 'number', min: '0', max: '100000000', step: '0.01'});
-      label.append(input);
+      label.append(control);
       row.append(label);
     }
     const remove = document.createElement('button');
@@ -96,6 +116,32 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     remove.textContent = 'เอาออก';
     remove.onclick = () => { row.remove(); renderExpenseChart(); };
     row.append(remove);
+    const disclosure = document.createElement('details');
+    disclosure.className = 'company-expense-claim';
+    disclosure.open = !item.category;
+    const summary = document.createElement('summary');
+    const updateSummary = () => {
+      const heading = [row.querySelector('[data-claim-field="claimant"]').value.trim(),
+        row.querySelector('[data-claim-field="claimTitle"]').value.trim()].filter(Boolean).join(' · ');
+      summary.textContent = heading ? 'ข้อมูลการเบิก · ' + heading : 'ข้อมูลการเบิก';
+    };
+    const fields = document.createElement('div');
+    fields.className = 'profit-grid';
+    for (const {key, label: caption, limit, multiline} of claimFields) {
+      const label = document.createElement('label');
+      const input = document.createElement(multiline ? 'textarea' : 'input');
+      input.dataset.claimField = key;
+      input.maxLength = limit;
+      input.value = item[key] ?? '';
+      if (multiline) input.rows = 3;
+      input.oninput = updateSummary;
+      label.textContent = caption;
+      label.append(input);
+      fields.append(label);
+    }
+    disclosure.append(summary, fields);
+    row.append(disclosure);
+    updateSummary();
     expenseRows.append(row);
   }
 
@@ -103,9 +149,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     if (expenseRows.children.length >= 100) return;
     addExpenseRow();
     renderExpenseChart();
-    expenseRows.lastElementChild.querySelector('input').focus();
+    expenseRows.lastElementChild.querySelector('select').focus();
   };
-  expenseRows.oninput = renderExpenseChart;
+  expenseRows.oninput = event => {
+    if (!event.target.dataset.claimField) renderExpenseChart();
+  };
 
   function renderImport() {
     $('profit-import-conversion').hidden = !importToggle.checked;
@@ -367,7 +415,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       }
     }
     saving = true;
-    for (const input of expenseRows.querySelectorAll('input, button')) input.disabled = true;
+    for (const input of expenseRows.querySelectorAll('select, input, textarea, button')) input.disabled = true;
     editMonth.disabled = true;
     for (const control of controls) control.disabled = true;
     saveStatus.textContent = 'กำลังบันทึกและตรวจเอกสารค่าใช้จ่าย…';
@@ -387,7 +435,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     } finally {
       if (version === editVersion) {
         saving = false;
-        for (const input of expenseRows.querySelectorAll('input, button')) input.disabled = false;
+        for (const input of expenseRows.querySelectorAll('select, input, textarea, button')) input.disabled = false;
         editMonth.disabled = false;
         for (const control of controls) {
           control.disabled = control.tagName === 'FIELDSET' && control.hidden;
