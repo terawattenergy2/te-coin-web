@@ -2,12 +2,24 @@ import {matchesDateRange} from './date-range.mjs';
 import {commissionRuleForDate, commissionRate} from './commission-rules.mjs';
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
 
+// FlowAccount and the workbook differ in the spelling of the Neo controller family.
+function neoControllerKey(model) {
+  const match = /^(?:sigenstor(?:e)?|sigen) neo (\d+\.\d+) (sp|tp)$/.exec(model);
+  return match ? 'neo:' + match[1] + ':' + match[2] : undefined;
+}
+
 export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = []} = {}) {
   const products = new Map();
+  const neoControllers = new Map();
   for (const product of catalog?.products ?? []) {
     const model = key(product.model);
     if (!products.has(model)) products.set(model, []);
     products.get(model).push(product);
+    const controller = product.group === 'Neo & Micro' ? neoControllerKey(model) : undefined;
+    if (controller) {
+      if (!neoControllers.has(controller)) neoControllers.set(controller, []);
+      neoControllers.get(controller).push(product);
+    }
   }
   const issues = [];
   const commissionItems = [];
@@ -26,7 +38,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
-    const options = products.get(key(model)) ?? [];
+    const modelKey = key(model);
+    const exact = products.get(modelKey);
+    const alternate = neoControllers.get(neoControllerKey(modelKey)) ?? [];
+    const options = exact ?? (alternate.length === 1 ? alternate : []);
+    const matchedModel = !exact && options.length === 1 ? options[0].model : '';
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
     const unitPrice = hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
     const priceMatches = options.flatMap(product => Object.entries(product.prices)
@@ -69,7 +85,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
       if (options.length && hasUnits) issues.push({number, model, reason: commissionIssue});
     }
-    commissionItems.push({id, number, date, seller, customer, model, quantity: hasUnits ? quantity : null, unit,
+    commissionItems.push({id, number, date, seller, customer, model, matchedModel, quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
       rateKinds: rateKnown ? [...new Set(rateMatches.map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],

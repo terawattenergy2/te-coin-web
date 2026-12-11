@@ -175,7 +175,8 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
       const row = body.insertRow();
       const values = [
         stacked(docLink(item), item.date), stacked(nameFor(item), item.customer),
-        stacked(item.model, item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')),
+        stacked(item.model, [item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
+          item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
         money(item.unitPrice), money(item.basis), item.groupsAndLevels.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
