@@ -332,3 +332,52 @@ body.dashboard-detail-open #report::after {
 #profit-form .profit-confirm input { width: auto; }
 #profit-catalog-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 22px; }
 #profit-catalog-status { flex-basis: 100%; margin: 0; }
+
+.profit-filters {
+  display: grid;
+  grid-template-columns: minmax(190px, .8fr) repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding: 16px;
+  border: 1px solid #dae5f0;
+  border-radius: 10px;
+  background: #f6f9fd;
+}
+.profit-filter-scope, .profit-filter-period { min-width: 0; }
+.profit-filter-scope { display: grid; grid-template-rows: 1fr auto; gap: 6px; }
+.profit-filter-scope > label, .profit-filter-period > legend { font-size: .95rem; font-weight: 650; }
+.profit-filter-period { border: 0; padding: 0; margin: 0; }
+.profit-filter-period > legend { padding: 0; margin-bottom: 3px; }
+.profit-date-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.profit-date-pair label { font-size: .8rem; color: #405872; }
+.profit-filters input, .profit-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: white;
+  color: #182c41;
+  font: inherit;
+  font-size: .9rem;
+}
+.profit-filters select { border: 1px solid #9ab1c7; border-radius: 9px; padding: 6px 10px; }
+#profit-status { margin: 12px 0; color: #405872; font-size: .9rem; }
+#profit-status:empty { display: none; }
+.profit-report-columns { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 16px; margin: 16px 0 12px; }
+.profit-report-card { min-width: 0; border: 1px solid #dae5f0; border-radius: 10px; padding: 16px; }
+#profit .profit-report-card h2 { margin: 0; font-size: 1.15rem; }
+.profit-report-card > p { margin: 4px 0 12px; color: #405872; font-size: .875rem; }
+.profit-report-card td:not(:first-child), .profit-report-card th:not(:first-child) { white-space: nowrap; }
+.profit-report-card .profit-net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 10px; margin: 10px 0 0; background: #eaf2fb; color: #182c41; border-radius: 6px; }
+.profit-net output { font-weight: 700; font-variant-numeric: tabular-nums; }
+#profit-results > details { padding: 6px 0; }
+#profit-results > details > summary { cursor: pointer; color: #174981; }
+@media (max-width: 1100px) {
+  .profit-report-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 840px) {
+  .profit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .profit-filter-scope { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .profit-filters { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .profit-report-card { padding: 12px; }
+}

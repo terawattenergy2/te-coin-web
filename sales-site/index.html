@@ -81,26 +81,41 @@
 <ul id="receipt-products-list"></ul>
 </dialog>
 <section id="profit" hidden aria-label="กำไร">
- <div class="toolbar success-toolbar">
-  <label>ขอบเขตยอดขาย<select id="profit-seller"><option value="">ภาพรวม Sigenergy</option><option value="bu">BU SIG · ทั้งทีม</option></select></label>
- </div>
- <div class="toolbar success-toolbar">
-  <label>ยอดขายตั้งแต่วันที่<input type="date" id="profit-from" min="2000-01-01" max="2099-12-31" required></label>
-  <label>ยอดขายถึงวันที่<input type="date" id="profit-to" min="2000-01-01" max="2099-12-31" required></label>
- </div>
- <div class="toolbar success-toolbar">
-  <label>รายรับและรายจ่ายตั้งแต่วันที่<input type="date" id="profit-cash-from" min="2000-01-01" max="2099-12-31" required></label>
-  <label>รายรับและรายจ่ายถึงวันที่<input type="date" id="profit-cash-to" min="2000-01-01" max="2099-12-31" required></label>
+ <div class="profit-filters">
+  <div class="profit-filter-scope">
+   <label for="profit-seller">ขอบเขตยอดขาย</label>
+   <select id="profit-seller"><option value="">ภาพรวม Sigenergy</option><option value="bu">BU SIG · ทั้งทีม</option></select>
+  </div>
+  <fieldset class="profit-filter-period">
+   <legend>ช่วงยอดขาย</legend>
+   <div class="profit-date-pair">
+    <label>ตั้งแต่<input type="date" id="profit-from" min="2000-01-01" max="2099-12-31" required></label>
+    <label>ถึง<input type="date" id="profit-to" min="2000-01-01" max="2099-12-31" required></label>
+   </div>
+  </fieldset>
+  <fieldset class="profit-filter-period">
+   <legend>ช่วงรายรับและรายจ่าย</legend>
+   <div class="profit-date-pair">
+    <label>ตั้งแต่<input type="date" id="profit-cash-from" min="2000-01-01" max="2099-12-31" required></label>
+    <label>ถึง<input type="date" id="profit-cash-to" min="2000-01-01" max="2099-12-31" required></label>
+   </div>
+  </fieldset>
  </div>
  <p id="profit-status" role="status"></p>
  <div id="profit-results">
- <h2>กำไรจากสินค้าที่ขายได้จริง</h2>
+ <div class="profit-report-columns">
+ <section class="profit-report-card" aria-labelledby="profit-operating-title">
+ <h2 id="profit-operating-title">กำไรจากการขาย</h2>
  <p id="profit-sales-basis"></p>
  <div class="success-table"><table><thead><tr><th scope="col">รายการ</th><th scope="col">บาท</th></tr></thead><tbody id="profit-operating"></tbody></table></div>
- <h2>กำไรจากรายรับและรายจ่ายจริง</h2>
+ </section>
+ <section class="profit-report-card" aria-labelledby="profit-cash-title">
+ <h2 id="profit-cash-title">รายรับและรายจ่ายจริง</h2>
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
  <div class="success-table"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
- <p><strong>Net Profit ตามช่วงที่เลือก (A − C − F − G)</strong> <output id="profit-cash-net"></output></p>
+ <p class="profit-net"><strong>Net Profit (A − C − F − G)</strong><output id="profit-cash-net"></output></p>
+ </section>
+ </div>
  <details><summary id="profit-issue-count">รายการขายรอตรวจ</summary><ul id="profit-issues"></ul></details>
  <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
