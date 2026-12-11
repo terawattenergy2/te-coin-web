@@ -1,6 +1,64 @@
+import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
 import {commissionRuleForDate, commissionRate} from './commission-rules.mjs';
-const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
+const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase()
+  .replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
+const compactKey = value => key(value).replace(/(?:สินค้าโปรโมชั่น|โปรสินค้าโมชั่น)$/, '').replace(/[\s-]+/g, '');
+const missingDdpKeys = new Set(modelsWithoutDdp.map(compactKey));
+
+const explicitNames = [
+  ['Sigen Battery Neo 6.0', 'SigenStor Neo BAT 6.0', '11130028'],
+  ['Sigen Neo BAT 6.0', 'SigenStor Neo BAT 6.0', '11130028'],
+  ['Sigen Battery Neo 8.0', 'SigenStor Neo BAT 8.0', '11130030'],
+  ['Sigen Neo BAT 8.0', 'SigenStor Neo BAT 8.0', '11130030'],
+  ['Sigen Neo Installation Kits Wall Mount', 'SigenStor Neo Installation Kit for Wall-mounted', '11170072'],
+  ['SigenStor Neo Installation Kit for Wall Mount', 'SigenStor Neo Installation Kit for Wall-mounted', '11170072'],
+  ['Sigen Battery 10 kWh', 'SigenStor BAT 10.0', '11130012'],
+  ['Sigen Sensor TP-CT100 Sigen Power Sensor Three Phase External CT 100 A', 'Sigen Sensor TP-CT100', '14370006'],
+  ['Sigen Sensor TPX-CHSigen Power Sensor Three Phase Without CT CH', 'Sigen Sensor TPX-CH', '1426002200'],
+  ['Sigen Energy Controller I SigenStor EC 25.0 TP', 'SigenStor EC 25.0 TP', '11010018'],
+  ['Sigen Gateway Home TP 30K (3 เฟส)', 'Sigen Gateway Home TP 30K', '11110007'],
+];
+
+function addCandidate(index, name, product) {
+  if (!index.has(name)) index.set(name, new Set());
+  index.get(name).add(product);
+}
+
+function oneModel(candidates) {
+  const matches = [...(candidates ?? [])];
+  return new Set(matches.map(product => key(product.model))).size === 1 ? matches : [];
+}
+
+function buildModelLookup(catalog) {
+  const exact = new Map();
+  const variants = new Map();
+  const neoControllers = new Map();
+  for (const product of catalog?.products ?? []) {
+    addCandidate(exact, key(product.model), product);
+    addCandidate(variants, compactKey(product.model), product);
+    const controller = product.group === 'Neo & Micro' ? neoControllerKey(key(product.model)) : undefined;
+    if (controller) addCandidate(neoControllers, controller, product);
+  }
+  for (const [alias, model, sku] of [...modelDescriptions, ...explicitNames]) {
+    for (const product of exact.get(key(model)) ?? []) {
+      if (String(product.sku) === sku) addCandidate(variants, compactKey(alias), product);
+    }
+  }
+  return (name, description) => {
+    const model = key(name);
+    const direct = [...(exact.get(model) ?? [])];
+    if (direct.length) return direct;
+    const variantsForName = oneModel(variants.get(compactKey(name)));
+    if (variantsForName.length) return variantsForName;
+    const neo = oneModel(neoControllers.get(neoControllerKey(model)));
+    if (neo.length) return neo;
+    // A truncated line name can be completed by an exact, unambiguous description on that line.
+    const expanded = compactKey(description);
+    return expanded && expanded !== compactKey(name) && expanded.startsWith(compactKey(name))
+      ? oneModel(variants.get(expanded)) : [];
+  };
+}
 
 // FlowAccount and the workbook differ in the spelling of the Neo controller family.
 function neoControllerKey(model) {
@@ -9,18 +67,7 @@ function neoControllerKey(model) {
 }
 
 export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = []} = {}) {
-  const products = new Map();
-  const neoControllers = new Map();
-  for (const product of catalog?.products ?? []) {
-    const model = key(product.model);
-    if (!products.has(model)) products.set(model, []);
-    products.get(model).push(product);
-    const controller = product.group === 'Neo & Micro' ? neoControllerKey(model) : undefined;
-    if (controller) {
-      if (!neoControllers.has(controller)) neoControllers.set(controller, []);
-      neoControllers.get(controller).push(product);
-    }
-  }
+  const lookup = buildModelLookup(catalog);
   const issues = [];
   const commissionItems = [];
   let sales = 0;
@@ -33,16 +80,14 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   let baseComplete = Boolean(report && catalog);
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
-    const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded] = row;
+    const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded, , , description] = row;
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
         brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
-    const modelKey = key(model);
-    const exact = products.get(modelKey);
-    const alternate = neoControllers.get(neoControllerKey(modelKey)) ?? [];
-    const options = exact ?? (alternate.length === 1 ? alternate : []);
-    const matchedModel = !exact && options.length === 1 ? options[0].model : '';
+    const options = lookup(model, description);
+    const matchedModel = options[0] && key(options[0].model) !== key(model) ? options[0].model : '';
+    const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
     const unitPrice = hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
     const priceMatches = options.flatMap(product => Object.entries(product.prices)
@@ -64,7 +109,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       baseComplete = false;
       issues.push({number, model, reason: !catalog ? 'ยังไม่มีไฟล์ BaseCost'
-        : !options.length ? 'ไม่พบชื่อรุ่นใน Resi, Neo & Micro หรือ C&I Utility'
+        : !options.length ? listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
+          : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้'});
     }
@@ -77,7 +123,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       commissionComplete = false;
       commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
-        : !options.length ? 'ไม่พบชื่อรุ่นใน BaseCost'
+        : !options.length ? listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
         : !hasUnits ? 'ยังยืนยันจำนวนขายไม่ได้'
         : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
