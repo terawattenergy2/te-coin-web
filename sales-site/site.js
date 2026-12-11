@@ -332,7 +332,8 @@ function showView(view) {
   frame.classList.toggle('dashboard-frame', view === 'dashboard');
   if (view !== 'dashboard') document.body.classList.remove('dashboard-detail-open');
   for (const button of views.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.view === view));
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
   }
   const reviewing = view === 'review';
   const profitView = view === 'profit';
@@ -343,7 +344,7 @@ function showView(view) {
   if (profitView || profitAdmin) profit.open(profitAdmin);
   const measuring = view === 'success';
   const projects = view === 'projects';
-  $('title').textContent = views.querySelector('[aria-pressed="true"]').textContent;
+  $('title').textContent = views.querySelector('[aria-current="page"]').textContent;
   $('report').hidden = reviewing || measuring || profitView || profitAdmin;
   frame.hidden = projects;
   $('projects').hidden = !projects;

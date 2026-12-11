@@ -8,20 +8,21 @@
 <script type="module" src="/site.js"></script>
 </head>
 <body class="login-mode">
-<header><strong>CRM</strong><button id="logout" hidden>ออกจากระบบ</button></header>
-<main>
-<div class="page-heading">
-<h1 id="title">ยอดขายตามเซลส์</h1>
+<header class="crm-navbar">
+<strong>CRM</strong>
 <nav id="views" aria-label="เมนู CRM" hidden>
-<button type="button" data-view="sales" aria-pressed="true">ยอดขายตามเซลส์</button>
-<button type="button" data-view="projects" aria-pressed="false">ยอดตามโปรเจกต์</button>
-<button type="button" data-view="dashboard" aria-pressed="false">แดชบอร์ด</button>
-<button type="button" data-view="success" aria-pressed="false">Sale Success</button>
-<button type="button" data-view="profit" aria-pressed="false">กำไร</button>
-<button type="button" data-view="profit-admin" aria-pressed="false">บันทึกต้นทุนและค่าใช้จ่าย</button>
-<button type="button" data-view="review" aria-pressed="false">ตรวจสอบข้อมูล</button>
+<button type="button" data-view="sales" aria-current="page">ยอดขายตามเซลส์</button>
+<button type="button" data-view="projects">ยอดตามโปรเจกต์</button>
+<button type="button" data-view="dashboard">แดชบอร์ด</button>
+<button type="button" data-view="success">Sale Success</button>
+<button type="button" data-view="profit">กำไร</button>
+<button type="button" data-view="profit-admin">บันทึกต้นทุนและค่าใช้จ่าย</button>
+<button type="button" data-view="review">ตรวจสอบข้อมูล</button>
 </nav>
-</div>
+<button type="button" id="logout" hidden>ออกจากระบบ</button>
+</header>
+<main>
+<div class="page-heading"><h1 id="title">ยอดขายตามเซลส์</h1></div>
 <nav id="report-sources" class="toolbar" aria-label="แหล่งข้อมูลรายงาน" hidden>
 <button type="button" data-source="receipts" aria-pressed="true">ใบเสร็จรับเงิน</button>
 <button type="button" data-source="invoices" aria-pressed="false">ใบกำกับภาษี</button>
