@@ -5,6 +5,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   const checking = new Map();
   const errors = new Map();
   const docKey = item => item.source + ':' + item.id;
+  const amount = cents => new Intl.NumberFormat('th-TH', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }).format(cents / 100);
   const percent = rate => (rate / 100).toFixed(2) + '%';
   function read() {
     if (!decisionsRequest) {
@@ -38,8 +41,10 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   function action(item) {
     const wrapper = document.createElement('div');
     if (item.decision) {
-      wrapper.textContent = [item.decision.method, item.decision.group + ' ' + item.decision.level, item.decision.reference].join(' · ');
-      return wrapper;
+      const confirmed = document.createElement('div');
+      confirmed.textContent = [item.decision.method, item.decision.group + ' ' + item.decision.level,
+        item.decision.reference, item.baseCents != null && 'B ' + amount(item.baseCents) + ' บาท'].filter(Boolean).join(' · ');
+      wrapper.append(confirmed);
     }
     if (!item.needsReview) return wrapper;
     const key = docKey(item);
@@ -49,7 +54,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     wrapper.append(status);
     const button = document.createElement('button');
     button.type = 'button';
-    if (!quotes) {
+    if (!quotes && !item.decision) {
       status.textContent = checking.has(key) ? 'กำลังตรวจใบเสนอราคาต้นทาง…' : errors.get(key) ?? '';
       button.textContent = 'ตรวจใบเสนอราคา';
       button.disabled = checking.has(key);
@@ -57,8 +62,10 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       wrapper.append(button);
       return wrapper;
     }
-    status.textContent = quotes.length ? 'ตรวจใบเสนอราคาแล้ว' : 'ยังไม่พบใบเสนอราคาต้นทางที่ยืนยันได้';
-    for (const quote of quotes) {
+    const references = quotes ?? [];
+    status.textContent = references.length ? 'ตรวจใบเสนอราคาแล้ว' :
+      quotes ? 'ยังไม่พบใบเสนอราคาต้นทางที่ยืนยันได้' : '';
+    for (const quote of references) {
       if (!/^\d+$/.test(quote.id)) continue;
       const link = document.createElement('a');
       link.href = 'https://advance.flowaccount.com/N355072/business/quotations/' + quote.id;
@@ -67,35 +74,59 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = quote.number;
       wrapper.append(link, ' ');
     }
-    button.textContent = 'ยืนยัน Tier';
+    button.textContent = item.decision ? 'แก้ชีตและ Tier' : 'เลือกชีตและ Tier';
     wrapper.append(button);
     button.onclick = () => {
       const form = document.createElement('form');
       form.dataset.tierEditor = '';
+      const sheet = document.createElement('select');
+      sheet.required = true;
+      sheet.setAttribute('aria-label', 'ชีต BaseCost');
+      sheet.append(new Option('เลือกชีต BaseCost', ''), ...[...new Set(item.candidates.map(row => row.group))]
+        .map(group => new Option(group)));
       const select = document.createElement('select');
       select.required = true;
       select.setAttribute('aria-label', 'Tier สำหรับ ' + item.model);
-      select.append(new Option('เลือก Tier', ''), ...item.candidates.map((candidate, index) =>
-        new Option(candidate.group + ' · ' + candidate.level + ' · ' + percent(candidate.rate), String(index))));
+      const preview = document.createElement('div');
+      preview.className = 'table-secondary';
+      const selection = () => item.candidates.find(candidate => candidate.group === sheet.value && candidate.level === select.value);
+      const updatePreview = () => {
+        const chosen = selection();
+        preview.textContent = chosen ? [
+          chosen.baseCents == null ? 'B รอข้อมูล' : 'B ' + amount(chosen.baseCents) + ' บาท',
+          'C ' + amount(Math.round(item.basis * chosen.rate / 10000)) + ' บาท',
+        ].join(' · ') : '';
+      };
+      function updateTiers() {
+        select.replaceChildren(new Option('เลือก Tier', ''), ...item.candidates.filter(row => row.group === sheet.value)
+          .map(row => new Option(row.level + ' · ' + percent(row.rate), row.level)));
+        updatePreview();
+      }
+      sheet.value = item.decision?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
+      updateTiers();
+      if (item.decision) select.value = item.decision.level;
+      updatePreview();
+      sheet.onchange = updateTiers;
+      select.onchange = updatePreview;
       const reference = document.createElement('input');
       reference.placeholder = 'เลขเอกสารอ้างอิง';
       reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิง');
       reference.required = true;
       reference.maxLength = 80;
-      reference.value = quotes.length === 1 ? quotes[0].number : '';
+      reference.value = item.decision?.reference ?? (references.length === 1 ? references[0].number : '');
       const save = document.createElement('button');
-      save.textContent = 'บันทึก Tier';
+      save.textContent = 'บันทึกชีตและ Tier';
       const message = document.createElement('small');
       message.setAttribute('role', 'status');
-      form.append(select, reference, save, message);
+      form.append(sheet, select, reference, preview, save, message);
       button.replaceWith(form);
-      select.focus();
+      sheet.focus();
       form.onsubmit = async event => {
         event.preventDefault();
-        const chosen = select.value && item.candidates[Number(select.value)];
+        const chosen = selection();
         if (!chosen || !reference.value.trim()) return;
         const version = epoch;
-        select.disabled = reference.disabled = save.disabled = true;
+        sheet.disabled = select.disabled = reference.disabled = save.disabled = true;
         save.textContent = 'กำลังบันทึก…';
         try {
           const {decisions} = await read();
@@ -108,8 +139,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
           if (version === epoch) message.textContent = error.message;
         } finally {
           if (version === epoch) {
-            select.disabled = reference.disabled = save.disabled = false;
-            save.textContent = 'บันทึก Tier';
+            sheet.disabled = select.disabled = reference.disabled = save.disabled = false;
+            save.textContent = 'บันทึกชีตและ Tier';
           }
         }
       };

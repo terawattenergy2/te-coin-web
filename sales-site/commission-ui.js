@@ -140,6 +140,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
   let data;
   let reports;
   let mode;
+  let selectedLine;
   let page = 0;
   const nameFor = item => sellerName(item.seller) || 'ไม่ระบุเซลส์';
   function stacked(value, secondary) {
@@ -164,7 +165,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
     return link;
   }
   function renderDetails() {
-    const items = data.items.filter(item => (!people.value || nameFor(item) === people.value) &&
+    const items = data.items.filter(item => (!selectedLine || item.lineKey === selectedLine) && (!people.value || nameFor(item) === people.value) &&
       (!filter.value || (filter.value === 'matched') === (item.commissionCents != null)));
     const matched = items.filter(item => item.commissionCents != null);
     const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
@@ -179,7 +180,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
       const row = body.insertRow();
       const values = [
         stacked(docLink(item), item.date), stacked(nameFor(item), item.customer),
-        stacked(item.model, [item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
+        stacked(item.model, [item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
         money(item.unitPrice), money(item.basis), item.groupsAndLevels.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
@@ -208,22 +209,30 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
       if (!dialog.querySelector('[data-tier-editor]')) renderDetails();
     }
   }
-  function openDetails(nextMode) {
+  $('commission-detail-show-all').onclick = () => {
+    selectedLine = undefined;
+    $('commission-detail-show-all').hidden = true;
+    page = 0;
+    renderDetails();
+  };
+  function openDetails(nextMode, lineKey) {
     mode = nextMode;
+    selectedLine = lineKey;
+    $('commission-detail-show-all').hidden = !selectedLine;
     const report = reports[mode];
     data = report;
     const names = [...new Set(report.items.map(nameFor))].sort((a, b) => a.localeCompare(b, 'th'));
     people.replaceChildren(new Option('ทุกคนในรายงาน', ''), ...names.map(name => new Option(name, name)));
     filter.value = '';
     page = 0;
-    $('commission-detail-title').textContent = 'ค่าคอมมิชชัน · ' + report.title;
+    $('commission-detail-title').textContent = selectedLine ? 'ตรวจรายการขาย · ' + report.title : 'ค่าคอมมิชชัน · ' + report.title;
     renderDetails();
     dialog.showModal();
   }
   function reset() {
     epoch++;
     review.reset();
-    reports = mode = undefined;
+    reports = mode = selectedLine = undefined;
     rulesRequest = undefined;
     rules = [];
     editorReady = editorLoading = saving = false;

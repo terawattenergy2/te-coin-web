@@ -345,12 +345,24 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
           includeImport: !individual && containsFullMonth(key, cashFrom, cashTo)};
       });
       const result = calculateProfit(monthly, cashMonths);
-      const issues = [...new Map([...selected.flatMap(row => row.issues), ...cashMonths.flatMap(row => row.issues)]
-        .map(issue => [JSON.stringify(issue), issue])).values()];
-      $('profit-issue-count').textContent = 'รายการขายรอตรวจ (' + issues.length + ')';
-      $('profit-issues').replaceChildren(...issues.map(issue => {
+      const issueRows = new Map();
+      for (const [view, periods] of [['sales', selected], ['cash', cashMonths]]) {
+        for (const issue of periods.flatMap(row => row.issues)) {
+          if (!issueRows.has(issue.lineKey)) issueRows.set(issue.lineKey, {...issue, view, reasons: new Set()});
+          issueRows.get(issue.lineKey).reasons.add(issue.reason);
+        }
+      }
+      $('profit-issue-count').textContent = 'รายการขายรอตรวจ (' + issueRows.size + ')';
+      $('profit-issues').replaceChildren(...[...issueRows.values()].map(issue => {
         const item = document.createElement('li');
-        item.textContent = [issue.number, issue.model, issue.reason].join(' · ');
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'profit-issue-link';
+        open.textContent = [issue.number, issue.model].join(' · ');
+        open.onclick = () => commissionUI.openDetails(issue.view, issue.lineKey);
+        const reason = document.createElement('span');
+        reason.textContent = [...issue.reasons].join(' · ');
+        item.append(open, reason);
         return item;
       }));
       $('profit-sales-basis').textContent = source === 'invoices'

@@ -505,3 +505,8 @@ body.dashboard-detail-open #report::after {
   #company-expense-chart button { grid-template-columns: 12px minmax(0, 1fr); }
   #company-expense-chart button strong { grid-column: 2; }
 }
+#profit-issues li { margin-bottom: 8px; }
+#profit-issues .profit-issue-link {
+  background: transparent; color: #185497; text-decoration: underline; text-align: left; padding: 4px 0; min-height: 0;
+}
+#profit-issues li > span { display: block; color: #40556c; }

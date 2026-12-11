@@ -134,29 +134,40 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       .filter(match => Number.isInteger(match.rate)) : [])
       .map(match => [match.group + ':' + match.level, match])).values()];
     const exactRates = rateOptions(priceMatches);
-    const candidates = priceMatches.length ? exactRates :
-      rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
+    const configuredRates = rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
+    const candidates = costs.size > 1 || !priceMatches.length ? configuredRates : exactRates;
+    const uniqueSheetCost = group => {
+      const pricedProducts = priceMatches.filter(({product}) => product.group === group).map(({product}) => product);
+      const sheetProducts = pricedProducts.length ? pricedProducts : options.filter(product => product.group === group);
+      const sheetCosts = new Set(sheetProducts.map(product => product.cost));
+      return sheetCosts.size === 1 ? sheetCosts.values().next().value : null;
+    };
     const matchingRates = new Set(exactRates.map(match => match.rate));
     const needsReview = hasUnits && Number.isFinite(net) && candidates.length > 0 &&
-      (!priceMatches.length || matchingRates.size > 1);
+      (!priceMatches.length || matchingRates.size > 1 || costs.size > 1);
     const quotes = quotesByDocument.get(source + ':' + id);
     const saved = decisions.get(lineKey);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
-      : quotes && quoteTier(quotes, options, candidates, lookup));
-    const costKnown = hasUnits && costs.size === 1;
+      : quotes && quoteTier(quotes, options, priceMatches.length ? exactRates : configuredRates, lookup));
+    const selectedCost = decision ? uniqueSheetCost(decision.group) : null;
+    const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
+    const baseCents = hasUnits && unitCost != null ? Math.round(unitCost * quantity * 100) : null;
+    const costKnown = baseCents != null;
     const rateKnown = hasUnits && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
+    let baseIssue = '';
     if (costKnown) {
-      base += Math.round(costs.values().next().value * quantity * 100);
+      base += baseCents;
       costLines++;
       if (date < catalog.effectiveFrom) referenceCostLines++;
     } else {
       baseComplete = false;
-      issues.push({number, model, reason: !catalog ? 'ยังไม่มีไฟล์ BaseCost'
+      baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
         : !options.length ? listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
-        : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้'});
+        : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้';
+      issues.push({lineKey, number, model, reason: baseIssue});
     }
     const appliedRate = rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
     const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
@@ -173,9 +184,14 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
-      if (options.length && hasUnits) issues.push({number, model, reason: commissionIssue});
+      if (options.length && hasUnits) issues.push({lineKey, number, model, reason: commissionIssue});
     }
-    commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview, candidates, decision, quantity: hasUnits ? quantity : null, unit,
+    commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
+      candidates: candidates.map(candidate => {
+        const cost = uniqueSheetCost(candidate.group);
+        return {...candidate, baseCents: hasUnits && cost != null ? Math.round(cost * quantity * 100) : null};
+      }),
+      decision, baseCents, baseIssue, quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
       rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
