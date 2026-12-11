@@ -1,14 +1,8 @@
 import {matchesDateRange} from './date-range.mjs';
-const rates = {
-  Resi: {C1: 60, C2: 85, B1: 120, A1: 150, A2: 150},
-  'Neo & Micro': {C1: 40, C2: 70, B1: 100, A1: 120, A2: 150},
-  'C&I Utility': {C1: 70, C2: 120, B1: 150, A1: 200, A2: 200},
-};
-const commissionStart = '2026-10-01';
-const special = {C2: 50, B1: 100, A1: 100, A2: 100};
+import {commissionRuleForDate, commissionRate} from './commission-rules.mjs';
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = []} = {}) {
   const products = new Map();
   for (const product of catalog?.products ?? []) {
     const model = key(product.model);
@@ -16,6 +10,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     products.get(model).push(product);
   }
   const issues = [];
+  const commissionItems = [];
   let sales = 0;
   let base = 0;
   let commission = 0;
@@ -26,7 +21,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   let baseComplete = Boolean(report && catalog);
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
-    const [, number, date, seller, , , model, brand, , quantity, , raw, net, , excluded] = row;
+    const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded] = row;
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
         brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
@@ -39,11 +34,13 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const listedCosts = new Set(options.map(product => product.cost));
     const costs = listedCosts.size > 1 && priceMatches.length
       ? new Set(priceMatches.map(({product}) => product.cost)) : listedCosts;
-    const matchingRates = new Set(priceMatches.map(({product, level}) =>
-      product.group === 'Resi' && date >= commissionStart && date <= '2026-12-31'
-        ? special[level] ?? rates.Resi[level] : rates[product.group][level]));
+    const rule = commissionRuleForDate(date, rules);
+    const rateMatches = rule ? priceMatches.map(({product, level}) =>
+      ({group: product.group, level, ...commissionRate(rule, product.group, level, date)}))
+      .filter(match => Number.isInteger(match.rate)) : [];
+    const matchingRates = new Set(rateMatches.map(match => match.rate));
     const costKnown = hasUnits && costs.size === 1;
-    const rateKnown = date >= commissionStart && hasUnits && matchingRates.size === 1 && Number.isFinite(net);
+    const rateKnown = hasUnits && matchingRates.size === 1 && Number.isFinite(net);
     if (costKnown) {
       base += Math.round(costs.values().next().value * quantity * 100);
       costLines++;
@@ -55,19 +52,31 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้'});
     }
-    if (rateKnown) {
-      commission += Math.round(net * matchingRates.values().next().value / 100);
+    const appliedRate = rateKnown ? matchingRates.values().next().value : null;
+    const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
+    let commissionIssue = '';
+    if (commissionCents != null) {
+      commission += commissionCents;
       commissionLines++;
     } else {
       commissionComplete = false;
-      if (options.length && hasUnits) issues.push({number, model, reason: date < commissionStart
-        ? 'พบรุ่นใน BaseCost แต่ยังไม่มีเรตคอมมิชชันยืนยันสำหรับวันที่ขาย'
+      commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
+        : !options.length ? 'ไม่พบชื่อรุ่นใน BaseCost'
+        : !hasUnits ? 'ยังยืนยันจำนวนขายไม่ได้'
+        : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
-        : 'พบรุ่นใน BaseCost แต่ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา'});
+        : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
+      if (options.length && hasUnits) issues.push({number, model, reason: commissionIssue});
     }
+    commissionItems.push({id, number, date, seller, customer, model, quantity: hasUnits ? quantity : null, unit,
+      unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
+      groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
+      rateKinds: rateKnown ? [...new Set(rateMatches.map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
+      ruleDate: rule?.effectiveFrom, issue: commissionIssue});
+
   }
   return {sales: salesComplete ? sales : null, base: baseComplete ? base : null,
     commission: commissionComplete ? commission : null,
-    matchedBase: costLines ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues};
+    matchedBase: costLines ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
 }

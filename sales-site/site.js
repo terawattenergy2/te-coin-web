@@ -1,3 +1,5 @@
+import {createCommissionUI} from './commission-ui.js';
+import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {createProfit} from './profit.js';
 import {createSellerReview} from './seller-review.js';
 import {createSaleSuccess} from './sale-success.js';
@@ -98,7 +100,17 @@ const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, readCachedQuo
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
+const commissionUI = createCommissionUI({
+  getRules: async () => (await json(await reportRequest('commission-rules'))).rules,
+  saveRule: async rule => (await json(await reportRequest('save-commission-rules', 'POST', undefined, rule))).rule,
+  sellerName: name => {
+    const canonical = canonicalSeller(name);
+    const id = buSigSellerId(name) ?? buSigSellerId(canonical);
+    return id ? buSigSellers.find(([seller]) => seller === id)[1] : canonical;
+  },
+});
 const profit = createProfit({
+  commissionUI,
   getCatalog: async () => (await json(await reportRequest('profit-catalog'))).catalog,
   saveCatalog: async catalog => (await json(await reportRequest('save-profit-catalog', 'POST', undefined, catalog))).catalog,
   getExpenses: async () => json(await reportRequest('profit-expenses')),
@@ -350,15 +362,18 @@ function showView(view) {
   const reviewing = view === 'review';
   const profitView = view === 'profit';
   const profitAdmin = view === 'profit-admin';
-  sourceTabs.hidden = reviewing || profitAdmin;
+  const commissionAdmin = view === 'commission-admin';
+  sourceTabs.hidden = reviewing || profitAdmin || commissionAdmin;
   updateSourceButtons();
   $('profit').hidden = !profitView;
   $('profit-admin').hidden = !profitAdmin;
+  $('commission-admin').hidden = !commissionAdmin;
+  if (commissionAdmin) commissionUI.openAdmin();
   if (profitView || profitAdmin) profit.open(profitAdmin);
   const measuring = view === 'success';
   const projects = view === 'projects';
   $('title').textContent = views.querySelector('[aria-current="page"]').textContent;
-  $('report').hidden = reviewing || measuring || profitView || profitAdmin;
+  $('report').hidden = reviewing || measuring || profitView || profitAdmin || commissionAdmin;
   frame.hidden = projects;
   $('projects').hidden = !projects;
   if (projects && projectDataset !== rawReport?.dataset) renderProjects();
@@ -370,7 +385,7 @@ function showView(view) {
     saleSuccess.regroup();
     saleSuccess.open();
   }
-  if (!reviewing && !measuring && !projects && !profitView && !profitAdmin) {
+  if (!reviewing && !measuring && !projects && !profitView && !profitAdmin && !commissionAdmin) {
     if (rawReport && !frame.hasAttribute('srcdoc')) setReportFrame();
     else showReportView();
   }
@@ -677,7 +692,8 @@ function showLogin(message = '') {
   sellerReview.reset();
   saleSuccess.reset();
   profit.reset();
-  $('profit').hidden = $('profit-admin').hidden = true;
+  commissionUI.reset();
+  $('profit').hidden = $('profit-admin').hidden = $('commission-admin').hidden = true;
   setLoginVisible(true);
   $('logout').hidden = true;
   $('report').hidden = true;

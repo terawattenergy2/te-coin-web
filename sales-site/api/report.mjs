@@ -2,6 +2,8 @@ const upstream = 'https://te-coin-web.vercel.app';
 const reportRoutes = new Map([
   ['seller-groups', ['GET', '/seller-groups']],
   ['confirm-sellers', ['POST', '/seller-groups']],
+  ['commission-rules', ['GET', '/commission-rules']],
+  ['save-commission-rules', ['POST', '/commission-rules']],
   ['profit-catalog', ['GET', '/profit-catalog']],
   ['save-profit-catalog', ['POST', '/profit-catalog']],
   ['profit-expenses', ['GET', '/profit-expenses']],
@@ -47,7 +49,7 @@ export default async function handler(req, res) {
   try {
     const headers = {Authorization: authorization};
     let body;
-    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-profit-catalog') {
+    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-profit-catalog' || route === 'save-commission-rules') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
       if (body.length > (route === 'save-profit-catalog' ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});

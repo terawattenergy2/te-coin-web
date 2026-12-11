@@ -381,3 +381,15 @@ body.dashboard-detail-open #report::after {
   .profit-filters { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .profit-report-card { padding: 12px; }
 }
+
+#commission-admin { background: white; border: 1px solid #d3dfed; border-radius: 12px; padding: clamp(16px, 2vw, 30px); }
+#commission-admin input[type="number"] { width: 7rem; }
+#commission-admin .success-table { max-height: none; max-width: 760px; }
+#commission-detail { width: min(96vw, 1250px); max-width: 96vw; max-height: 90dvh; }
+#commission-detail .success-table { max-height: 56vh; }
+#commission-detail th:nth-child(4), #commission-detail th:nth-child(5),
+#commission-detail td:nth-child(4), #commission-detail td:nth-child(5) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#commission-detail td:nth-child(3), #commission-detail td:nth-child(8) { min-width: 10rem; }
+.commission-page { margin: 10px 0 0; }
+.profit-card-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.profit-card-heading button { background: #eaf2fb; color: #174981; font-size: .85rem; }

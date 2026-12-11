@@ -57,6 +57,26 @@ export function createHostedReview({ flow, url, key, source }) {
    const time = Date.parse(info?.updated_at || info?.last_modified || '');
    return Number.isFinite(time) ? {state: 'succeeded', finishedAt: new Date(time).toISOString()} : {state: 'idle'};
   },
+  async listCommissionDates() {
+   if (!enabled) throw Error('ยังไม่ได้ตั้งค่าพื้นที่เก็บรายงานยอดขาย');
+   const dates = [];
+   const limit = 100;
+   for (let offset = 0; ; offset += limit) {
+    const response = await fetch(`${url}/storage/v1/object/list/${bucket}`, {
+     method: 'POST',
+     headers: {...headers, 'Content-Type': 'application/json'},
+     body: JSON.stringify({prefix: source + '/commission-rules', limit, offset, sortBy: {column: 'name', order: 'asc'}}),
+     cache: 'no-store', signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw Error('อ่านรายการตารางค่าคอมมิชชันไม่ได้');
+    const files = await response.json();
+    if (!Array.isArray(files)) throw Error('ข้อมูลตารางค่าคอมมิชชันไม่ถูกต้อง');
+    for (const {name} of files) {
+     if (/^20\d{2}-\d{2}-\d{2}\.json\.gz$/.test(name)) dates.push(name.slice(0, 10));
+    }
+    if (files.length < limit) return dates;
+   }
+  },
   async saveSnapshot(name, data) {
    await storage('POST', await compress(JSON.stringify(data)), false, name);
   },

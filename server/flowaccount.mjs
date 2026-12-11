@@ -1,3 +1,4 @@
+import {parseCommissionRule} from '../sales-site/commission-rules.mjs';
 import {parseProfitCatalog, readProfitExpenses} from './profit-sources.mjs';
 import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
 import {validMonth} from '../sales-site/profit-calculation.mjs';
@@ -469,6 +470,23 @@ export async function handler(req,res){
     await sellerGroups.confirm(group, user.id);
    } else if (req.method !== 'GET') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    return reply(200, {groups: await sellerGroups.read()});
+  }
+  if (route === '/sales-review/commission-rules') {
+   if (req.method === 'GET') {
+    const dates = await hostedReview.listCommissionDates();
+    const rules = await Promise.all(dates.map(async date => {
+     const rule = parseCommissionRule(JSON.parse(await hostedReview.data('commission-rules/' + date)));
+     if (!rule || rule.effectiveFrom !== date) throw Error('อ่านตารางค่าคอมมิชชันไม่ครบ');
+     return rule;
+    }));
+    return reply(200, {rules});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const rule = parseCommissionRule(await body(req));
+   if (!rule) return reply(400, {message: 'กรุณาตรวจวันที่และเปอร์เซ็นต์ค่าคอมมิชชัน'});
+   await hostedReview.saveSnapshot('commission-rules/' + rule.effectiveFrom,
+    {...rule, updatedAt: new Date().toISOString(), updatedBy: user.id});
+   return reply(200, {rule});
   }
   if (route === '/sales-review/profit-catalog') {
    if (req.method === 'GET') {

@@ -9,7 +9,7 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses}) {
+export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses, commissionUI}) {
   const $ = id => document.getElementById(id);
   const inputFields = ['bu', ...importFields];
   const catalogForm = $('profit-catalog-form');
@@ -93,11 +93,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       return inputs;
     }
     try {
-      const [cashReport, salesReport, inputs, catalog, costs] = await Promise.all([
-        readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(),
+      const [cashReport, salesReport, inputs, catalog, costs, rules] = await Promise.all([
+        readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(), commissionUI.readRules(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches}));
+      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches, rules}));
       const allSalaryDocs = salesMonths.flatMap(key => costs.months[key]?.salary ?? [])
         .filter(doc => matchesDateRange(doc.date, from, to));
       const salaryDocs = scope ? allSalaryDocs.flatMap(doc => (doc.allocations ?? [])
@@ -118,7 +118,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       const cashMonths = months.map(key => {
         const input = inputs.get(key);
-        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches});
+        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules});
         const excluded = new Set(input?.excludedExpenseNumbers ?? []);
         const expenses = (costs.months[key]?.expenses ?? []).filter(doc =>
           matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
@@ -162,6 +162,14 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
         return item;
       }));
+      const sortedItems = periods => periods.flatMap(period => period.commissionItems)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+      $('profit-commission-sales').onclick = () => commissionUI.openDetails({
+        title: 'ยอดขาย', items: sortedItems(selected), source, from, to,
+      });
+      $('profit-commission-cash').onclick = () => commissionUI.openDetails({
+        title: 'รายรับจริง', items: sortedItems(cashMonths), source: 'receipts', from: cashFrom, to: cashTo,
+      });
       $('profit-results').hidden = false;
       const notes = [];
       if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
@@ -289,6 +297,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       $('profit-operating').replaceChildren();
       $('profit-cash').replaceChildren();
       $('profit-expense-links').replaceChildren();
+      $('profit-commission-sales').onclick = $('profit-commission-cash').onclick = null;
     },
   };
 }

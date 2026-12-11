@@ -17,6 +17,7 @@
 <button type="button" data-view="success">Sale Success</button>
 <button type="button" data-view="profit">กำไร</button>
 <button type="button" data-view="profit-admin">บันทึกต้นทุนและค่าใช้จ่าย</button>
+<button type="button" data-view="commission-admin">ตั้งค่าคอมมิชชัน</button>
 <button type="button" data-view="review">ตรวจสอบข้อมูล</button>
 </nav>
 <button type="button" id="logout" hidden>ออกจากระบบ</button>
@@ -105,12 +106,12 @@
  <div id="profit-results">
  <div class="profit-report-columns">
  <section class="profit-report-card" aria-labelledby="profit-operating-title">
- <h2 id="profit-operating-title">กำไรจากการขาย</h2>
+ <div class="profit-card-heading"><h2 id="profit-operating-title">กำไรจากการขาย</h2><button type="button" id="profit-commission-sales">ดูค่าคอมมิชชัน</button></div>
  <p id="profit-sales-basis"></p>
  <div class="success-table"><table><thead><tr><th scope="col">รายการ</th><th scope="col">บาท</th></tr></thead><tbody id="profit-operating"></tbody></table></div>
  </section>
  <section class="profit-report-card" aria-labelledby="profit-cash-title">
- <h2 id="profit-cash-title">รายรับและรายจ่ายจริง</h2>
+ <div class="profit-card-heading"><h2 id="profit-cash-title">รายรับและรายจ่ายจริง</h2><button type="button" id="profit-commission-cash">ดูค่าคอมมิชชัน</button></div>
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
  <div class="success-table"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
  <p class="profit-net"><strong>Net Profit (A − C − F − G)</strong><output id="profit-cash-net"></output></p>
@@ -119,6 +120,37 @@
  <details><summary id="profit-issue-count">รายการขายรอตรวจ</summary><ul id="profit-issues"></ul></details>
  <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
+</section>
+<dialog id="commission-detail" aria-labelledby="commission-detail-title">
+ <header class="quote-dialog-header"><h2 id="commission-detail-title">รายละเอียดค่าคอมมิชชัน</h2><form method="dialog"><button>ปิด</button></form></header>
+ <div class="toolbar success-toolbar">
+  <label>เซลส์<select id="commission-detail-seller"></select></label>
+  <label>สถานะ<select id="commission-detail-state"><option value="">ทุกรายการ</option><option value="matched">คำนวณได้</option><option value="pending">รอตรวจ</option></select></label>
+ </div>
+ <p id="commission-detail-summary" role="status"></p>
+ <div class="success-table" tabindex="0" aria-label="รายการสินค้าและวิธีคำนวณค่าคอมมิชชัน">
+  <table><thead><tr><th scope="col">วันที่ / เอกสาร</th><th scope="col">เซลส์ / ลูกค้า</th><th scope="col">สินค้า / จำนวน</th><th scope="col">ราคาเทียบต่อหน่วย</th><th scope="col">ฐานก่อน VAT</th><th scope="col">กลุ่ม / ระดับราคา</th><th scope="col">เรต</th><th scope="col">ค่าคอมมิชชัน</th></tr></thead><tbody id="commission-detail-rows"></tbody></table>
+ </div>
+ <div class="toolbar commission-page"><button type="button" id="commission-detail-prev">ก่อนหน้า</button><span id="commission-detail-page"></span><button type="button" id="commission-detail-next">ถัดไป</button></div>
+</dialog>
+<section id="commission-admin" hidden aria-label="ตั้งค่าคอมมิชชัน">
+ <form id="commission-rules-form">
+  <div class="toolbar success-toolbar">
+   <label>ตารางเรต<select id="commission-rule-version"></select></label>
+   <button type="button" id="commission-rule-new">เพิ่มตารางเรต</button>
+  </div>
+  <div class="toolbar success-toolbar">
+   <label>เรตมีผลตั้งแต่<input type="date" id="commission-effective" required min="2000-01-01" max="2099-12-31"></label>
+   <label>เรตพิเศษเริ่มวันที่<input type="date" id="commission-special-from"></label>
+   <label>เรตพิเศษถึงวันที่<input type="date" id="commission-special-to"></label>
+  </div>
+  <div class="success-table" tabindex="0" aria-label="ตารางเรตค่าคอมมิชชัน">
+   <table><thead><tr><th scope="col">กลุ่มสินค้า</th><th scope="col">ระดับราคา</th><th scope="col">เรตปกติ (%)</th><th scope="col">เรตพิเศษ (%)</th></tr></thead><tbody id="commission-rule-rows"></tbody></table>
+  </div>
+  <p>รายงานใช้ตารางล่าสุดที่มีผล ณ วันที่เอกสาร ช่องเรตพิเศษที่เว้นว่างจะใช้เรตปกติ</p>
+  <button type="submit" disabled>บันทึกตารางเรต</button>
+  <p id="commission-rule-status" role="status"></p>
+ </form>
 </section>
 <section id="profit-admin" hidden aria-label="บันทึกต้นทุนและค่าใช้จ่าย">
  <form id="profit-catalog-form">

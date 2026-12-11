@@ -1,0 +1,222 @@
+import {commissionGroups, commissionLevels, defaultCommissionRule, parseCommissionRule} from './commission-rules.mjs';
+
+const $ = id => document.getElementById(id);
+const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : '—';
+const percentage = rate => money(rate) + '%';
+
+export function createCommissionUI({getRules, saveRule, sellerName}) {
+  const admin = $('commission-rules-form');
+  const version = $('commission-rule-version');
+  const effective = $('commission-effective');
+  const specialFrom = $('commission-special-from');
+  const specialTo = $('commission-special-to');
+  const fields = [];
+  for (const group of commissionGroups) {
+    for (const level of commissionLevels) {
+      const row = $('commission-rule-rows').insertRow();
+      row.insertCell().textContent = group;
+      row.insertCell().textContent = level;
+      const normal = buildRateInput(row, group, level, 'ปกติ');
+      const special = buildRateInput(row, group, level, 'พิเศษ');
+      normal.required = true;
+      fields.push({group, level, normal, special});
+    }
+  }
+  function buildRateInput(row, group, level, kind) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = '100';
+    input.step = '0.01';
+    input.setAttribute('aria-label', [group, level, 'เรต' + kind].join(' '));
+    row.insertCell().append(input);
+    return input;
+  }
+  let rulesRequest;
+  let rules = [];
+  let epoch = 0;
+  let editorReady = false;
+  let editorLoading = false;
+  let saving = false;
+
+  function readRules() {
+    if (rulesRequest) return rulesRequest;
+    const pending = getRules();
+    rulesRequest = pending;
+    pending.catch(() => { if (rulesRequest === pending) rulesRequest = undefined; });
+    return pending;
+  }
+  function updateVersions(selected) {
+    const dates = [...new Set([defaultCommissionRule.effectiveFrom, ...rules.map(rule => rule.effectiveFrom)])].sort().reverse();
+    version.replaceChildren(...dates.map(date => new Option(date, date)));
+    version.value = selected || dates[0];
+  }
+  function fillRule(rule, copying = false) {
+    effective.value = copying ? '' : rule.effectiveFrom;
+    specialFrom.value = copying ? '' : rule.specialFrom;
+    specialTo.value = copying ? '' : rule.specialTo;
+    for (const {group, level, normal, special} of fields) {
+      normal.value = rule.rates[group][level] / 100;
+      const override = rule.special?.[group]?.[level];
+      special.value = copying || override == null ? '' : override / 100;
+    }
+  }
+  function fillSelected() {
+    fillRule(rules.find(rule => rule.effectiveFrom === version.value) ?? defaultCommissionRule);
+  }
+  const setEditorDisabled = disabled => {
+    for (const element of admin.elements) element.disabled = disabled;
+  };
+  setEditorDisabled(true);
+  async function openAdmin() {
+    if (editorReady || editorLoading || saving) return;
+    const currentEpoch = epoch;
+    editorLoading = true;
+    $('commission-rule-status').textContent = 'กำลังอ่านตารางเรต…';
+    try {
+      const next = await readRules();
+      if (currentEpoch !== epoch) return;
+      rules = next;
+      updateVersions();
+      fillSelected();
+      editorReady = true;
+      setEditorDisabled(false);
+      $('commission-rule-status').textContent = '';
+    } catch (error) {
+      if (currentEpoch === epoch) $('commission-rule-status').textContent = error.message;
+    } finally {
+      if (currentEpoch === epoch) editorLoading = false;
+    }
+  }
+  version.onchange = fillSelected;
+  $('commission-rule-new').onclick = () => {
+    fillRule(rules.find(rule => rule.effectiveFrom === version.value) ?? defaultCommissionRule, true);
+    effective.focus();
+  };
+  admin.onsubmit = async event => {
+    event.preventDefault();
+    if (!editorReady || saving) return;
+    const rates = Object.fromEntries(commissionGroups.map(group => [group, {}]));
+    const special = Object.fromEntries(commissionGroups.map(group => [group, {}]));
+    for (const {group, level, normal, special: override} of fields) {
+      rates[group][level] = normal.value === '' ? null : Math.round(Number(normal.value) * 100);
+      if (override.value !== '') special[group][level] = Math.round(Number(override.value) * 100);
+    }
+    const rule = parseCommissionRule({effectiveFrom: effective.value, specialFrom: specialFrom.value,
+      specialTo: specialTo.value, rates, special});
+    const status = $('commission-rule-status');
+    if (!rule) { status.textContent = 'ตรวจวันที่และเปอร์เซ็นต์ค่าคอมมิชชันอีกครั้ง'; return; }
+    const currentEpoch = epoch;
+    saving = true;
+    setEditorDisabled(true);
+    status.textContent = 'กำลังบันทึกตารางเรต…';
+    try {
+      const saved = await saveRule(rule);
+      if (currentEpoch !== epoch) return;
+      rules = [...rules.filter(entry => entry.effectiveFrom !== saved.effectiveFrom), saved];
+      rulesRequest = Promise.resolve(rules);
+      updateVersions(saved.effectiveFrom);
+      fillSelected();
+      status.textContent = 'บันทึกตารางเรตวันที่ ' + saved.effectiveFrom + ' แล้ว';
+    } catch (error) {
+      if (currentEpoch === epoch) status.textContent = error.message;
+    } finally {
+      if (currentEpoch === epoch) {
+        saving = false;
+        setEditorDisabled(false);
+      }
+    }
+  };
+
+  const dialog = $('commission-detail');
+  const people = $('commission-detail-seller');
+  const filter = $('commission-detail-state');
+  const previous = $('commission-detail-prev');
+  const next = $('commission-detail-next');
+  const pageSize = 50;
+  let data;
+  let page = 0;
+  const nameFor = item => sellerName(item.seller) || 'ไม่ระบุเซลส์';
+  function stacked(value, secondary) {
+    const fragment = document.createDocumentFragment();
+    fragment.append(value);
+    if (secondary) {
+      const note = document.createElement('div');
+      note.className = 'table-secondary';
+      note.textContent = secondary;
+      fragment.append(note);
+    }
+    return fragment;
+  }
+  function docLink(item) {
+    if (!/^\d+$/.test(item.id)) return item.number;
+    const link = document.createElement('a');
+    link.href = 'https://advance.flowaccount.com/N355072/business/' +
+      (data.source === 'invoices' ? 'invoices/' : 'receipts/') + item.id;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = item.number;
+    return link;
+  }
+  function renderDetails() {
+    const items = data.items.filter(item => (!people.value || nameFor(item) === people.value) &&
+      (!filter.value || (filter.value === 'matched') === (item.commissionCents != null)));
+    const matched = items.filter(item => item.commissionCents != null);
+    const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
+    $('commission-detail-summary').textContent = data.from + ' ถึง ' + data.to + ' · ' + items.length +
+      ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอตรวจ ' +
+      (items.length - matched.length) + ' รายการ';
+    const pages = Math.max(1, Math.ceil(items.length / pageSize));
+    page = Math.min(page, pages - 1);
+    const body = $('commission-detail-rows');
+    body.replaceChildren();
+    for (const item of items.slice(page * pageSize, (page + 1) * pageSize)) {
+      const row = body.insertRow();
+      const values = [
+        stacked(docLink(item), item.date), stacked(nameFor(item), item.customer),
+        stacked(item.model, item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')),
+        money(item.unitPrice), money(item.basis), item.groupsAndLevels.join(' / ') || '—',
+        item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
+        stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
+          item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
+      ];
+      for (const value of values) row.insertCell().append(value);
+    }
+    if (!items.length) {
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = 8;
+      cell.textContent = 'ไม่พบรายการที่ตรงตัวกรอง';
+    }
+    previous.disabled = page === 0;
+    next.disabled = page + 1 >= pages;
+    $('commission-detail-page').textContent = 'หน้า ' + (page + 1) + ' / ' + pages;
+  }
+  people.onchange = filter.onchange = () => { page = 0; renderDetails(); };
+  previous.onclick = () => { page--; renderDetails(); };
+  next.onclick = () => { page++; renderDetails(); };
+  function openDetails(report) {
+    data = report;
+    const names = [...new Set(report.items.map(nameFor))].sort((a, b) => a.localeCompare(b, 'th'));
+    people.replaceChildren(new Option('ทุกคนในรายงาน', ''), ...names.map(name => new Option(name, name)));
+    filter.value = '';
+    page = 0;
+    $('commission-detail-title').textContent = 'ค่าคอมมิชชัน · ' + report.title;
+    renderDetails();
+    dialog.showModal();
+  }
+  function reset() {
+    epoch++;
+    rulesRequest = undefined;
+    rules = [];
+    editorReady = editorLoading = saving = false;
+    admin.reset();
+    setEditorDisabled(true);
+    if (dialog.open) dialog.close();
+    $('commission-detail-rows').replaceChildren();
+    $('commission-detail-summary').textContent = '';
+    people.replaceChildren();
+    data = undefined;
+  }
+  return {readRules, openAdmin, openDetails, reset};
+}
