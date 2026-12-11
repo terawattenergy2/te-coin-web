@@ -1,3 +1,4 @@
+import {calculateImportEntry, importTaxFields, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
@@ -28,6 +29,99 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     return expenseRequest;
   }
   const form = $('profit-form');
+  const expenseRows = $('company-expense-rows');
+  const expenseFields = $('company-expense-fields');
+  const importFieldsPanel = $('profit-import-fields');
+  const importToggle = $('profit-import-convert');
+  const importNumbers = ['cifUsd', 'exchangeRate', 'operationsAmount',
+    ...importTaxFields.flatMap(field => [field + 'Rate', field + 'Base'])];
+  const importValues = () => ({
+    ...Object.fromEntries(importNumbers.map(field => {
+      const value = form.elements[field].value;
+      return [field, value === '' ? null : Number(value)];
+    })),
+    operationsCurrency: form.elements.operationsCurrency.value,
+  });
+  let editorData = null;
+
+  function expenseItems() {
+    return [...expenseRows.children].map(row => {
+      const [category, description, amount] = [...row.querySelectorAll('input')].map(input => input.value);
+      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100)};
+    });
+  }
+
+  function renderExpenseChart() {
+    $('company-expense-legacy').hidden = expenseRows.children.length > 0;
+    const groups = new Map();
+    for (const {category, cents} of expenseItems()) {
+      const label = category.trim();
+      if (label && Number.isSafeInteger(cents) && cents >= 0) groups.set(label, (groups.get(label) ?? 0) + cents);
+    }
+    const total = [...groups.values()].reduce((sum, value) => sum + value, 0);
+    const chart = $('company-expense-chart');
+    chart.replaceChildren();
+    $('company-expense-total').textContent = groups.size ? 'รวม ' + showMoney(total) + ' บาท' : 'ยังไม่มีรายการแยกหมวด';
+    for (const [label, cents] of [...groups].sort((a, b) => b[1] - a[1])) {
+      const li = document.createElement('li');
+      const text = document.createElement('span');
+      text.textContent = label + ' · ' + showMoney(cents) + ' บาท';
+      const bar = document.createElement('meter');
+      bar.max = total || 1;
+      bar.value = cents;
+      bar.setAttribute('aria-label', text.textContent);
+      li.append(text, bar);
+      chart.append(li);
+    }
+  }
+
+  function addExpenseRow(item = {}) {
+    const row = document.createElement('div');
+    row.className = 'company-expense-row';
+    for (const [caption, value, max] of [
+      ['หมวดหลัก', item.category, 80], ['รายการย่อย', item.description, 160],
+      ['จำนวนเงิน (บาท)', item.cents == null ? '' : item.cents / 100],
+    ]) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      label.textContent = caption;
+      input.value = value ?? '';
+      if (max) input.maxLength = max;
+      else Object.assign(input, {type: 'number', min: '0', max: '100000000', step: '0.01'});
+      label.append(input);
+      row.append(label);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'เอาออก';
+    remove.onclick = () => { row.remove(); renderExpenseChart(); };
+    row.append(remove);
+    expenseRows.append(row);
+  }
+
+  $('company-expense-add').onclick = () => {
+    if (expenseRows.children.length >= 100) return;
+    addExpenseRow();
+    renderExpenseChart();
+    expenseRows.lastElementChild.querySelector('input').focus();
+  };
+  expenseRows.oninput = renderExpenseChart;
+
+  function renderImport() {
+    $('profit-import-conversion').hidden = !importToggle.checked;
+    $('profit-import-legacy').hidden = importToggle.checked;
+    for (const field of importNumbers) form.elements[field].disabled = !importToggle.checked;
+    for (const field of importFields) form.elements[field].disabled = importToggle.checked;
+    const amounts = calculateImportEntry(importValues());
+    $('profit-import-total').textContent = amounts
+      ? 'CIF ' + showMoney(amounts.cif) + ' · อากร ' + showMoney(amounts.duty) +
+        ' · สรรพสามิต ' + showMoney(amounts.excise) + ' · VAT ' + showMoney(amounts.vat) +
+        ' · ค่าดำเนินการ ' + showMoney(amounts.operations) + ' · รวม ' +
+        showMoney(Object.values(amounts).reduce((sum, value) => sum + value, 0)) + ' บาท'
+      : 'กรอกยอด อัตราแลกเปลี่ยน อัตราภาษี และฐานภาษีที่เกี่ยวข้องให้ครบ';
+  }
+  importFieldsPanel.oninput = renderImport;
+
   const submit = form.querySelector('button[type="submit"]');
   const controls = [...form.elements].filter(element => element !== $('profit-edit-month'));
   const editMonth = $('profit-edit-month');
@@ -198,9 +292,20 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const data = await get(month);
       if (version !== editVersion) return;
       for (const field of inputFields) form.elements[field].value = data?.[field] == null ? '' : (data[field] / 100).toFixed(2);
+      editorData = data;
+      expenseRows.replaceChildren();
+      for (const item of data?.expenseItems ?? []) addExpenseRow(item);
+      if (expenseRows.children.length) form.elements.bu.value = '';
+      renderExpenseChart();
+      importToggle.checked = Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null);
+      for (const field of importNumbers) form.elements[field].value = data?.importEntry?.[field] ?? '';
+      form.elements.operationsCurrency.value = data?.importEntry?.operationsCurrency ?? 'THB';
       form.elements.excludedExpenseNumbers.value = (data?.excludedExpenseNumbers ?? []).join('\n');
       loadedMonth = month;
-      for (const control of controls) control.disabled = false;
+      for (const control of controls) {
+        control.disabled = control.tagName === 'FIELDSET' && control.hidden;
+      }
+      renderImport();
       saveStatus.textContent = data ? 'แก้ไขรายการของเดือนนี้ได้' : 'ยังไม่มีข้อมูลเดือนนี้';
     } catch (error) {
       if (version === editVersion) saveStatus.textContent = error.message;
@@ -237,13 +342,32 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     if (saving || loadedMonth !== editMonth.value) return;
     const month = loadedMonth;
     const version = editVersion;
-    const excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
-    const payload = {month, expenseNumbers: null, excludedExpenseNumbers};
-    for (const field of inputFields) {
-      const value = form.elements[field].value;
-      payload[field] = value === '' ? null : Math.round(Number(value) * 100);
+    const company = !expenseFields.hidden;
+    const payload = {month, expenseNumbers: null, excludedExpenseNumbers: editorData?.excludedExpenseNumbers ?? [],
+      expenseItems: editorData?.expenseItems ?? [], importEntry: editorData?.importEntry ?? null};
+    for (const field of inputFields) payload[field] = editorData?.[field] ?? null;
+    if (company) {
+      payload.expenseItems = parseExpenseItems(expenseItems());
+      if (!payload.expenseItems) {
+        saveStatus.textContent = 'กรุณากรอกหมวด รายการย่อย และจำนวนเงินให้ครบทุกแถว';
+        return;
+      }
+      const value = form.elements.bu.value;
+      payload.bu = payload.expenseItems.length ? null : value === '' ? null : Math.round(Number(value) * 100);
+    } else {
+      payload.excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+      payload.importEntry = importToggle.checked ? importValues() : null;
+      if (payload.importEntry && !calculateImportEntry(payload.importEntry)) {
+        saveStatus.textContent = 'กรุณากรอกข้อมูลต้นทุนนำเข้าให้ครบ หรือเลือกบันทึกยอดเป็นบาท';
+        return;
+      }
+      for (const field of importFields) {
+        const value = form.elements[field].value;
+        payload[field] = value === '' ? null : Math.round(Number(value) * 100);
+      }
     }
     saving = true;
+    for (const input of expenseRows.querySelectorAll('input, button')) input.disabled = true;
     editMonth.disabled = true;
     for (const control of controls) control.disabled = true;
     saveStatus.textContent = 'กำลังบันทึกและตรวจเอกสารค่าใช้จ่าย…';
@@ -251,22 +375,37 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const data = await saveRecord(month, payload);
       if (version !== editVersion) return;
       records.set(month, data);
-      fromField.value = month + '-01';
-      toField.value = lastDayOfMonth(month);
+      editorData = data;
+      if (company && data.expenseItems.length) form.elements.bu.value = '';
+      if (!company) {
+        fromField.value = month + '-01';
+        toField.value = lastDayOfMonth(month);
+      }
       saveStatus.textContent = 'บันทึกใน CRM แล้ว';
     } catch (error) {
       if (version === editVersion) saveStatus.textContent = error.message;
     } finally {
       if (version === editVersion) {
         saving = false;
+        for (const input of expenseRows.querySelectorAll('input, button')) input.disabled = false;
         editMonth.disabled = false;
-        for (const control of controls) control.disabled = false;
+        for (const control of controls) {
+          control.disabled = control.tagName === 'FIELDSET' && control.hidden;
+        }
+        renderImport();
       }
     }
   };
   return {
-    open(editing) {
+    open(editing, company = false) {
       if (editing) {
+        $(company ? 'company-expense-host' : 'profit-input-host').append(form);
+        form.hidden = false;
+        expenseFields.hidden = !company;
+        importFieldsPanel.hidden = $('profit-import-exclusions').hidden = company;
+        for (const fieldset of [expenseFields, importFieldsPanel, $('profit-import-exclusions')]) {
+          fieldset.disabled = fieldset.hidden;
+        }
         editMonth.value ||= toField.value.slice(0, 7) || currentMonth();
         if (!saving && loadedMonth !== editMonth.value) loadEditor();
       } else {
@@ -289,6 +428,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       catalogStatus.textContent = '';
       $('profit-issues').replaceChildren();
       form.reset();
+      expenseRows.replaceChildren();
+      renderExpenseChart();
+      editorData = null;
       for (const filter of [...dates, seller]) filter.value = '';
       loadedMonth = undefined;
       saving = false;

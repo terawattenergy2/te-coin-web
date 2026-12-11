@@ -365,15 +365,17 @@ function showView(view) {
   }
   const reviewing = view === 'review';
   const profitView = view === 'profit';
-  const profitAdmin = view === 'profit-admin';
+  const companyExpenses = view === 'company-expenses';
+  const profitAdmin = view === 'profit-admin' || companyExpenses;
   const commissionAdmin = view === 'commission-admin';
   sourceTabs.hidden = reviewing || profitAdmin || commissionAdmin;
   updateSourceButtons();
   $('profit').hidden = !profitView;
-  $('profit-admin').hidden = !profitAdmin;
+  $('profit-admin').hidden = view !== 'profit-admin';
+  $('company-expenses').hidden = !companyExpenses;
   $('commission-admin').hidden = !commissionAdmin;
   if (commissionAdmin) commissionUI.openAdmin();
-  if (profitView || profitAdmin) profit.open(profitAdmin);
+  if (profitView || profitAdmin) profit.open(profitAdmin, companyExpenses);
   const measuring = view === 'success';
   const projects = view === 'projects';
   $('title').textContent = views.querySelector('[aria-current="page"]').textContent;
@@ -697,7 +699,7 @@ function showLogin(message = '') {
   saleSuccess.reset();
   profit.reset();
   commissionUI.reset();
-  $('profit').hidden = $('profit-admin').hidden = $('commission-admin').hidden = true;
+  $('profit').hidden = $('profit-admin').hidden = $('company-expenses').hidden = $('commission-admin').hidden = true;
   setLoginVisible(true);
   $('logout').hidden = true;
   $('report').hidden = true;

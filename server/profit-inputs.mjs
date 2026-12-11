@@ -1,3 +1,4 @@
+import {calculateImportEntry, parseExpenseItems} from '../sales-site/company-expenses.mjs';
 import {inputFields, validMonth} from '../sales-site/profit-calculation.mjs';
 
 export function parseProfitInputs(input) {
@@ -8,6 +9,15 @@ export function parseProfitInputs(input) {
     if (value != null && (!Number.isSafeInteger(value) || value < 0 || value > 100_000_000_000_000)) return null;
     values[field] = value ?? null;
   }
+  const expenseItems = parseExpenseItems(input.expenseItems ?? []);
+  if (!expenseItems) return null;
+  if (expenseItems.length) values.bu = expenseItems.reduce((sum, item) => sum + item.cents, 0);
+  const importEntry = input.importEntry ?? null;
+  if (importEntry !== null) {
+    const amounts = calculateImportEntry(importEntry);
+    if (!amounts) return null;
+    Object.assign(values, amounts);
+  }
   const numbers = input.expenseNumbers;
   if (numbers !== null && (!Array.isArray(numbers) || numbers.length > 30 ||
       numbers.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number)) ||
@@ -15,7 +25,7 @@ export function parseProfitInputs(input) {
   const exclusions = input.excludedExpenseNumbers ?? [];
   if (!Array.isArray(exclusions) || exclusions.length > 200 ||
       exclusions.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number))) return null;
-  return {month: input.month, ...values, expenseNumbers: numbers, excludedExpenseNumbers: [...new Set(exclusions)]};
+  return {month: input.month, ...values, expenseItems, importEntry, expenseNumbers: numbers, excludedExpenseNumbers: [...new Set(exclusions)]};
 }
 
 export async function resolveProfitExpenses(flow, month, numbers) {

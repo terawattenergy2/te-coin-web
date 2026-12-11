@@ -16,6 +16,7 @@
 <button type="button" data-view="dashboard">แดชบอร์ด</button>
 <button type="button" data-view="success">Sale Success</button>
 <button type="button" data-view="profit">กำไร</button>
+<button type="button" data-view="company-expenses">ค่าใช้จ่ายบริษัท</button>
 <button type="button" data-view="profit-admin">บันทึกต้นทุนและค่าใช้จ่าย</button>
 <button type="button" data-view="commission-admin">ตั้งค่าคอมมิชชัน</button>
 <button type="button" data-view="review">ตรวจสอบข้อมูล</button>
@@ -159,27 +160,52 @@
   <button type="submit">นำเข้าตารางราคา</button>
   <p id="profit-catalog-status" role="status"></p>
  </form>
- <form id="profit-form">
+ <div id="profit-input-host"></div>
+</section>
+<section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท"><div id="company-expense-host"></div></section>
+<form id="profit-form" hidden>
  <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2000-01" max="2099-12" required></label>
- <p>กรอกยอดรวมเป็นบาท ช่องว่างหมายถึงรอข้อมูล กรอก 0 เมื่อยืนยันว่าไม่มียอดในรายการนั้น</p>
- <fieldset><legend>ค่าใช้จ่าย BU ที่แอดมินบันทึก (D)</legend><div class="profit-grid">
-<label>D · ค่าใช้จ่าย BU ที่แอดมินบันทึก<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
- </div></fieldset>
- <fieldset><legend>ต้นทุนนำเข้า (F)</legend><div class="profit-grid">
+ <fieldset id="company-expense-fields" hidden><legend>ค่าใช้จ่าย BU (D)</legend>
+ <div id="company-expense-rows"></div>
+ <button type="button" id="company-expense-add">เพิ่มรายการ</button>
+ <label id="company-expense-legacy">ยอดรวมแบบเดิม (บาท)<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
+ <p>เมื่อบันทึกเป็นรายรายการ ระบบจะใช้ผลรวมรายการเป็นยอด D ของเดือนนั้น</p>
+ <h2>ค่าใช้จ่ายตามหมวด</h2><p id="company-expense-total"></p><ul id="company-expense-chart"></ul>
+ </fieldset>
+ <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้า (F)</legend>
+ <label class="profit-confirm"><input type="checkbox" id="profit-import-convert">คำนวณจาก USD และอัตราภาษี</label>
+ <div id="profit-import-conversion" hidden>
+ <div class="profit-grid">
+ <label>CIF (USD)<input type="number" name="cifUsd" min="0" max="1000000000" step="0.01"></label>
+ <label>อัตราแลกเปลี่ยน (บาทต่อ USD)<input type="number" name="exchangeRate" min="0.000001" max="1000" step="0.000001"></label>
+ <label>ค่าดำเนินการ<input type="number" name="operationsAmount" min="0" max="1000000000" step="0.01"></label>
+ <label>สกุลเงินค่าดำเนินการ<select name="operationsCurrency"><option value="THB">บาท (THB)</option><option value="USD">USD</option></select></label>
+ </div>
+ <div class="profit-grid profit-tax-grid">
+ <label>อากรขาเข้า (%)<input type="number" name="dutyRate" min="0" max="100" step="0.01"></label>
+ <label>ฐานอากรขาเข้า (บาท)<input type="number" name="dutyBase" min="0" max="1000000000000" step="0.01"></label>
+ <label>ภาษีสรรพสามิต Battery (%)<input type="number" name="exciseRate" min="0" max="100" step="0.01"></label>
+ <label>ฐานภาษีสรรพสามิต Battery (บาท)<input type="number" name="exciseBase" min="0" max="1000000000000" step="0.01"></label>
+ <label>VAT นำเข้า (%)<input type="number" name="vatRate" min="0" max="100" step="0.01"></label>
+ <label>ฐาน VAT นำเข้า (บาท)<input type="number" name="vatBase" min="0" max="1000000000000" step="0.01"></label>
+ </div>
+ <p>ใช้ฐานภาษีจากเอกสารนำเข้า กรอกอัตรา 0% สำหรับรายการที่ไม่มีภาษี</p>
+ <p id="profit-import-total" role="status"></p>
+ </div>
+ <div id="profit-import-legacy"><p>ข้อมูลเดิมและยอดที่บันทึกเป็นบาท</p><div class="profit-grid">
  <label>CIF (บาท)<input name="cif" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>อากรขาเข้า<input name="duty" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>ภาษีสรรพสามิต (Battery)<input name="excise" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>VAT นำเข้า<input name="vat" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>ค่าดำเนินการ<input name="operations" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
- </div><p>กรอกตามยอดจริงที่จ่ายในเดือนนั้น แปลง CIF เป็นบาทตามยอดชำระ และรวมค่าธรรมเนียม ค่าจ้าง และค่าขนส่งในประเทศที่อยู่ในต้นทุนนำเข้าไว้ในค่าดำเนินการ</p></fieldset>
- <fieldset><legend>เอกสารที่รวมในต้นทุนนำเข้าแล้ว</legend>
+ </div></div></fieldset>
+ <fieldset id="profit-import-exclusions"><legend>เอกสารที่รวมในต้นทุนนำเข้าแล้ว</legend>
  <label>เลขเอกสาร BU Sig ที่รวมอยู่ใน F<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
  <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก G เฉพาะเดือนที่บันทึก</p>
  </fieldset>
  <button type="submit" disabled>บันทึกใน CRM</button>
  <p id="profit-save-status" role="status"></p>
  </form>
-</section>
 <section id="success" hidden aria-label="Sale Success">
 <p class="success-help">วัดตามชื่อเซลส์บนใบเสนอราคา ปิดได้เมื่อ FlowAccount ระบุว่าอนุมัติและดำเนินการแล้ว ปิดไม่ได้เมื่อถูกปฏิเสธ ใบที่ยังรออนุมัติ รับมัดจำ หรือแบ่งบิลอยู่ในกลุ่มยังเปิดอยู่ เปอร์เซ็นต์คิดจากใบเสนอราคาที่นับทั้งหมด</p>
 <div class="toolbar success-toolbar">
