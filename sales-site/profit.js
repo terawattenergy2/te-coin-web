@@ -111,6 +111,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
         salary: salaryPending ? null : salarySubtotal,
       };
+      const referenceCostLines = selected.reduce((total, row) => total + row.referenceCostLines, 0);
+      const partial = field => {
+        const values = selected.map(row => row[field]).filter(Number.isSafeInteger);
+        return values.length ? sumKnown(values) : null;
+      };
       const cashMonths = months.map(key => {
         const input = inputs.get(key);
         const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches});
@@ -135,10 +140,17 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const operating = $('profit-operating');
       operating.replaceChildren();
       for (const [label, value, total] of [
-        ['A · ยอดขาย', monthly.sales], ['B · Base Cost', monthly.base], ['C · ค่าคอมมิชชัน', monthly.commission],
-        ['Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
-        ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], ['Net Profit (Gross Profit − D − E)', result.operatingNet, true],
+        ['A · ยอดขาย', monthly.sales], [referenceCostLines ? 'B · Base Cost (รวมต้นทุนอ้างอิง)' : 'B · Base Cost', monthly.base],
+        ['C · ค่าคอมมิชชัน', monthly.commission],
+        [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
+        ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
       ]) appendRow(operating, [label, showMoney(value)], total);
+      for (const [label, total, matched] of [
+        ['B · ต้นทุนเฉพาะรายการที่จับคู่ได้', monthly.base, partial('matchedBase')],
+        ['C · คอมมิชชันเฉพาะรายการที่จับคู่ได้', monthly.commission, partial('matchedCommission')],
+      ]) {
+        if (total == null && matched != null) appendRow(operating, [label, showMoney(matched)]);
+      }
       const cash = $('profit-cash');
       cash.replaceChildren();
       const amounts = row => [row.sales, row.commission, row.importCost, row.expenses].map(showMoney);
@@ -152,6 +164,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       }));
       $('profit-results').hidden = false;
       const notes = [];
+      if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
+        referenceCostLines.toLocaleString('th-TH') + ' รายการที่ขายก่อนวันที่ตารางมีผล');
       if (individual) notes.push('D, F และ G เป็นค่าใช้จ่ายรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
       if (salaryPending) notes.push('มีเอกสารเงินเดือนที่ยังระบุผู้รับไม่ได้');
       if (salesMonths.some(key => !containsFullMonth(key, from, to)) ||
