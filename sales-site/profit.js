@@ -1,4 +1,5 @@
-import {calculateImportEntry, claimFields, expenseCategories, importTaxFields, parseExpenseItems} from './company-expenses.mjs';
+import {createExpenseGroupEditor} from './expense-group-editor.js';
+import {calculateImportEntry, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
@@ -10,7 +11,7 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses, commissionUI}) {
+export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
   const $ = id => document.getElementById(id);
   const inputFields = ['bu', ...importFields];
   const catalogForm = $('profit-catalog-form');
@@ -32,6 +33,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   const expenseRows = $('company-expense-rows');
   const expenseFields = $('company-expense-fields');
   const expenseGroups = new Map();
+  let groupDefinitions = defaultExpenseGroups;
+  let expenseCategories = new Map();
+  let legacyExpenseRows;
   const expenseRowList = () => [...expenseRows.querySelectorAll('.company-expense-row')];
 
   function createExpenseGroup(category, descriptions = []) {
@@ -53,7 +57,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
           saveStatus.textContent = 'เพิ่มได้สูงสุด 100 รายการต่อเดือน';
           return;
         }
-        const row = addExpenseRow({category, description}, true);
+        const row = addExpenseRow({category, description});
         renderExpenseChart();
         row.querySelector('input[type="number"]').focus();
       };
@@ -64,10 +68,27 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     return rows;
   }
 
-  for (const [category, descriptions] of expenseCategories) {
-    expenseGroups.set(category, createExpenseGroup(category, descriptions));
+  function renderExpenseGroups(groups, rows = []) {
+    groupDefinitions = groups;
+    expenseGroups.clear();
+    expenseRows.replaceChildren();
+    expenseCategories = new Map(groups.map(group => [group.name, group.items.map(item => item.name)]));
+    for (const [category, descriptions] of expenseCategories) {
+      expenseGroups.set(category, createExpenseGroup(category, descriptions));
+    }
+    legacyExpenseRows = createExpenseGroup('หมวดเดิม');
+    legacyExpenseRows.parentElement.hidden = true;
+    for (const row of rows) addExpenseRow(resolveExpenseNames(row, groups));
   }
-  const legacyExpenseRows = createExpenseGroup('หมวดเดิม');
+  renderExpenseGroups(groupDefinitions);
+  const groupEditor = createExpenseGroupEditor({
+    readGroups: getExpenseGroups,
+    saveGroups: saveExpenseGroups,
+    onChange(groups) {
+      renderExpenseGroups(groups, expenseItems());
+      renderExpenseChart();
+    },
+  });
   const clearExpenseRows = () => {
     for (const group of [...expenseGroups.values(), legacyExpenseRows]) group.replaceChildren();
   };
@@ -86,7 +107,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
 
   function expenseItems() {
     return expenseRowList().map(row => {
-      const [category, description, amount] = [...row.querySelectorAll('select, input[type="number"]')].map(input => input.value);
+      const category = row.querySelector('.company-expense-category-field select').value;
+      const description = row.querySelector(':scope > label select').value;
+      const amount = row.querySelector('input[type="number"]').value;
       const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
         .map(input => [input.dataset.claimField, input.value.trim()]));
       return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), ...claim};
@@ -119,7 +142,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     }
   }
 
-  function addExpenseRow(item, isNew = false) {
+  function addExpenseRow(item) {
     const row = document.createElement('div');
     row.className = 'company-expense-row';
     const category = document.createElement('select');
@@ -152,6 +175,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     ]) {
       const label = document.createElement('label');
       label.textContent = caption;
+      if (control === category) label.className = 'company-expense-category-field';
       label.append(control);
       row.append(label);
     }
@@ -162,7 +186,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     row.append(remove);
     const disclosure = document.createElement('details');
     disclosure.className = 'company-expense-claim';
-    disclosure.open = isNew;
+    disclosure.open = false;
     const summary = document.createElement('summary');
     const updateSummary = () => {
       const heading = [row.querySelector('[data-claim-field="claimant"]').value.trim(),
@@ -173,16 +197,22 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     fields.className = 'profit-grid';
     for (const {key, label: caption, limit, multiline} of claimFields) {
       const label = document.createElement('label');
-      const input = document.createElement(multiline ? 'textarea' : 'input');
+      const input = document.createElement(key === 'claimant' ? 'select' : multiline ? 'textarea' : 'input');
       input.dataset.claimField = key;
-      input.maxLength = limit;
-      input.value = item[key] ?? '';
+      if (key === 'claimant') {
+        setOptions(input, 'เลือกผู้เบิก', buSigSellers.map(([, th, en]) => th + ' / ' + en), item[key]);
+      } else {
+        input.maxLength = limit;
+        input.value = item[key] ?? '';
+      }
       if (multiline) input.rows = 3;
       input.oninput = updateSummary;
       label.textContent = caption;
       label.append(input);
       fields.append(label);
     }
+    const categoryField = row.querySelector('.company-expense-category-field');
+    fields.append(categoryField);
     disclosure.append(summary, fields);
     row.append(disclosure);
     updateSummary();
@@ -210,7 +240,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   importFieldsPanel.oninput = renderImport;
 
   const submit = form.querySelector('button[type="submit"]');
-  const controls = [...form.elements].filter(element => element !== $('profit-edit-month'));
+  const controls = [...form.elements].filter(element => element !== $('profit-edit-month') && !expenseRows.contains(element));
   const editMonth = $('profit-edit-month');
   const seller = $('profit-seller');
   for (const [id, th, en] of buSigSellers) seller.add(new Option(th + ' / ' + en, id));
@@ -382,7 +412,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       editorData = data;
       $('company-expense-zero').checked = data?.bu === 0 && !data?.expenseItems?.length;
       clearExpenseRows();
-      for (const item of data?.expenseItems ?? []) addExpenseRow(item);
+      for (const item of data?.expenseItems ?? []) addExpenseRow(resolveExpenseNames(item, groupDefinitions));
       if (expenseRowList().length) form.elements.bu.value = '';
       renderExpenseChart();
       importToggle.checked = Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null);
@@ -498,6 +528,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         }
         editMonth.value ||= toField.value.slice(0, 7) || currentMonth();
         if (!saving && loadedMonth !== editMonth.value) loadEditor();
+        if (company) groupEditor.load();
       } else {
         const month = currentMonth();
         fromField.value ||= month + '-01';
@@ -518,9 +549,10 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       catalogStatus.textContent = '';
       $('profit-issues').replaceChildren();
       form.reset();
-      clearExpenseRows();
-      renderExpenseChart();
+      groupEditor.reset();
+      renderExpenseGroups(defaultExpenseGroups);
       editorData = null;
+      renderExpenseChart();
       for (const filter of [...dates, seller]) filter.value = '';
       loadedMonth = undefined;
       saving = false;

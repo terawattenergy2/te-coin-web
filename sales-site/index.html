@@ -162,15 +162,28 @@
  </form>
  <div id="profit-input-host"></div>
 </section>
-<section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท"><div id="company-expense-host"></div></section>
+<section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท">
+ <details id="expense-group-settings">
+  <summary>จัดการหมวดหมู่</summary>
+  <form id="expense-group-form">
+   <div id="expense-group-editor"></div>
+   <div class="expense-group-toolbar">
+    <button id="expense-add-group" type="button">เพิ่มหมวดหลัก</button>
+    <button type="submit">บันทึกหมวดหมู่</button>
+   </div>
+  </form>
+  <p id="expense-group-status" role="status"></p>
+ </details>
+ <div id="company-expense-host"></div>
+</section>
 <form id="profit-form" hidden>
  <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2000-01" max="2099-12" required></label>
- <fieldset id="company-expense-fields" hidden><legend>ค่าใช้จ่าย BU (D)</legend>
+ <fieldset id="company-expense-fields" hidden><legend>รายการค่าใช้จ่าย</legend>
  <div id="company-expense-rows"></div>
 
  <label id="company-expense-legacy">ยอดรวมแบบเดิม (บาท)<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
  <label id="company-expense-confirm-empty" class="profit-confirm"><input type="checkbox" id="company-expense-zero">ยืนยันว่าเดือนนี้ไม่มีค่าใช้จ่าย</label>
- <p>ยอดรวมค่าใช้จ่าย BU Sig และงบ Marketing จะใช้เป็นยอด D ของเดือนนั้น</p>
+ <p>ยอดรวมทุกรายการเป็นยอด D ของเดือนที่เลือก</p>
  <h2>ค่าใช้จ่ายตามหมวด</h2><p id="company-expense-total"></p><ul id="company-expense-chart"></ul>
  </fieldset>
  <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้า (F)</legend>

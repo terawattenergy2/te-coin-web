@@ -52,3 +52,40 @@ export function parseExpenseItems(items) {
   }
   return parsed;
 }
+
+export const defaultExpenseGroups = [...expenseCategories].map(([name, items]) => ({
+  name, aliases: [], items: items.map(name => ({name, aliases: []})),
+}));
+
+export function parseExpenseGroups(groups) {
+  const readNames = (entries, limit, length) => {
+    if (!Array.isArray(entries) || entries.length > limit) return null;
+    const seen = new Set();
+    const parsed = [];
+    for (const entry of entries) {
+      if (!Array.isArray(entry?.aliases) || entry.aliases.length > 20) return null;
+      const names = [entry.name, ...entry.aliases];
+      if (names.some(name => typeof name !== 'string' || !name.trim() || name.trim().length > length)) return null;
+      const [name, ...aliases] = names.map(value => value.trim());
+      for (const key of new Set([name, ...aliases].map(value => value.normalize('NFKC').toLowerCase()))) {
+        if (seen.has(key)) return null;
+        seen.add(key);
+      }
+      parsed.push({name, aliases});
+    }
+    return parsed;
+  };
+  const parsed = readNames(groups, 30, 80);
+  if (!parsed?.length) return null;
+  for (const [index, group] of parsed.entries()) {
+    group.items = readNames(groups[index].items, 30, 160);
+    if (!group.items?.length) return null;
+  }
+  return parsed;
+}
+
+export function resolveExpenseNames(item, groups) {
+  const group = groups.find(group => [group.name, ...group.aliases].includes(item.category));
+  const detail = group?.items.find(entry => [entry.name, ...entry.aliases].includes(item.description));
+  return {...item, category: group?.name ?? item.category, description: detail?.name ?? item.description};
+}

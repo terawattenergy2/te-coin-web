@@ -1,3 +1,4 @@
+import {defaultExpenseGroups, parseExpenseGroups} from '../sales-site/company-expenses.mjs';
 import {findCommissionQuotes} from './commission-evidence.mjs';
 import {createHash} from 'node:crypto';
 import {commissionGroups, commissionLevels} from '../sales-site/commission-rules.mjs';
@@ -541,6 +542,18 @@ export async function handler(req,res){
      .finally(() => { profitExpensesPending = undefined; });
    }
    return reply(200, profitExpensesPending ? await profitExpensesPending : profitExpensesCache);
+  }
+  if (route === '/sales-review/expense-groups') {
+   const name = 'company-expense-groups';
+   if (req.method === 'GET') {
+    const stored = await hostedReview.data(name);
+    return reply(200, {groups: stored ? JSON.parse(stored).groups : defaultExpenseGroups});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const groups = parseExpenseGroups((await body(req)).groups);
+   if (!groups) return reply(400, {message: 'ตรวจชื่อหมวดและรายการย่อยให้ครบและไม่ซ้ำ'});
+   await hostedReview.saveSnapshot(name, {groups, updatedBy: user.id, updatedAt: new Date().toISOString()});
+   return reply(200, {groups});
   }
   if (route === '/sales-review/profit-inputs') {
    const month = u.searchParams.get('month');
