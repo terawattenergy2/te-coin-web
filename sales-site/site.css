@@ -266,3 +266,16 @@ body.dashboard-detail-open #report::after {
 #report-sources { gap: 0; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid #c5d8ea; border-radius: 12px; background: #e6eff9; }
 #report-sources button { background: transparent; color: #174981; }
 #report-sources button[aria-pressed="true"] { background: #185497; color: white; }
+
+#profit, #profit-admin { background: white; border: 1px solid #d3dfed; border-radius: 12px; padding: clamp(16px, 2vw, 30px); }
+#profit h2 { margin: 1.4rem 0 .5rem; }
+#profit .success-table { max-height: none; }
+#profit td:not(:first-child), #profit th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+#profit .profit-total { font-weight: 700; background: #eaf2fb; }
+#profit-form { display: grid; gap: 16px; justify-items: start; }
+#profit-form fieldset { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #d3dfed; border-radius: 8px; padding: 16px; }
+#profit-form legend { font-weight: 700; }
+.profit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 16px; }
+#profit-form textarea { max-width: 100%; display: block; width: min(100%, 44rem); box-sizing: border-box; font: inherit; padding: .6rem; }
+#profit-form .profit-confirm { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; }
+#profit-form .profit-confirm input { width: auto; }

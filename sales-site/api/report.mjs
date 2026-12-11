@@ -2,6 +2,8 @@ const upstream = 'https://te-coin-web.vercel.app';
 const reportRoutes = new Map([
   ['seller-groups', ['GET', '/seller-groups']],
   ['confirm-sellers', ['POST', '/seller-groups']],
+  ['profit-inputs', ['GET', '/profit-inputs']],
+  ['save-profit-inputs', ['POST', '/profit-inputs']],
   ['sale-success', ['GET', '/sale-success']],
   ['product-groups', ['GET', '/product-groups']],
   ['save-product-group', ['POST', '/product-groups']],
@@ -28,6 +30,11 @@ export default async function handler(req, res) {
   if (['report', 'refresh'].includes(route) && url.searchParams.get('source') === 'invoices') {
     source.searchParams.set('source', 'invoices');
   }
+  if (route === 'profit-inputs' || route === 'save-profit-inputs') {
+    const month = url.searchParams.get('id') ?? '';
+    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({message: 'เดือนที่เลือกไม่ถูกต้อง'});
+    source.searchParams.set('month', month);
+  }
   if (route === 'sale-success' && url.searchParams.get('refresh') === '1') source.searchParams.set('refresh', '1');
   if (route === 'deposit' || route === 'receipt-items') {
     const id = url.searchParams.get('id');
@@ -37,7 +44,7 @@ export default async function handler(req, res) {
   try {
     const headers = {Authorization: authorization};
     let body;
-    if (route === 'confirm-sellers' || route === 'save-product-group') {
+    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
       if (body.length > 24000) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});

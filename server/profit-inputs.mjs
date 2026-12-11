@@ -1,0 +1,40 @@
+import {inputFields, validMonth} from '../sales-site/profit-calculation.mjs';
+
+export function parseProfitInputs(input) {
+  if (!input || !validMonth(input.month)) return null;
+  const values = {};
+  for (const field of inputFields) {
+    const value = input[field];
+    if (value != null && (!Number.isSafeInteger(value) || value < 0 || value > 100_000_000_000_000)) return null;
+    values[field] = value ?? null;
+  }
+  const numbers = input.expenseNumbers;
+  if (numbers !== null && (!Array.isArray(numbers) || numbers.length > 30 ||
+      numbers.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number)) ||
+      new Set(numbers).size !== numbers.length)) return null;
+  return {month: input.month, ...values, expenseNumbers: numbers};
+}
+
+export async function resolveProfitExpenses(flow, month, numbers) {
+  if (numbers === null) return null;
+  const expenses = [];
+  for (const number of numbers) {
+    const query = new URLSearchParams({searchString: number, currentPage: '1', pageSize: '20'});
+    const result = await flow('expenses?' + query);
+    const list = result.data?.list;
+    if (result.status === false || !Array.isArray(list)) throw Error('อ่านเอกสารค่าใช้จ่ายไม่สำเร็จ');
+    const matches = list.filter(row => row.documentSerial?.toUpperCase() === number);
+    const doc = matches.length === 1 ? matches[0] : null;
+    const paid = doc?.payments?.collected;
+    const date = String(doc?.payments?.paymentDate ?? '').slice(0, 10);
+    const id = String(doc?.documentId ?? doc?.recordId ?? '');
+    if (!doc || !['paid', 'paidByPaymentSlip'].includes(doc.statusString) ||
+        [doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))) ||
+        !date.startsWith(month + '-') || paid == null || paid === '' || !Number.isFinite(Number(paid)) ||
+        Number(paid) <= 0 || !/^\d+$/.test(id)) {
+      throw Error(number + ' ยังยืนยันยอดจ่ายจริงในเดือนที่เลือกไม่ได้');
+    }
+    expenses.push({number, id, date, cents: Math.round(Number(paid) * 100)});
+  }
+  return expenses;
+}

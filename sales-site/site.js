@@ -1,3 +1,4 @@
+import {createProfit} from './profit.js';
 import {createSellerReview} from './seller-review.js';
 import {createSaleSuccess} from './sale-success.js';
 import {authUrl, publishableKey} from './auth-config.js';
@@ -85,6 +86,26 @@ sourceTabs.addEventListener('click', async event => {
 const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, readCachedQuotes, showReceiptProducts, () => rawReport?.dataset);
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
+
+const profit = createProfit({
+  getRecord: async month => (await json(await reportRequest('profit-inputs', 'GET', month))).record,
+  saveRecord: async (month, payload) => (await json(await reportRequest('save-profit-inputs', 'POST', month, payload))).record,
+  currentSource: () => selectedSource,
+  readReport: async source => {
+    const cached = sourceReports.get(source);
+    if (cached) return cached.dataset;
+    const epoch = loginEpoch;
+    const response = await reportRequest('report', 'GET', undefined, undefined, source);
+    if (!response.ok) await json(response);
+    const html = await response.text();
+    const match = html.match(datasetPattern);
+    if (epoch !== loginEpoch || !match) throw Error('อ่านรายงานยอดขายไม่ได้');
+    const dataset = JSON.parse(match[2]);
+    if ((dataset.meta.source ?? 'receipts') !== source) throw Error('แหล่งรายงานยอดขายไม่ถูกต้อง');
+    sourceReports.set(source, {html, dataset});
+    return dataset;
+  },
+});
 
 function readCachedQuotes() {
   const owner = session?.user?.id;
@@ -311,11 +332,16 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(button.dataset.view === view));
   }
   const reviewing = view === 'review';
-  sourceTabs.hidden = reviewing;
+  const profitView = view === 'profit';
+  const profitAdmin = view === 'profit-admin';
+  sourceTabs.hidden = reviewing || profitAdmin;
+  $('profit').hidden = !profitView;
+  $('profit-admin').hidden = !profitAdmin;
+  if (profitView || profitAdmin) profit.open(profitAdmin);
   const measuring = view === 'success';
   const projects = view === 'projects';
   $('title').textContent = views.querySelector('[aria-pressed="true"]').textContent;
-  $('report').hidden = reviewing || measuring;
+  $('report').hidden = reviewing || measuring || profitView || profitAdmin;
   frame.hidden = projects;
   $('projects').hidden = !projects;
   if (projects && projectDataset !== rawReport?.dataset) renderProjects();
@@ -327,7 +353,7 @@ function showView(view) {
     saleSuccess.regroup();
     saleSuccess.open();
   }
-  if (!reviewing && !measuring && !projects) {
+  if (!reviewing && !measuring && !projects && !profitView && !profitAdmin) {
     if (rawReport && !frame.hasAttribute('srcdoc')) setReportFrame();
     else showReportView();
   }
@@ -632,6 +658,8 @@ function showLogin(message = '') {
   sellerAliases.clear();
   sellerReview.reset();
   saleSuccess.reset();
+  profit.reset();
+  $('profit').hidden = $('profit-admin').hidden = true;
   setLoginVisible(true);
   $('logout').hidden = true;
   $('report').hidden = true;

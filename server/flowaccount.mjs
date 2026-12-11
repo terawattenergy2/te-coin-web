@@ -1,3 +1,5 @@
+import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
+import {validMonth} from '../sales-site/profit-calculation.mjs';
 import {createSellerGroupStore, parseSellerGroup} from './seller-groups.mjs';
 import {createProductGroupStore, parseProductGroup} from './product-groups.mjs';
 import {classify, depositPattern, receiptNetBeforeVat, reviewQuoteNumbers} from './sales-review-data.mjs';
@@ -464,6 +466,24 @@ export async function handler(req,res){
     await sellerGroups.confirm(group, user.id);
    } else if (req.method !== 'GET') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    return reply(200, {groups: await sellerGroups.read()});
+  }
+  if (route === '/sales-review/profit-inputs') {
+   const month = u.searchParams.get('month');
+   if (!validMonth(month)) return reply(400, {message: 'กรุณาระบุเดือนที่ถูกต้อง'});
+   const name = 'profit-inputs-' + month;
+   if (req.method === 'GET') {
+    const data = await hostedReview.data(name);
+    return reply(200, {record: data ? JSON.parse(data) : null});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const input = parseProfitInputs(await body(req));
+   if (!input || input.month !== month) return reply(400, {message: 'ข้อมูลกำไรไม่ถูกต้อง'});
+   let expenses;
+   try { expenses = await resolveProfitExpenses(flow, month, input.expenseNumbers); }
+   catch (error) { return reply(422, {message: error.message}); }
+   const record = {...input, expenses, updatedAt: new Date().toISOString(), updatedBy: user.id};
+   await hostedReview.saveSnapshot(name, record);
+   return reply(200, {record});
   }
   if (req.method === 'GET' && route === '/sales-review/sale-success') {
    if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});

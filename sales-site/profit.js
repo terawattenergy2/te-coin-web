@@ -1,0 +1,173 @@
+import {calculateProfit, quarterMonths, inputFields, salesForMonth, validMonth} from './profit-calculation.mjs';
+
+const money = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const showMoney = cents => cents == null ? 'รอข้อมูล' : money.format(cents / 100);
+const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
+}).format(new Date());
+
+export function createProfit({getRecord, saveRecord, readReport, currentSource}) {
+  const $ = id => document.getElementById(id);
+  const form = $('profit-form');
+  const submit = form.querySelector('button[type="submit"]');
+  const controls = [...form.elements].filter(element => element !== $('profit-edit-month'));
+  const editMonth = $('profit-edit-month');
+  const reportMonth = $('profit-month');
+  const saveStatus = $('profit-save-status');
+  const records = new Map();
+  let reportVersion = 0;
+  let editVersion = 0;
+  let loadedMonth;
+  let saving = false;
+
+  async function get(month) {
+    if (records.has(month)) return records.get(month);
+    const pending = getRecord(month);
+    records.set(month, pending);
+    try { return await pending; }
+    catch (error) {
+      if (records.get(month) === pending) records.delete(month);
+      throw error;
+    }
+  }
+
+  function appendRow(body, values, total = false) {
+    const row = body.insertRow();
+    if (total) row.className = 'profit-total';
+    for (const value of values) row.insertCell().textContent = value;
+  }
+
+  async function render() {
+    const version = ++reportVersion;
+    const month = reportMonth.value;
+    const status = $('profit-status');
+    $('profit-results').hidden = true;
+    if (!validMonth(month)) {
+      status.textContent = 'กรุณาเลือกเดือนรายงาน';
+      return;
+    }
+    status.textContent = 'กำลังอ่านข้อมูลกำไร…';
+    const source = currentSource();
+    const months = quarterMonths(month);
+    try {
+      const [cashReport, salesReport, inputs] = await Promise.all([
+        readReport('receipts'), readReport(source), Promise.all(months.map(get)),
+      ]);
+      if (version !== reportVersion) return;
+      const monthly = {...inputs[2], sales: salesForMonth(salesReport, month)};
+      const result = calculateProfit(monthly, months.map((key, i) => ({
+        ...inputs[i], sales: salesForMonth(cashReport, key),
+      })));
+      $('profit-sales-basis').textContent = source === 'invoices'
+        ? 'ยอดขายก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
+        : 'ยอดขายก่อน VAT จากใบเสร็จที่ชำระครบ';
+      const operating = $('profit-operating');
+      operating.replaceChildren();
+      for (const [label, value, total] of [
+        ['A · ยอดขาย', monthly.sales], ['B · Base Cost', monthly.base], ['C · ค่าคอมมิชชัน', monthly.commission],
+        ['Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
+        ['E · เงินเดือน', monthly.salary], ['Net Profit (Gross Profit − D − E)', result.operatingNet, true],
+      ]) appendRow(operating, [label, showMoney(value)], total);
+      const cash = $('profit-cash');
+      cash.replaceChildren();
+      const amounts = row => [row.sales, row.commission, row.importCost, row.expenses].map(showMoney);
+      months.forEach((key, i) => appendRow(cash, [key, ...amounts(result.cash[i])]));
+      appendRow(cash, ['รวม 3 เดือน', ...amounts(result.cashTotals)], true);
+      $('profit-cash-net').textContent = showMoney(result.cashNet);
+      $('profit-expense-links').replaceChildren(...inputs.flatMap(input => input?.expenses ?? []).map(doc => {
+        const item = document.createElement('li');
+        item.textContent = doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
+        return item;
+      }));
+      $('profit-results').hidden = false;
+      status.textContent = result.operatingNet == null || result.cashNet == null
+        ? 'มีรายการรอข้อมูล กรุณาบันทึกยอดของเดือนที่เกี่ยวข้องก่อนสรุปกำไร' : '';
+    } catch (error) {
+      if (version === reportVersion) status.textContent = error.message;
+    }
+  }
+
+  async function loadEditor() {
+    const version = ++editVersion;
+    const month = editMonth.value;
+    loadedMonth = undefined;
+    for (const control of controls) control.disabled = true;
+    if (!validMonth(month)) { saveStatus.textContent = 'กรุณาเลือกเดือนที่จะบันทึก'; return; }
+    saveStatus.textContent = 'กำลังอ่านข้อมูลเดือนที่เลือก…';
+    try {
+      const data = await get(month);
+      if (version !== editVersion) return;
+      for (const field of inputFields) form.elements[field].value = data?.[field] == null ? '' : (data[field] / 100).toFixed(2);
+      form.elements.expenseNumbers.value = (data?.expenseNumbers ?? []).join('\n');
+      form.elements.noExpenses.checked = Array.isArray(data?.expenseNumbers) && !data.expenseNumbers.length;
+      loadedMonth = month;
+      for (const control of controls) control.disabled = false;
+      saveStatus.textContent = data ? 'แก้ไขรายการของเดือนนี้ได้' : 'ยังไม่มีข้อมูลเดือนนี้';
+    } catch (error) {
+      if (version === editVersion) saveStatus.textContent = error.message;
+    }
+  }
+
+  reportMonth.onchange = render;
+  editMonth.onchange = loadEditor;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (saving || loadedMonth !== editMonth.value) return;
+    const month = loadedMonth;
+    const version = editVersion;
+    const numbers = form.elements.expenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+    if (numbers.length && form.elements.noExpenses.checked) {
+      saveStatus.textContent = 'เลือกกรอกเลขเอกสารหรือยืนยันว่าไม่มีค่าใช้จ่ายอย่างใดอย่างหนึ่ง';
+      return;
+    }
+    const payload = {month, expenseNumbers: numbers.length ? numbers : form.elements.noExpenses.checked ? [] : null};
+    for (const field of inputFields) {
+      const value = form.elements[field].value;
+      payload[field] = value === '' ? null : Math.round(Number(value) * 100);
+    }
+    saving = true;
+    editMonth.disabled = true;
+    for (const control of controls) control.disabled = true;
+    saveStatus.textContent = 'กำลังบันทึกและตรวจเอกสารค่าใช้จ่าย…';
+    try {
+      const data = await saveRecord(month, payload);
+      if (version !== editVersion) return;
+      records.set(month, data);
+      reportMonth.value = month;
+      saveStatus.textContent = 'บันทึกใน CRM แล้ว';
+    } catch (error) {
+      if (version === editVersion) saveStatus.textContent = error.message;
+    } finally {
+      if (version === editVersion) {
+        saving = false;
+        editMonth.disabled = false;
+        for (const control of controls) control.disabled = false;
+      }
+    }
+  };
+  return {
+    open(editing) {
+      if (editing) {
+        editMonth.value ||= reportMonth.value || currentMonth();
+        if (!saving && loadedMonth !== editMonth.value) loadEditor();
+      } else {
+        reportMonth.value ||= currentMonth();
+        render();
+      }
+    },
+    reset() {
+      reportVersion++;
+      editVersion++;
+      records.clear();
+      form.reset();
+      reportMonth.value = '';
+      loadedMonth = undefined;
+      saving = false;
+      editMonth.disabled = false;
+      submit.disabled = true;
+      $('profit-operating').replaceChildren();
+      $('profit-cash').replaceChildren();
+      $('profit-expense-links').replaceChildren();
+    },
+  };
+}
