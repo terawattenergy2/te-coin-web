@@ -2,6 +2,9 @@ const upstream = 'https://te-coin-web.vercel.app';
 const reportRoutes = new Map([
   ['seller-groups', ['GET', '/seller-groups']],
   ['confirm-sellers', ['POST', '/seller-groups']],
+  ['commission-quotes', ['GET', '/commission-quotes']],
+  ['commission-decisions', ['GET', '/commission-decisions']],
+  ['save-commission-decision', ['POST', '/commission-decisions']],
   ['commission-rules', ['GET', '/commission-rules']],
   ['save-commission-rules', ['POST', '/commission-rules']],
   ['profit-catalog', ['GET', '/profit-catalog']],
@@ -41,7 +44,8 @@ export default async function handler(req, res) {
     source.searchParams.set('month', month);
   }
   if (route === 'sale-success' && url.searchParams.get('refresh') === '1') source.searchParams.set('refresh', '1');
-  if (route === 'deposit' || route === 'receipt-items') {
+  if (route === 'commission-quotes') source.searchParams.set('source', url.searchParams.get('source') === 'invoices' ? 'invoices' : 'receipts');
+  if (['deposit', 'receipt-items', 'commission-quotes'].includes(route)) {
     const id = url.searchParams.get('id');
     if (!/^\d{1,20}$/.test(id ?? '')) return res.status(400).json({message: 'รหัสใบเสร็จไม่ถูกต้อง'});
     source.searchParams.set('id', id);
@@ -49,7 +53,7 @@ export default async function handler(req, res) {
   try {
     const headers = {Authorization: authorization};
     let body;
-    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-profit-catalog' || route === 'save-commission-rules') {
+    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-profit-catalog' || route === 'save-commission-rules' || route === 'save-commission-decision') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
       if (body.length > (route === 'save-profit-catalog' ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});

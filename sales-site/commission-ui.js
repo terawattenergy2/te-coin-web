@@ -1,3 +1,4 @@
+import {createCommissionReview} from './commission-review.js';
 import {commissionGroups, commissionLevels, defaultCommissionRule, parseCommissionRule} from './commission-rules.mjs';
 
 const $ = id => document.getElementById(id);
@@ -5,7 +6,8 @@ const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maxi
 const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : '—';
 const percentage = rate => money(rate) + '%';
 
-export function createCommissionUI({getRules, saveRule, sellerName}) {
+export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOptions}) {
+  const review = createCommissionReview(reviewOptions);
   const admin = $('commission-rules-form');
   const version = $('commission-rule-version');
   const effective = $('commission-effective');
@@ -136,6 +138,8 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
   const next = $('commission-detail-next');
   const pageSize = 50;
   let data;
+  let reports;
+  let mode;
   let page = 0;
   const nameFor = item => sellerName(item.seller) || 'ไม่ระบุเซลส์';
   function stacked(value, secondary) {
@@ -183,10 +187,11 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
           item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
       for (const value of values) row.insertCell().append(value);
+      row.insertCell().append(review.action(item));
     }
     if (!items.length) {
       const cell = body.insertRow().insertCell();
-      cell.colSpan = 8;
+      cell.colSpan = 9;
       cell.textContent = 'ไม่พบรายการที่ตรงตัวกรอง';
     }
     previous.disabled = page === 0;
@@ -196,7 +201,16 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
   people.onchange = filter.onchange = () => { page = 0; renderDetails(); };
   previous.onclick = () => { page--; renderDetails(); };
   next.onclick = () => { page++; renderDetails(); };
-  function openDetails(report) {
+  function setReports(next) {
+    reports = next;
+    if (dialog.open && mode) {
+      data = reports[mode];
+      if (!dialog.querySelector('[data-tier-editor]')) renderDetails();
+    }
+  }
+  function openDetails(nextMode) {
+    mode = nextMode;
+    const report = reports[mode];
     data = report;
     const names = [...new Set(report.items.map(nameFor))].sort((a, b) => a.localeCompare(b, 'th'));
     people.replaceChildren(new Option('ทุกคนในรายงาน', ''), ...names.map(name => new Option(name, name)));
@@ -208,6 +222,8 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
   }
   function reset() {
     epoch++;
+    review.reset();
+    reports = mode = undefined;
     rulesRequest = undefined;
     rules = [];
     editorReady = editorLoading = saving = false;
@@ -219,5 +235,5 @@ export function createCommissionUI({getRules, saveRule, sellerName}) {
     people.replaceChildren();
     data = undefined;
   }
-  return {readRules, openAdmin, openDetails, reset};
+  return {readRules, readReview:review.read, openAdmin, openDetails, setReports, reset};
 }

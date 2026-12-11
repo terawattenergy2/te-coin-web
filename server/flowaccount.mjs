@@ -1,3 +1,6 @@
+import {findCommissionQuotes} from './commission-evidence.mjs';
+import {createHash} from 'node:crypto';
+import {commissionGroups, commissionLevels} from '../sales-site/commission-rules.mjs';
 import {parseCommissionRule} from '../sales-site/commission-rules.mjs';
 import {parseProfitCatalog, readProfitExpenses} from './profit-sources.mjs';
 import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
@@ -471,9 +474,42 @@ export async function handler(req,res){
    } else if (req.method !== 'GET') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    return reply(200, {groups: await sellerGroups.read()});
   }
+  if (req.method === 'GET' && route === '/sales-review/commission-quotes') {
+   const id = u.searchParams.get('id') ?? '';
+   const source = u.searchParams.get('source');
+   if (!/^\d{1,20}$/.test(id) || !['receipts', 'invoices'].includes(source)) return reply(400, {message: 'เอกสารไม่ถูกต้อง'});
+   return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id)});
+  }
+  if (route === '/sales-review/commission-decisions') {
+   const folder = 'commission-decisions';
+   if (req.method === 'GET') {
+    const keys = await hostedReview.listSnapshots(folder, /^[0-9a-f]{64}\.json\.gz$/);
+    const decisions = [];
+    for (let i = 0; i < keys.length; i += 12) {
+     const batch = await Promise.all(keys.slice(i, i + 12).map(async key =>
+      JSON.parse(await hostedReview.data(folder + '/' + key))));
+     decisions.push(...batch.filter(Boolean));
+    }
+    return reply(200, {decisions});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const {key, group, level, reference} = await body(req) ?? {};
+   let parts;
+   if (typeof key === 'string' && key.length <= 1500) {
+    try { parts = JSON.parse(key); } catch {}
+   }
+   if (!Array.isArray(parts) || parts.length !== 10 || !['receipts', 'invoices'].includes(parts[0]) ||
+     !/^\d{1,20}$/.test(String(parts[1])) || !commissionGroups.includes(group) || !commissionLevels.includes(level) ||
+     typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}$/.test(reference.trim())) {
+    return reply(400, {message: 'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
+   }
+   const decision = {key, group, level, reference:reference.trim(), updatedBy:user.id, updatedAt:new Date().toISOString()};
+   await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(key).digest('hex'), decision);
+   return reply(200, {decision});
+  }
   if (route === '/sales-review/commission-rules') {
    if (req.method === 'GET') {
-    const dates = await hostedReview.listCommissionDates();
+    const dates = await hostedReview.listSnapshots('commission-rules', /^20\d{2}-\d{2}-\d{2}\.json\.gz$/);
     const rules = await Promise.all(dates.map(async date => {
      const rule = parseCommissionRule(JSON.parse(await hostedReview.data('commission-rules/' + date)));
      if (!rule || rule.effectiveFrom !== date) throw Error('อ่านตารางค่าคอมมิชชันไม่ครบ');

@@ -393,3 +393,6 @@ body.dashboard-detail-open #report::after {
 .commission-page { margin: 10px 0 0; }
 .profit-card-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .profit-card-heading button { background: #eaf2fb; color: #174981; font-size: .85rem; }
+#commission-detail td:last-child { min-width: 12rem; }
+#commission-detail [data-tier-editor] { display: grid; gap: 6px; margin-top: 6px; }
+#commission-detail [data-tier-editor] select { font: inherit; min-height: 40px; }

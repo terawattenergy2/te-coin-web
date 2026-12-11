@@ -66,10 +66,31 @@ function neoControllerKey(model) {
   return match ? 'neo:' + match[1] + ':' + match[2] : undefined;
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = []} = {}) {
+function markedLevels(text) {
+  return [...new Set([...String(text ?? '').matchAll(/(?:\b(?:tier|level)\s*[:=]?\s*|ระดับ\s*(?:ราคา)?\s*[:=]?\s*)(C1|C2|B1|A1|A2)\b/gi)]
+    .map(match => match[1].toUpperCase()))];
+}
+
+function quoteTier(quotes, options, candidates, lookup) {
+  const models = new Set(options.map(product => key(product.model)));
+  const matches = quotes.flatMap(quote => quote.items.filter(item =>
+    lookup(item.name, item.description).some(product => models.has(key(product.model))))
+    .map(item => ({quote, item})));
+  if (matches.length !== 1) return null;
+  const {quote, item} = matches[0];
+  const line = markedLevels(item.description);
+  const levels = line.length ? line : quote.items.some(entry => markedLevels(entry.description).length) ? [] : markedLevels(quote.notes);
+  if (levels.length !== 1) return null;
+  const eligible = candidates.filter(candidate => candidate.level === levels[0]);
+  return eligible.length === 1 ? {...eligible[0], reference:quote.number, method:'Tier บนใบเสนอราคา'} : null;
+}
+
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], decisions = new Map(), quotesByDocument = new Map()} = {}) {
   const lookup = buildModelLookup(catalog);
   const issues = [];
   const commissionItems = [];
+  const lineCounts = new Map();
+  const source = report?.meta?.source === 'invoices' ? 'invoices' : 'receipts';
   let sales = 0;
   let base = 0;
   let commission = 0;
@@ -81,6 +102,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
     const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded, , , description] = row;
+    const signature = [source, id, number, date, model, quantity, raw, net, unit];
+    const baseKey = JSON.stringify(signature);
+    const occurrence = (lineCounts.get(baseKey) ?? 0) + 1;
+    lineCounts.set(baseKey, occurrence);
+    const lineKey = JSON.stringify([...signature, occurrence]);
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
         brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
@@ -96,12 +122,19 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const costs = listedCosts.size > 1 && priceMatches.length
       ? new Set(priceMatches.map(({product}) => product.cost)) : listedCosts;
     const rule = commissionRuleForDate(date, rules);
-    const rateMatches = rule ? priceMatches.map(({product, level}) =>
+    const candidates = [...new Map((rule ? priceMatches.map(({product, level}) =>
       ({group: product.group, level, ...commissionRate(rule, product.group, level, date)}))
-      .filter(match => Number.isInteger(match.rate)) : [];
-    const matchingRates = new Set(rateMatches.map(match => match.rate));
+      .filter(match => Number.isInteger(match.rate)) : [])
+      .map(match => [match.group + ':' + match.level, match])).values()];
+    const matchingRates = new Set(candidates.map(match => match.rate));
+    const needsReview = hasUnits && matchingRates.size > 1 && Number.isFinite(net);
+    const quotes = quotesByDocument.get(source + ':' + id);
+    const saved = decisions.get(lineKey);
+    const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
+    const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
+      : quotes && quoteTier(quotes, options, candidates, lookup));
     const costKnown = hasUnits && costs.size === 1;
-    const rateKnown = hasUnits && matchingRates.size === 1 && Number.isFinite(net);
+    const rateKnown = hasUnits && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     if (costKnown) {
       base += Math.round(costs.values().next().value * quantity * 100);
       costLines++;
@@ -114,7 +147,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้'});
     }
-    const appliedRate = rateKnown ? matchingRates.values().next().value : null;
+    const appliedRate = rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
     const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
     let commissionIssue = '';
     if (commissionCents != null) {
@@ -131,10 +164,10 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
       if (options.length && hasUnits) issues.push({number, model, reason: commissionIssue});
     }
-    commissionItems.push({id, number, date, seller, customer, model, matchedModel, quantity: hasUnits ? quantity : null, unit,
+    commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview, candidates, decision, quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
-      rateKinds: rateKnown ? [...new Set(rateMatches.map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
+      rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
       ruleDate: rule?.effectiveFrom, issue: commissionIssue});
 
   }
