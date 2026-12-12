@@ -6,6 +6,33 @@ const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maxi
 const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : '—';
 const percentage = rate => money(rate) + '%';
 
+const priceTierLabels = {
+  Resi: {
+    title: 'Resi SigenStor',
+    C1: 'Gold & Silver Dealer (TIER 2)',
+    C2: 'Certified Dealer',
+    B1: 'New Dealer, KA, Installer',
+    A1: 'Installer Accum 5M & Bottom Line EPC',
+    A2: 'End User, Retail',
+  },
+  'Neo & Micro': {
+    title: 'Sigen NEO & SigenMicro',
+    C1: 'Gold & Tier 2',
+    C2: 'Certified Dealer',
+    B1: 'KA & New Dealer',
+    A1: 'Installer Price, Bottom Line EPC',
+    A2: 'End User, Retail',
+  },
+  'C&I Utility': {
+    title: 'C&I & Utility',
+    C1: 'Tier 2 KPI >15M',
+    C2: 'Installer Single Delivery >5M',
+    B1: 'Installer Single Delivery <5M (Bottom Line Price)',
+    A1: 'Recommended End User Purchase Price',
+    A2: 'Recommended Market Price (Public On-web)',
+  },
+};
+
 export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOptions}) {
   const review = createCommissionReview(reviewOptions);
   const admin = $('commission-rules-form');
@@ -14,16 +41,39 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
   const specialFrom = $('commission-special-from');
   const specialTo = $('commission-special-to');
   const fields = [];
+  const tables = $('commission-tier-tables');
   for (const group of commissionGroups) {
+    const labels = priceTierLabels[group];
+    const section = document.createElement('section');
+    const title = document.createElement('h3');
+    title.textContent = labels.title;
+    const container = document.createElement('div');
+    container.className = 'success-table';
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', labels.title);
+    const header = table.createTHead().insertRow();
+    for (const label of ['ระดับราคา', 'กลุ่มลูกค้า', 'เรตปกติ (%)', 'เรตพิเศษ (%)']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      header.append(cell);
+    }
+    const body = table.createTBody();
     for (const level of commissionLevels) {
-      const row = $('commission-rule-rows').insertRow();
-      row.insertCell().textContent = group;
-      row.insertCell().textContent = level;
-      const normal = buildRateInput(row, group, level, 'ปกติ');
-      const special = buildRateInput(row, group, level, 'พิเศษ');
+      const row = body.insertRow();
+      const tier = document.createElement('th');
+      tier.scope = 'row';
+      tier.textContent = level;
+      row.append(tier);
+      row.insertCell().textContent = labels[level];
+      const normal = buildRateInput(row, labels.title, level, 'ปกติ');
+      const special = buildRateInput(row, labels.title, level, 'พิเศษ');
       normal.required = true;
       fields.push({group, level, normal, special});
     }
+    container.append(table);
+    section.append(title, container);
+    tables.append(section);
   }
   function buildRateInput(row, group, level, kind) {
     const input = document.createElement('input');

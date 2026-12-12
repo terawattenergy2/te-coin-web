@@ -523,3 +523,10 @@ body.dashboard-detail-open #report::after {
 .profit-issue-reason span { padding: 2px 7px; border-radius: 5px; background: #e5eef9; color: #154d89; font-weight: 650; }
 .profit-issue-reason span[data-kind="C"] { background: #fff1d9; color: #654407; }
 #profit-issue-paging { margin-top: 10px; }
+
+#commission-tier-tables { display: grid; gap: 18px; }
+#commission-tier-tables h3 { margin: 0 0 8px; color: #173554; }
+#commission-tier-tables th[scope="row"] { text-align: start; color: #185497; }
+#commission-tier-tables :is(th, td):nth-child(n+3) { width: 8rem; }
+#commission-tier-tables :is(th, td) { vertical-align: middle; }
+#commission-tier-tables input { box-sizing: border-box; width: min(100%, 6rem); }

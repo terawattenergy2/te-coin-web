@@ -143,13 +143,11 @@
    <button type="button" id="commission-rule-new">เพิ่มตารางเรต</button>
   </div>
   <div class="toolbar success-toolbar">
-   <label>เรตมีผลตั้งแต่<input type="date" id="commission-effective" required min="2000-01-01" max="2099-12-31"></label>
+   <label>Active Date · วันที่เริ่มใช้<input type="date" id="commission-effective" required min="2000-01-01" max="2099-12-31"></label>
    <label>เรตพิเศษเริ่มวันที่<input type="date" id="commission-special-from"></label>
    <label>เรตพิเศษถึงวันที่<input type="date" id="commission-special-to"></label>
   </div>
-  <div class="success-table" tabindex="0" aria-label="ตารางเรตค่าคอมมิชชัน">
-   <table><thead><tr><th scope="col">กลุ่มสินค้า</th><th scope="col">ระดับราคา</th><th scope="col">เรตปกติ (%)</th><th scope="col">เรตพิเศษ (%)</th></tr></thead><tbody id="commission-rule-rows"></tbody></table>
-  </div>
+  <div id="commission-tier-tables"></div>
   <p>รายงานใช้ตารางล่าสุดที่มีผล ณ วันที่เอกสาร ช่องเรตพิเศษที่เว้นว่างจะใช้เรตปกติ</p>
   <button type="submit" disabled>บันทึกตารางเรต</button>
   <p id="commission-rule-status" role="status"></p>
