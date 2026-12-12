@@ -1,17 +1,21 @@
 const pageSize = 10;
 const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase('th');
 
-export function createProfitIssueList({panel, summary, search, list, status, paging, previous, next, open}) {
+export function createProfitIssueList({panel, summary, search, list, status, paging, previous, next, clearFilter, open}) {
   let issues = [];
   let page = 0;
+  let baseOnly = false;
+  let pendingBase = new Set();
   const expanded = new Set();
 
   function render() {
     if (!panel.open) return;
+    clearFilter.hidden = !baseOnly;
     const terms = searchKey(search.value).trim().split(/\s+/).filter(Boolean);
     const documents = new Map();
     let count = 0;
     for (const issue of issues) {
+      if (baseOnly && !pendingBase.has(issue.lineKey)) continue;
       if (!terms.every(term => issue.search.includes(term))) continue;
       if (!documents.has(issue.documentKey)) documents.set(issue.documentKey, []);
       documents.get(issue.documentKey).push(issue);
@@ -19,8 +23,9 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
     }
     const pages = Math.max(1, Math.ceil(documents.size / pageSize));
     page = Math.min(page, pages - 1);
-    status.textContent = count ? count.toLocaleString('th-TH') + ' รายการ · ' +
+    const countLabel = count ? count.toLocaleString('th-TH') + ' รายการ · ' +
       documents.size.toLocaleString('th-TH') + ' เอกสาร' : terms.length ? 'ไม่พบรายการที่ตรงกับคำค้น' : 'ไม่มีรายการรอตรวจ';
+    status.textContent = baseOnly ? 'ต้นทุนช่วงยอดขาย · ' + countLabel : countLabel;
     list.replaceChildren();
     for (const [key, rows] of [...documents].slice(page * pageSize, (page + 1) * pageSize)) {
       const group = document.createElement('details');
@@ -75,7 +80,9 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
   search.oninput = () => { page = 0; render(); };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
-  function update(rows) {
+  clearFilter.onclick = () => { baseOnly = false; page = 0; render(); search.focus(); };
+  function update(rows, baseKeys = new Set()) {
+    pendingBase = baseKeys;
     issues = [...rows].map(row => ({...row,
       search: searchKey([row.number, row.model, ...row.reasons.values()].join(' ')),
     }));
@@ -84,9 +91,18 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
   }
   return {
     update,
+    showBase() {
+      baseOnly = true;
+      page = 0;
+      search.value = '';
+      panel.open = true;
+      render();
+      search.focus();
+    },
     reset() {
       page = 0;
       search.value = '';
+      baseOnly = false;
       expanded.clear();
       list.replaceChildren();
       update([]);

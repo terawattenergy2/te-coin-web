@@ -322,6 +322,8 @@ body.dashboard-detail-open #report::after {
 #profit h2 { margin: 1.4rem 0 .5rem; }
 #profit .success-table { max-height: none; }
 #profit td:not(:first-child), #profit th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+#profit .profit-base-note { display: block; color: #40556c; margin-top: 4px; }
+#profit .profit-base-review { display: block; margin-top: 6px; font-size: .875rem; }
 #profit .profit-total { font-weight: 700; background: #eaf2fb; }
 #profit-form { display: grid; gap: 16px; justify-items: start; }
 #profit-form fieldset { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #d3dfed; border-radius: 8px; padding: 16px; }

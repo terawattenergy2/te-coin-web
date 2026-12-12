@@ -19,7 +19,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
     list: $('profit-issues'), status: $('profit-issue-status'), paging: $('profit-issue-paging'),
-    previous: $('profit-issue-prev'), next: $('profit-issue-next'),
+    previous: $('profit-issue-prev'), next: $('profit-issue-next'), clearFilter: $('profit-issue-clear'),
     open: (view, lineKey) => commissionUI.openDetails(view, lineKey),
   });
   const inputFields = ['bu', ...importFields];
@@ -297,6 +297,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     const row = body.insertRow();
     if (total) row.className = 'profit-total';
     for (const value of values) row.insertCell().textContent = value;
+    return row;
   }
 
   async function render() {
@@ -370,23 +371,41 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
           issueRows.get(issue.lineKey).reasons.set(issue.kind, issue.reason);
         }
       }
-      issueList.update(issueRows.values());
+      const pendingBase = new Set(selected.flatMap(row => row.issues)
+        .filter(issue => issue.kind === 'B').map(issue => issue.lineKey));
+      issueList.update(issueRows.values(), pendingBase);
       $('profit-sales-basis').textContent = source === 'invoices'
         ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
         : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
       const operating = $('profit-operating');
       operating.replaceChildren();
+      const matchedBase = partial('matchedBase');
+      const baseLabel = referenceCostLines ? 'B · Base Cost (รวมต้นทุนอ้างอิง)' : 'B · Base Cost';
       for (const [label, value, total] of [
-        ['A · ยอดขาย', monthly.sales], [referenceCostLines ? 'B · Base Cost (รวมต้นทุนอ้างอิง)' : 'B · Base Cost', monthly.base],
+        ['A · ยอดขาย', monthly.sales], [baseLabel, monthly.base ?? matchedBase],
         ['C · ค่าคอมมิชชัน', monthly.commission],
         [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
         ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
-      ]) appendRow(operating, [label, showMoney(value)], total);
-      for (const [label, total, matched] of [
-        ['B · ต้นทุนเฉพาะรายการที่จับคู่ได้', monthly.base, partial('matchedBase')],
-        ['C · คอมมิชชันเฉพาะรายการที่จับคู่ได้', monthly.commission, partial('matchedCommission')],
       ]) {
-        if (total == null && matched != null) appendRow(operating, [label, showMoney(matched)]);
+        const row = appendRow(operating, [label, showMoney(value)], total);
+        if (label !== baseLabel || monthly.base != null) continue;
+        const note = document.createElement('small');
+        note.className = 'profit-base-note';
+        note.textContent = matchedBase != null ? 'ยอดเฉพาะรายการที่จับคู่ได้' :
+          catalog ? 'ยังไม่มีรายการที่คำนวณต้นทุนได้' : 'ยังไม่มีตาราง BaseCost ที่ใช้คำนวณ';
+        row.cells[1].append(note);
+        if (pendingBase.size) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'profit-base-review';
+          button.textContent = 'ตรวจต้นทุน ' + pendingBase.size.toLocaleString('th-TH') + ' รายการ';
+          button.onclick = () => issueList.showBase();
+          row.cells[0].append(button);
+        }
+      }
+      const matchedCommission = partial('matchedCommission');
+      if (monthly.commission == null && matchedCommission != null) {
+        appendRow(operating, ['C · คอมมิชชันเฉพาะรายการที่จับคู่ได้', showMoney(matchedCommission)]);
       }
       const cash = $('profit-cash');
       cash.replaceChildren();
