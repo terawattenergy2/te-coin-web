@@ -100,6 +100,12 @@ const sellerReview = createSellerReview(payload => withLoading('seller', 'กำ
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
 const commissionUI = createCommissionUI({
+  productOptions: {
+    getProducts: async () => auditRows ?? (await json(await reportRequest('audit'))).rows,
+    getCatalog: async () => (await json(await reportRequest('profit-catalog'))).catalog,
+    getMappings: async () => (await json(await reportRequest('commission-products'))).mappings,
+    saveMapping: async mapping => (await json(await reportRequest('save-commission-product', 'POST', undefined, mapping))).mapping,
+  },
   getDecisions: async () => (await json(await reportRequest('commission-decisions'))).decisions,
   checkQuotes: async (source, id) => (await json(await reportRequest('commission-quotes', 'GET', id, undefined, source))).quotes,
   saveDecision: async decision => (await json(await reportRequest('save-commission-decision', 'POST', undefined, decision))).decision,

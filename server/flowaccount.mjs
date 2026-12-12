@@ -508,6 +508,34 @@ export async function handler(req,res){
    await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(key).digest('hex'), decision);
    return reply(200, {decision});
   }
+  if (route === '/sales-review/commission-products') {
+   const folder = 'commission-products';
+   if (req.method === 'GET') {
+    const keys = await hostedReview.listSnapshots(folder, /^[0-9a-f]{64}\.json\.gz$/);
+    const mappings = [];
+    for (let i = 0; i < keys.length; i += 12) {
+     const batch = await Promise.all(keys.slice(i, i + 12).map(async key =>
+      JSON.parse(await hostedReview.data(folder + '/' + key))));
+     mappings.push(...batch.filter(Boolean));
+    }
+    return reply(200, {mappings});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const {name, model, group} = await body(req) ?? {};
+   if (typeof name !== 'string' || !name.trim() || name.length > 300 ||
+     typeof model !== 'string' || !model.trim() || model.length > 200 || !commissionGroups.includes(group)) {
+    return reply(400, {message: 'กรุณาเลือกสินค้าและรุ่น BaseCost'});
+   }
+   const raw = await hostedReview.data('profit-catalog');
+   const catalog = raw && JSON.parse(raw);
+   if (!catalog?.products?.some(row => row.model === model && row.group === group)) {
+    return reply(409, {message: 'ไม่พบรุ่นนี้ในชีต BaseCost ปัจจุบัน'});
+   }
+   const key = name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+   const mapping = {key, name: name.trim(), model, group, updatedBy: user.id, updatedAt: new Date().toISOString()};
+   await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(key).digest('hex'), mapping);
+   return reply(200, {mapping});
+  }
   if (route === '/sales-review/commission-rules') {
    if (req.method === 'GET') {
     const dates = await hostedReview.listSnapshots('commission-rules', /^20\d{2}-\d{2}-\d{2}\.json\.gz$/);

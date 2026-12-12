@@ -92,8 +92,14 @@ function quoteTier(quotes, options, candidates, lookup) {
     method:levels.length ? 'Tier บนใบเสนอราคา' : 'ราคาต่อหน่วยบนใบเสนอราคา'} : null;
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], decisions = new Map(), quotesByDocument = new Map()} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog);
+  const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
+  const resolveModel = (name, description) => {
+    const mapping = mappedProduct(name);
+    return mapping ? lookup(mapping.model).filter(product => product.group === mapping.group && product.model === mapping.model)
+      : lookup(name, description);
+  };
   const issues = [];
   const commissionItems = [];
   const lineCounts = new Map();
@@ -114,11 +120,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const occurrence = (lineCounts.get(baseKey) ?? 0) + 1;
     lineCounts.set(baseKey, occurrence);
     const lineKey = JSON.stringify([...signature, occurrence]);
+    const mapping = mappedProduct(model);
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
-        brand !== 'Sigenergy' || !sellerMatches(seller)) continue;
+        (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
-    const options = lookup(model, description);
+    const options = resolveModel(model, description);
     const matchedModel = options[0] && key(options[0].model) !== key(model) ? options[0].model : '';
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
@@ -149,7 +156,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const saved = decisions.get(lineKey);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
-      : quotes && quoteTier(quotes, options, priceMatches.length ? exactRates : configuredRates, lookup));
+      : quotes && quoteTier(quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
     const selectedCost = decision ? uniqueSheetCost(decision.group) : null;
     const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
     const baseCents = hasUnits && unitCost != null ? Math.round(unitCost * quantity * 100) : null;
@@ -163,7 +170,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       baseComplete = false;
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
-        : !options.length ? listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
+        : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้';
@@ -178,7 +185,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       commissionComplete = false;
       commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
-        : !options.length ? listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
+        : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
         : !hasUnits ? 'ยังยืนยันจำนวนขายไม่ได้'
         : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'

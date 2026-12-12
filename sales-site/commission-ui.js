@@ -1,3 +1,4 @@
+import {createCommissionProducts} from './commission-products.js';
 import {createCommissionReview} from './commission-review.js';
 import {commissionGroups, commissionLevels, defaultCommissionRule, commissionRuleForDate, commissionRate, parseCommissionRule} from './commission-rules.mjs';
 
@@ -33,8 +34,9 @@ const priceTierLabels = {
   },
 };
 
-export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOptions}) {
+export function createCommissionUI({getRules, saveRule, sellerName, productOptions, ...reviewOptions}) {
   const review = createCommissionReview(reviewOptions);
+  const products = productOptions && createCommissionProducts({...productOptions, onResolution: reviewOptions.onResolution});
   const admin = $('commission-rules-form');
   const version = $('commission-rule-version');
   const effective = $('commission-effective');
@@ -250,7 +252,15 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
           item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
       for (const value of values) row.insertCell().append(value);
-      row.insertCell().append(review.action(item));
+      const cell = row.insertCell();
+      cell.append(review.action(item));
+      if (products && item.model && (item.baseCents == null || item.commissionCents == null)) {
+        const match = document.createElement('button');
+        match.type = 'button';
+        match.textContent = 'จับคู่สินค้า';
+        match.onclick = () => products.open(item.model);
+        cell.append(match);
+      }
     }
     if (!items.length) {
       const cell = body.insertRow().insertCell();
@@ -294,6 +304,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
   function reset() {
     epoch++;
     review.reset();
+    products?.reset();
     reports = mode = selectedLine = undefined;
     rulesRequest = undefined;
     rules = [];
@@ -307,5 +318,8 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
     people.replaceChildren();
     data = undefined;
   }
-  return {readRules, readReview:review.read, openAdmin, openDetails, setReports, reset};
+  return {readRules, async readReview() {
+    const [evidence, productMappings] = await Promise.all([review.read(), products?.read()]);
+    return {...evidence, productMappings};
+  }, openAdmin, openDetails, setReports, reset};
 }

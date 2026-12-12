@@ -530,3 +530,12 @@ body.dashboard-detail-open #report::after {
 #commission-tier-tables :is(th, td):nth-child(n+3) { width: 8rem; }
 #commission-tier-tables :is(th, td) { vertical-align: middle; }
 #commission-tier-tables input { box-sizing: border-box; width: min(100%, 6rem); }
+
+#commission-product-dialog { width: min(640px, calc(100vw - 32px)); }
+#commission-product-form { display: grid; gap: 10px; padding: 16px; }
+#commission-product-form label { display: grid; gap: 4px; }
+#commission-product-form :is(input,select) { box-sizing: border-box; width: 100%; }
+#commission-product-form select[size] { padding: 5px; }
+#commission-product-form p { margin: 0; }
+#commission-product-form p:empty { display: none; }
+#commission-detail-rows td:last-child > button { margin-top: 5px; }

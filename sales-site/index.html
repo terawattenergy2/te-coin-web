@@ -136,11 +136,28 @@
  </div>
  <div class="toolbar commission-page"><button type="button" id="commission-detail-prev">ก่อนหน้า</button><span id="commission-detail-page"></span><button type="button" id="commission-detail-next">ถัดไป</button></div>
 </dialog>
+<dialog id="commission-product-dialog" aria-labelledby="commission-product-title">
+ <header class="quote-dialog-header">
+  <h2 id="commission-product-title">จับคู่สินค้า FlowAccount</h2>
+  <form method="dialog"><button type="submit">ปิด</button></form>
+ </header>
+ <form id="commission-product-form">
+  <label>ค้นหาสินค้า FlowAccount<input type="search" id="commission-product-search" placeholder="ชื่อสินค้าหรือรหัสสินค้า"></label>
+  <label>สินค้า<select id="commission-product-name" required size="5"></select></label>
+  <label>ชีต BaseCost<select id="commission-product-group" required></select></label>
+  <label>ค้นหารุ่น BaseCost<input type="search" id="commission-product-model-search" placeholder="ชื่อรุ่นหรือ SKU"></label>
+  <label>รุ่น BaseCost<select id="commission-product-model" required></select></label>
+  <p id="commission-product-current" role="status"></p>
+  <button type="submit" disabled>บันทึกการจับคู่</button>
+  <p id="commission-product-status" role="status"></p>
+ </form>
+</dialog>
 <section id="commission-admin" hidden aria-label="ตั้งค่าคอมมิชชัน">
  <form id="commission-rules-form">
   <div class="toolbar success-toolbar">
    <label>ตารางเรต<select id="commission-rule-version"></select></label>
    <button type="button" id="commission-rule-new">เพิ่มตารางเรต</button>
+   <button type="button" id="commission-product-open">จับคู่สินค้า FlowAccount</button>
   </div>
   <div class="toolbar success-toolbar">
    <label>Active Date · วันที่เริ่มใช้<input type="date" id="commission-effective" required min="2000-01-01" max="2099-12-31"></label>
