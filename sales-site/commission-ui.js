@@ -1,5 +1,5 @@
 import {createCommissionReview} from './commission-review.js';
-import {commissionGroups, commissionLevels, defaultCommissionRule, parseCommissionRule} from './commission-rules.mjs';
+import {commissionGroups, commissionLevels, defaultCommissionRule, commissionRuleForDate, commissionRate, parseCommissionRule} from './commission-rules.mjs';
 
 const $ = id => document.getElementById(id);
 const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -52,7 +52,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
     const table = document.createElement('table');
     table.setAttribute('aria-label', labels.title);
     const header = table.createTHead().insertRow();
-    for (const label of ['ระดับราคา', 'กลุ่มลูกค้า', 'เรตปกติ (%)', 'เรตพิเศษ (%)']) {
+    for (const label of ['ระดับราคา', 'กลุ่มลูกค้า', 'เรตปกติ (%)', 'เรตพิเศษ (%)', 'เรตที่ใช้วันนี้']) {
       const cell = document.createElement('th');
       cell.scope = 'col';
       cell.textContent = label;
@@ -69,7 +69,8 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
       const normal = buildRateInput(row, labels.title, level, 'ปกติ');
       const special = buildRateInput(row, labels.title, level, 'พิเศษ');
       normal.required = true;
-      fields.push({group, level, normal, special});
+      const current = row.insertCell();
+      fields.push({group, level, normal, special, current});
     }
     container.append(table);
     section.append(title, container);
@@ -102,7 +103,18 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
   function updateVersions(selected) {
     const dates = [...new Set([defaultCommissionRule.effectiveFrom, ...rules.map(rule => rule.effectiveFrom)])].sort().reverse();
     version.replaceChildren(...dates.map(date => new Option(date, date)));
-    version.value = selected || dates[0];
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Bangkok',
+      year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
+    const active = commissionRuleForDate(today, rules);
+    version.value = selected || active?.effectiveFrom || dates[0];
+    for (const option of version.options) {
+      if (option.value === active?.effectiveFrom) option.textContent += ' · ใช้อยู่';
+      else if (option.value > today) option.textContent += ' · ยังไม่เริ่มใช้';
+    }
+    for (const {group, level, current} of fields) {
+      const applied = active && commissionRate(active, group, level, today);
+      current.textContent = applied ? percentage(applied.rate) + (applied.special ? ' · พิเศษ' : '') : '—';
+    }
   }
   function fillRule(rule, copying = false) {
     effective.value = copying ? '' : rule.effectiveFrom;
@@ -287,6 +299,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, ...reviewOpt
     rules = [];
     editorReady = editorLoading = saving = false;
     admin.reset();
+    for (const {current} of fields) current.textContent = '';
     setEditorDisabled(true);
     if (dialog.open) dialog.close();
     $('commission-detail-rows').replaceChildren();
