@@ -1,3 +1,4 @@
+import {readBaseCostWorkbook, workbookPrices} from './basecost-workbook.mjs';
 import {priceTierLabels, separateCustomerGroups} from './commission-tier-labels.mjs';
 import {commissionGroups, commissionLevels} from './commission-rules.mjs';
 
@@ -16,6 +17,8 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   const save = editor.querySelector('button[type="submit"]');
   let catalog;
   let file;
+  let workbook;
+  let dirty = false;
   let epoch = 0;
 
   for (const group of commissionGroups) sheet.add(new Option(priceTierLabels[group].title, group));
@@ -39,6 +42,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
 
   function fillPrice() {
     const product = model.value === '' ? null : catalog?.products[Number(model.value)];
+    dirty = false;
     fields.hidden = !product;
     save.disabled = !product;
     if (!product) return;
@@ -46,6 +50,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     editor.elements.cost.value = product.cost;
     tierFields.replaceChildren();
     priceInputs = [];
+    const fromExcel = workbookPrices(workbook, catalog, product);
     for (const level of commissionLevels) {
       const subgroups = separateCustomerGroups[product.group]?.[level];
       const existing = product.prices[level] ?? [];
@@ -53,11 +58,15 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
         addPriceInput(level, priceTierLabels[product.group][level], existing);
         continue;
       }
-      const assigned = product.customerPrices?.[level] ?? {};
-      for (const subgroup of subgroups) {
+      const saved = product.customerPrices?.[level];
+      const columns = fromExcel?.[level] ?? {};
+      const assigned = saved ?? Object.fromEntries(Object.entries(columns)
+        .map(([name, values]) => [name, values.filter(value => existing.includes(value))]));
+      const names = [...new Set([...Object.keys(columns), ...Object.keys(saved ?? {})])];
+      for (const subgroup of names.length ? names : subgroups) {
         addPriceInput(level, subgroup, assigned[subgroup] ?? [], subgroup);
       }
-      const assignedValues = new Set(subgroups.flatMap(subgroup => assigned[subgroup] ?? []));
+      const assignedValues = new Set(Object.values(assigned).flat());
       const remaining = existing.filter(value => !assignedValues.has(value));
       if (remaining.length) {
         addPriceInput(level, 'ราคาเดิมที่ยังไม่แยก · ' + priceTierLabels[product.group][level], remaining)
@@ -96,16 +105,24 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     }
   }
 
+  async function parseSource(sourceFile, request) {
+    const parsed = sourceFile ? await readBaseCostWorkbook(sourceFile.content) : undefined;
+    if (sourceRequest !== request) return;
+    workbook = parsed;
+    if (!dirty && panel.open && catalog) fillPrice();
+  }
+
   let sourceRequest;
   function loadSource() {
     if (sourceRequest) return sourceRequest;
     const request = getSource();
     sourceRequest = request;
-    request.then(result => {
+    request.then(async result => {
       if (sourceRequest !== request) return;
       file = result;
       download.disabled = !file;
       sourceStatus.textContent = file ? 'ไฟล์ต้นฉบับ · ' + file.filename : 'ยังไม่มีไฟล์ Excel ต้นฉบับใน CRM';
+      await parseSource(file, request);
     }).catch(error => {
       if (sourceRequest !== request) return;
       sourceRequest = undefined;
@@ -114,7 +131,8 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     return request;
   }
 
-  panel.ontoggle = () => { if (panel.open) load(); };
+  panel.ontoggle = () => { if (panel.open) { load(); loadSource(); } };
+  fields.oninput = () => { dirty = true; };
   search.oninput = sheet.onchange = showProducts;
   model.onchange = fillPrice;
   editor.onsubmit = async event => {
@@ -187,9 +205,11 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
       if (token !== epoch) return;
       file = {filename: selected.name, content};
       sourceRequest = Promise.resolve(file);
+      workbook = undefined;
       download.disabled = false;
       sourceStatus.textContent = 'เก็บไฟล์ต้นฉบับใน CRM แล้ว · ' + selected.name;
       source.reset();
+      await parseSource(file, sourceRequest);
     } catch (error) {
       if (token === epoch) sourceStatus.textContent = error.message;
     } finally {
@@ -209,7 +229,8 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
 
   return {load, loadSource, reset() {
     epoch++;
-    catalog = file = sourceRequest = undefined;
+    catalog = file = workbook = sourceRequest = undefined;
+    dirty = false;
     panel.open = false;
     editor.reset();
     source.reset();
