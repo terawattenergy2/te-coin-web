@@ -1,3 +1,4 @@
+import {quoteUnitPriceCents} from '../sales-site/quote-price.mjs';
 import { summarizeQuotePayments } from './quote-payments.mjs';
 
 export const shippingPattern = /ขนส่ง|ค่าจัดส่ง|ค่ารถ|shipping|delivery|freight/i;
@@ -191,11 +192,12 @@ function shippingProduct(item, receipt, quotes, invoices) {
 function sourceProducts(item, receipt, quotes) {
  const [number, ...others] = reviewQuoteNumbers(item, receipt);
  const quote = quotes.get(number);
- if (!quote || others.length || !sameContact(receipt, quote)) return [];
+ if (!quote || others.length || !sameContact(receipt, quote) || /void|cancel|draft/i.test(quote.statusString ?? '')) return [];
  const products = productLines(quote);
  return products.length && products.every(line => line.total != null && line.total !== '' &&
   Number.isFinite(Number(line.total)) && Number(line.total) >= 0)
-  ? products.filter(line => Number(line.total) > 0).map(line => ({...line, quoteNumber: number})) : [];
+  ? products.filter(line => Number(line.total) > 0).map(line => ({...line, quoteNumber: number, quoteId: String(quote.documentId ?? quote.recordId ?? ''),
+   quotePriceCents: quoteUnitPriceCents(line, /^(true|1)$/i.test(String(quote.isVatInclusive)))})) : [];
 }
 
 export function buildReviewData(receipts, now = new Date(), quotes = new Map(), invoices = new Map(), cashInvoices = new Map(), installmentInvoices = [], trace, source = 'receipts') {
@@ -267,6 +269,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    return products.map((product, i) => ({
     item: {...product, quantity: 0, unitName: '', description: item.name + ' · ' + (product.quoteNumber || '') + ' · ' + (item.description || '')},
     quoteQuantity: shipping ? null : amount(product.quantity), quoteUnit: shipping ? '' : String(product.unitName ?? ''),
+    quotePricing: shipping ? null : [product.quoteNumber, product.quoteId, product.quotePriceCents],
     raw: raw[i], net: net[i], charge: shipping ? String(item.name || '').trim() : 'เงินมัดจำ',
    }));
   });
@@ -325,7 +328,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    byUnit.set(unit, (byUnit.get(unit) ?? 0) + units);
   }
   sourceQuantities.push([String(doc.documentId),doc.documentSerial,isBatch,documents,[...byUnit],reason,[...new Set(missing.length ? missing : reason ? documents : [])]]);
-  for (const {item, raw, net, charge, source, quoteQuantity, quoteUnit} of lines) {
+  for (const {item, raw, net, charge, source, quoteQuantity, quoteUnit, quotePricing} of lines) {
    let referenceQuantity;
    let referenceUnit = '';
    let quantitySource = source || '';
@@ -354,7 +357,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
     key, name, brand, category, amount(item.quantity) || 0, String(item.unitName || ''), raw,
     net, status, excluded, rawSum, base, String(item.description || ''),
     amount(doc.discountAmount) || 0, amount(doc.documentDeductionAmount) || 0,
-    String(doc.company?.companyName || doc.company?.companyNameEn || '').trim(), charge || '', quantitySource, quoteQuantity ?? referenceQuantity ?? null, quoteUnit || referenceUnit]);
+    String(doc.company?.companyName || doc.company?.companyNameEn || '').trim(), charge || '', quantitySource, quoteQuantity ?? referenceQuantity ?? null, quoteUnit || referenceUnit, ...(quotePricing ? [quotePricing] : [])]);
   }
  }
  const products = [...catalog.values()].map(product => ({

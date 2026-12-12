@@ -46,7 +46,16 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
         item.decision.reference, item.baseCents != null && 'B ' + amount(item.baseCents) + ' บาท'].filter(Boolean).join(' · ');
       wrapper.append(confirmed);
     }
-    if (!item.needsReview) return wrapper;
+    const deposit = item.depositQuote;
+    if (deposit?.id && /^\d+$/.test(deposit.id)) {
+      const link = document.createElement('a');
+      link.href = 'https://advance.flowaccount.com/N355072/business/quotations/' + deposit.id;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = deposit.number;
+      wrapper.append(link);
+    }
+    if (!item.needsReview && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);
     const status = document.createElement('div');
@@ -60,6 +69,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       button.disabled = checking.has(key);
       button.onclick = () => check(item, button, status);
       wrapper.append(button);
+      if (deposit && item.unitPrice == null && !checking.has(key) && !errors.has(key))
+        queueMicrotask(() => { if (wrapper.isConnected) check(item, button, status); });
       return wrapper;
     }
     const references = quotes ?? [];
@@ -74,6 +85,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = quote.number;
       wrapper.append(link, ' ');
     }
+    if (!item.needsReview) return wrapper;
     button.textContent = item.decision ? 'แก้ชีตและ Tier' : 'เลือกชีตและ Tier';
     wrapper.append(button);
     button.onclick = () => {

@@ -1,3 +1,4 @@
+import {quoteUnitPriceCents} from './quote-price.mjs';
 import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
 import {commissionLevels, commissionRuleForDate, commissionRate} from './commission-rules.mjs';
@@ -81,10 +82,7 @@ function quoteTier(quotes, options, candidates, lookup) {
   const line = markedLevels(item.description);
   const levels = line.length ? line : quote.items.some(entry => markedLevels(entry.description).length) ? [] : markedLevels(quote.notes);
   if (levels.length > 1) return null;
-  const unitPrice = Number(item.pricePerUnit);
-  const vat = Number(item.vatRate);
-  const quotePrice = Number.isFinite(unitPrice) && unitPrice > 0 && (!quote.vatInclusive || vat > 0)
-    ? Math.round(unitPrice * 100 / (quote.vatInclusive ? 1 + vat / 100 : 1)) : null;
+  const quotePrice = quoteUnitPriceCents(item, quote.vatInclusive);
   const eligible = candidates.filter(candidate => levels.length ? candidate.level === levels[0]
     : quotePrice != null && options.some(product => product.group === candidate.group &&
       product.prices[candidate.level]?.includes(quotePrice)));
@@ -128,8 +126,23 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const options = resolveModel(model, description);
     const matchedModel = options[0] && key(options[0].model) !== key(model) ? options[0].model : '';
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
+    const deposit = row[21] === 'เงินมัดจำ';
+    const quotes = quotesByDocument.get(source + ':' + id);
+    const [snapshotNumber, snapshotId, snapshotPrice] = row[25] ?? [];
+    const quoteNumbers = [...new Set(String(description ?? '').toUpperCase().match(/\bQT[A-Z0-9-]{5,25}\b/g) ?? [])];
+    const quoteNumber = snapshotNumber || (quoteNumbers.length === 1 ? quoteNumbers[0] : '');
+    const quoteLines = deposit ? (quotes ?? []).filter(quote => !quoteNumber || quote.number === quoteNumber)
+      .flatMap(quote => quote.items.filter(item => key(item.name) === key(model))
+        .map(item => ({quote, price: quoteUnitPriceCents(item, quote.vatInclusive)}))) : [];
+    const quoteLine = quoteLines.length === 1 ? quoteLines[0] : null;
+    const depositPrice = Number.isSafeInteger(snapshotPrice) && snapshotPrice > 0
+      ? snapshotPrice : quoteLine?.price ?? null;
+    const depositQuote = deposit ? {
+      number: quoteNumber || quoteLine?.quote.number, id: snapshotId || quoteLine?.quote.id,
+      quantity: row[23], unit: row[24],
+    } : null;
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
-    const unitPrice = hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
+    const unitPrice = deposit ? depositPrice : hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
     const priceMatches = options.flatMap(product => Object.entries(product.prices)
       .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
     const listedCosts = new Set(options.map(product => product.cost));
@@ -150,18 +163,18 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       return sheetCosts.size === 1 ? sheetCosts.values().next().value : null;
     };
     const matchingRates = new Set(exactRates.map(match => match.rate));
-    const needsReview = hasUnits && Number.isFinite(net) && candidates.length > 0 &&
+    const canPrice = deposit ? depositPrice != null : hasUnits;
+    const needsReview = canPrice && Number.isFinite(net) && candidates.length > 0 &&
       (!priceMatches.length || matchingRates.size > 1 || costs.size > 1);
-    const quotes = quotesByDocument.get(source + ':' + id);
     const saved = decisions.get(lineKey);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
-      : quotes && quoteTier(quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
+      : quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
     const selectedCost = decision ? uniqueSheetCost(decision.group) : null;
     const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
     const baseCents = hasUnits && unitCost != null ? Math.round(unitCost * quantity * 100) : null;
     const costKnown = baseCents != null;
-    const rateKnown = hasUnits && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
+    const rateKnown = canPrice && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
     if (costKnown) {
       base += baseCents;
@@ -172,6 +185,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
         : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
+        : deposit ? 'รับมัดจำก่อน · รอต้นทุนตามจำนวนขายจริง'
         : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
@@ -186,19 +200,20 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       commissionComplete = false;
       commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
         : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
-        : !hasUnits ? 'ยังยืนยันจำนวนขายไม่ได้'
+        : deposit && !canPrice ? 'รับมัดจำก่อน · รอราคาต่อหน่วยจากใบเสนอราคา'
+        : !hasUnits && !deposit ? 'ยังยืนยันจำนวนขายไม่ได้'
         : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
-      if (options.length && hasUnits) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
+      if (options.length && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
         const cost = uniqueSheetCost(candidate.group);
         return {...candidate, baseCents: hasUnits && cost != null ? Math.round(cost * quantity * 100) : null};
       }),
-      decision, baseCents, baseIssue, quantity: hasUnits ? quantity : null, unit,
+      decision, baseCents, baseIssue, depositQuote, quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
       rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],

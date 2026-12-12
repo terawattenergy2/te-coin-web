@@ -36,7 +36,7 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id) {
     for (const item of [...(doc.documentReference ?? []), ...(doc.items ?? [])]) {
       await add(types[item.documentType ?? item.referenceDocumentType], String(item.documentId ?? item.referenceId), depth + 1);
     }
-    const text = [doc.reference,...(doc.items ?? []).filter(item => /มัดจำ|แบ่งจ่าย|ชำระงวด/i.test([item.name,item.description].join(' ')))
+    const text = [doc.reference, doc.internalNotes, ...(doc.items ?? []).filter(item => /มัดจำ|แบ่งจ่าย|ชำระงวด/i.test([item.name,item.description].join(' ')))
       .flatMap(item => [item.name,item.description])].join(' ');
     for (const number of new Set(text.toUpperCase().match(/\b(?:QT|INV|BL)[A-Z0-9-]{5,25}\b/g))) {
       if (searched.has(number) || queue.some(([,row]) => row.documentSerial === number)) continue;
