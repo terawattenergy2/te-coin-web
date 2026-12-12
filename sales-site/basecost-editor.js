@@ -1,0 +1,172 @@
+import {commissionGroups, commissionLevels} from './commission-rules.mjs';
+
+export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSource}) {
+  const $ = id => document.getElementById(id);
+  const panel = $('basecost-panel');
+  const editor = $('basecost-editor-form');
+  const source = $('basecost-source-form');
+  const download = $('basecost-source-download');
+  const sourceStatus = $('basecost-source-status');
+  const status = $('basecost-editor-status');
+  const search = $('basecost-search');
+  const sheet = $('basecost-sheet');
+  const model = $('basecost-model');
+  const fields = $('basecost-values');
+  const save = editor.querySelector('button');
+  let catalog;
+  let file;
+  let epoch = 0;
+
+  for (const group of commissionGroups) sheet.add(new Option(group));
+  for (const level of commissionLevels) {
+    const label = document.createElement('label');
+    label.textContent = level + ' (บาท)';
+    const input = document.createElement('input');
+    input.name = level;
+    input.placeholder = 'เช่น 47800 48700';
+    label.append(input);
+    fields.append(label);
+  }
+
+  function fillPrice() {
+    const product = model.value === '' ? null : catalog?.products[Number(model.value)];
+    fields.hidden = !product;
+    save.disabled = !product;
+    if (!product) return;
+    editor.elements.cost.value = product.cost;
+    for (const level of commissionLevels) editor.elements[level].value =
+      (product.prices[level] ?? []).map(cents => cents / 100).join(' ');
+  }
+
+  function showProducts() {
+    const query = search.value.trim().toLowerCase();
+    const selected = model.value;
+    const choices = [];
+    for (const [index, product] of (catalog?.products ?? []).entries()) {
+      if (product.group === sheet.value && [product.model, product.sku].some(value => String(value ?? '').toLowerCase().includes(query))) {
+        choices.push(new Option(product.model + (product.sku ? ' · ' + product.sku : ''), String(index)));
+      }
+    }
+    model.replaceChildren(new Option(choices.length ? 'เลือกรุ่นสินค้า' : 'ไม่พบรุ่นสินค้า', ''), ...choices);
+    model.value = choices.some(choice => choice.value === selected) ? selected : '';
+    fillPrice();
+  }
+
+  async function load() {
+    const token = ++epoch;
+    status.textContent = 'กำลังอ่านตาราง BaseCost…';
+    try {
+      const result = await getCatalog();
+      if (token !== epoch) return;
+      catalog = result;
+      editor.hidden = !catalog;
+      status.textContent = catalog ? 'ฉบับ ' + catalog.version + ' · ' + catalog.products.length + ' รายการ' :
+        'ยังไม่มีตาราง BaseCost ที่ใช้งาน กรุณานำเข้าข้อมูลราคา';
+      showProducts();
+    } catch (error) {
+      if (token === epoch) status.textContent = error.message;
+    }
+    try {
+      const result = await getSource();
+      if (token !== epoch) return;
+      file = result;
+      download.disabled = !file;
+      sourceStatus.textContent = file ? 'ไฟล์ต้นฉบับ · ' + file.filename : 'ยังไม่มีไฟล์ Excel ต้นฉบับใน CRM';
+    } catch (error) {
+      if (token === epoch) sourceStatus.textContent = error.message;
+    }
+  }
+
+  panel.ontoggle = () => { if (panel.open) load(); };
+  search.oninput = sheet.onchange = showProducts;
+  model.onchange = fillPrice;
+  editor.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const token = epoch;
+    const index = Number(model.value);
+    const before = catalog.products[index];
+    const prices = {};
+    for (const level of commissionLevels) {
+      const tokens = editor.elements[level].value.trim().split(/\s+/).filter(Boolean);
+      if (tokens.length > 12 || tokens.some(value => !/^\d+(?:\.\d{1,2})?$/.test(value) ||
+          !Number.isSafeInteger(Math.round(Number(value) * 100)) || Number(value) <= 0)) {
+        status.textContent = 'ตรวจราคา ' + level + ' อีกครั้ง ใช้ตัวเลขและคั่นแต่ละราคาด้วยช่องว่าง';
+        return;
+      }
+      if (tokens.length) prices[level] = [...new Set(tokens.map(value => Math.round(Number(value) * 100)))];
+    }
+    const cost = Number(editor.elements.cost.value);
+    if (!(cost > 0 && cost <= 100000000)) {
+      status.textContent = 'กรุณาระบุต้นทุน DDP Thailand เป็นบาท';
+      return;
+    }
+    const controls = [...editor.elements];
+    for (const control of controls) control.disabled = true;
+    status.textContent = 'กำลังบันทึกราคา…';
+    try {
+      const latest = await getCatalog();
+      if (token !== epoch) return;
+      if (latest?.version !== catalog.version || JSON.stringify(latest?.products[index]) !== JSON.stringify(before)) {
+        throw Error('ตารางราคาเปลี่ยนแล้ว กรุณาปิดและเปิดส่วน BaseCost อีกครั้งก่อนแก้ไข');
+      }
+      const products = latest.products.slice();
+      products[index] = {...before, cost, prices};
+      const result = await saveCatalog({...latest, products});
+      if (token !== epoch) return;
+      catalog = result;
+      status.textContent = 'บันทึกราคาของ ' + before.model + ' แล้ว';
+    } catch (error) {
+      if (token === epoch) status.textContent = error.message;
+    } finally {
+      if (token === epoch) for (const control of controls) control.disabled = false;
+    }
+  };
+
+  source.onsubmit = async event => {
+    event.preventDefault();
+    const selected = $('basecost-source-file').files[0];
+    if (!selected || selected.size > 100000) {
+      sourceStatus.textContent = 'กรุณาเลือกไฟล์ .xlsx ขนาดไม่เกิน 100 KB';
+      return;
+    }
+    const token = epoch;
+    const button = source.querySelector('button');
+    button.disabled = true;
+    try {
+      const bytes = new Uint8Array(await selected.arrayBuffer());
+      const content = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+      await saveSource({filename: selected.name, content});
+      if (token !== epoch) return;
+      file = {filename: selected.name, content};
+      download.disabled = false;
+      sourceStatus.textContent = 'เก็บไฟล์ต้นฉบับใน CRM แล้ว · ' + selected.name;
+      source.reset();
+    } catch (error) {
+      if (token === epoch) sourceStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  download.onclick = () => {
+    if (!file) return;
+    const bytes = Uint8Array.from(atob(file.content), char => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return {load, reset() {
+    epoch++;
+    catalog = file = undefined;
+    panel.open = false;
+    editor.reset();
+    source.reset();
+    for (const control of editor.elements) control.disabled = false;
+    editor.hidden = download.disabled = save.disabled = true;
+    status.textContent = sourceStatus.textContent = '';
+  }};
+}

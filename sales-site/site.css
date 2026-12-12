@@ -539,3 +539,10 @@ body.dashboard-detail-open #report::after {
 #commission-product-form p { margin: 0; }
 #commission-product-form p:empty { display: none; }
 #commission-detail-rows td:last-child > button { margin-top: 5px; }
+
+#basecost-panel { margin-bottom: 18px; padding: 12px; border: 1px solid #d3dfed; border-radius: 10px; }
+#basecost-panel summary { cursor: pointer; color: #185497; font-weight: 650; }
+.basecost-toolbar, #basecost-source-form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 14px; }
+.basecost-toolbar { margin: 12px 0; }
+.basecost-toolbar select { max-width: min(100%, 25rem); }
+#basecost-panel p:empty { display: none; }

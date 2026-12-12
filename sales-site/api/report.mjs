@@ -9,6 +9,8 @@ const reportRoutes = new Map([
   ['save-commission-product', ['POST', '/commission-products']],
   ['commission-rules', ['GET', '/commission-rules']],
   ['save-commission-rules', ['POST', '/commission-rules']],
+  ['profit-catalog-source', ['GET', '/profit-catalog-source']],
+  ['save-profit-catalog-source', ['POST', '/profit-catalog-source']],
   ['profit-catalog', ['GET', '/profit-catalog']],
   ['save-profit-catalog', ['POST', '/profit-catalog']],
   ['expense-groups', ['GET', '/expense-groups']],
@@ -57,10 +59,10 @@ export default async function handler(req, res) {
   try {
     const headers = {Authorization: authorization};
     let body;
-    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-expense-groups' || route === 'save-profit-catalog' || route === 'save-commission-rules' || route === 'save-commission-decision' || route === 'save-commission-product') {
+    if (route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-expense-groups' || route === 'save-profit-catalog' || route === 'save-profit-catalog-source' || route === 'save-commission-rules' || route === 'save-commission-decision' || route === 'save-commission-product') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
-      if (body.length > (['save-profit-catalog', 'save-profit-inputs', 'save-expense-groups'].includes(route) ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});
+      if (body.length > (['save-profit-catalog', 'save-profit-catalog-source', 'save-profit-inputs', 'save-expense-groups'].includes(route) ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});
     }
     const response = await fetch(source, {method: req.method, headers, body,
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(280000)});

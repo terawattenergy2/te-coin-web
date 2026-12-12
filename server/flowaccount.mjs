@@ -553,6 +553,22 @@ export async function handler(req,res){
     {...rule, updatedAt: new Date().toISOString(), updatedBy: user.id});
    return reply(200, {rule});
   }
+  if (route === '/sales-review/profit-catalog-source') {
+   const name = 'profit-catalog-source';
+   if (req.method === 'GET') {
+    const snapshot = await hostedReview.data(name);
+    return reply(200, {file: snapshot ? JSON.parse(snapshot) : null});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const {filename, content} = await body(req) ?? {};
+   if (typeof filename !== 'string' || !/^[^/\\\u0000-\u001f]{1,120}\.xlsx$/i.test(filename) ||
+     typeof content !== 'string' || content.length > 140000 || !/^UEsDB[A-Za-z0-9+/]*={0,2}$/.test(content)) {
+    return reply(400, {message: 'กรุณาเลือกไฟล์ Excel .xlsx ขนาดไม่เกิน 100 KB'});
+   }
+   const file = {filename, content, uploadedAt: new Date().toISOString()};
+   await hostedReview.saveSnapshot(name, file);
+   return reply(200, {filename, uploadedAt: file.uploadedAt});
+  }
   if (route === '/sales-review/profit-catalog') {
    if (req.method === 'GET') {
     const data = await hostedReview.data('profit-catalog');

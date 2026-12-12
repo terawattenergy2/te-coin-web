@@ -121,6 +121,8 @@ const commissionUI = createCommissionUI({
 const profit = createProfit({
   commissionUI,
   getCatalog: async () => (await json(await reportRequest('profit-catalog'))).catalog,
+  getCatalogSource: async () => (await json(await reportRequest('profit-catalog-source'))).file,
+  saveCatalogSource: async file => json(await reportRequest('save-profit-catalog-source', 'POST', undefined, file)),
   saveCatalog: async catalog => (await json(await reportRequest('save-profit-catalog', 'POST', undefined, catalog))).catalog,
   getExpenseGroups: async () => (await json(await reportRequest('expense-groups'))).groups,
   saveExpenseGroups: async groups => (await json(await reportRequest('save-expense-groups', 'POST', undefined, {groups}))).groups,

@@ -1,3 +1,4 @@
+import {createBaseCostEditor} from './basecost-editor.js';
 import {createProfitIssueList} from './profit-issue-list.js';
 import {createExpenseSummaryChart} from './expense-summary-chart.js';
 import {createExpenseGroupEditor} from './expense-group-editor.js';
@@ -13,7 +14,7 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
+export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
   const $ = id => document.getElementById(id);
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
@@ -29,6 +30,16 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   let expenseLoadedAt = 0;
   let generation = 0;
   const readCatalog = () => catalogRequest ??= getCatalog().catch(error => { catalogRequest = undefined; throw error; });
+  const baseCostEditor = getCatalogSource && createBaseCostEditor({
+    getCatalog,
+    saveCatalog: async draft => {
+      const saved = await saveCatalog(draft);
+      catalogRequest = Promise.resolve(saved);
+      return saved;
+    },
+    getSource: getCatalogSource,
+    saveSource: saveCatalogSource,
+  });
   function readExpenses() {
     if (!expenseRequest || expenseLoadedAt && Date.now() - expenseLoadedAt >= 300000) {
       expenseLoadedAt = 0;
@@ -460,6 +471,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       if (version !== generation) return;
       catalogRequest = Promise.resolve(saved);
       catalogForm.reset();
+      if ($('basecost-panel').open) baseCostEditor?.load();
       catalogStatus.textContent = 'นำเข้าตารางราคา ' + saved.version + ' แล้ว · ' + saved.products.length + ' รายการ';
     } catch (error) {
       if (version === generation) catalogStatus.textContent = error.message;
@@ -634,6 +646,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       expenseLoadedAt = 0;
       catalogForm.reset();
       catalogStatus.textContent = '';
+      baseCostEditor?.reset();
       issueList.reset();
       form.reset();
       groupEditor.reset();
