@@ -186,16 +186,29 @@
  <details id="basecost-panel">
   <summary>ดูและแก้ไขตาราง BaseCost ที่ใช้คำนวณ</summary>
   <form id="basecost-editor-form" hidden>
-   <div class="basecost-toolbar">
-    <label>ค้นหาชื่อรุ่นหรือ SKU<input id="basecost-search" type="search"></label>
-    <label>ชีต BaseCost<select id="basecost-sheet"></select></label>
+   <div class="basecost-filters">
+    <label>ชื่อรุ่นหรือ SKU<input id="basecost-search" type="search" placeholder="เช่น SigenStor หรือ 11010316"></label>
+    <label>กลุ่มสินค้า<select id="basecost-sheet"></select></label>
     <label>รุ่นสินค้า<select id="basecost-model" required></select></label>
    </div>
-   <div class="profit-grid" id="basecost-values" hidden>
-    <label>DDP Thailand (THB)<input name="cost" type="number" min="0.000001" max="100000000" step="any" required></label>
+   <div id="basecost-values" hidden>
+    <h3 id="basecost-selected-model"></h3>
+    <div class="basecost-price-layout">
+     <section class="basecost-price-card" aria-labelledby="basecost-cost-title">
+      <h4 id="basecost-cost-title">ต้นทุนสินค้า</h4>
+      <label for="basecost-cost">DDP Thailand (บาท)</label>
+      <input id="basecost-cost" name="cost" type="number" min="0.000001" max="100000000" step="any" required>
+     </section>
+     <section class="basecost-price-card" aria-labelledby="basecost-tier-title">
+      <h4 id="basecost-tier-title">ราคาขายตามกลุ่มลูกค้า</h4>
+      <p id="basecost-tier-hint">ราคาก่อน VAT (บาท) ถ้ามีหลายราคา ให้คั่นด้วยช่องว่าง</p>
+      <div id="basecost-tier-fields"></div>
+     </section>
+    </div>
    </div>
-   <p>ราคาตาม Tier เป็นบาทก่อน VAT ถ้ามีหลายราคาให้คั่นด้วยช่องว่าง</p>
-   <button type="submit" disabled>บันทึกราคาใน CRM</button>
+   <div class="basecost-save-actions">
+    <button type="submit" disabled>บันทึกราคาใน CRM</button>
+   </div>
   </form>
   <p id="basecost-editor-status" role="status"></p>
  </details>

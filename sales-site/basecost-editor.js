@@ -13,12 +13,12 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   const sheet = $('basecost-sheet');
   const model = $('basecost-model');
   const fields = $('basecost-values');
-  const save = editor.querySelector('button');
+  const save = editor.querySelector('button[type="submit"]');
   let catalog;
   let file;
   let epoch = 0;
 
-  for (const group of commissionGroups) sheet.add(new Option(group));
+  for (const group of commissionGroups) sheet.add(new Option(priceTierLabels[group].title, group));
   for (const level of commissionLevels) {
     const label = document.createElement('label');
     const caption = document.createElement('span');
@@ -26,9 +26,11 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     label.append(caption);
     const input = document.createElement('input');
     input.name = level;
-    input.placeholder = 'เช่น 47800 48700';
+    input.inputMode = 'decimal';
+    input.placeholder = 'ยังไม่ได้ระบุ';
+    input.setAttribute('aria-describedby', 'basecost-tier-hint');
     label.append(input);
-    fields.append(label);
+    $('basecost-tier-fields').append(label);
   }
 
   function fillPrice() {
@@ -36,6 +38,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     fields.hidden = !product;
     save.disabled = !product;
     if (!product) return;
+    $('basecost-selected-model').textContent = product.model + (product.sku ? ' · SKU ' + product.sku : '');
     editor.elements.cost.value = product.cost;
     for (const level of commissionLevels) editor.elements[level].value =
       (product.prices[level] ?? []).map(cents => cents / 100).join(' ');
@@ -44,7 +47,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   function showProducts() {
     const labels = priceTierLabels[sheet.value];
     for (const caption of fields.querySelectorAll('[data-price-level]')) {
-      caption.textContent = labels[caption.dataset.priceLevel] + ' (บาท)';
+      caption.textContent = labels[caption.dataset.priceLevel];
     }
     const query = search.value.trim().toLowerCase();
     const selected = model.value;

@@ -555,3 +555,33 @@ body.dashboard-detail-open #report::after {
 .basecost-advanced > summary { cursor: pointer; color: #40556c; }
 #basecost-values label { min-width: 0; display: grid; align-content: end; gap: 5px; }
 #basecost-values input { box-sizing: border-box; width: 100%; min-width: 0; }
+
+#basecost-editor-form { max-width: 72rem; padding-top: 14px; }
+.basecost-filters {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(0, 1.5fr);
+  gap: 12px; align-items: end;
+}
+.basecost-filters label { display: grid; gap: 5px; color: #314960; font-weight: 600; }
+#basecost-editor-form :is(input, select) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; margin: 0;
+  border: 1px solid #a9bdd0; border-radius: 8px; background: #fff; color: #172c42;
+  padding: 8px 11px; font: inherit;
+}
+#basecost-selected-model { font-size: 1rem; margin: 18px 0 10px; overflow-wrap: anywhere; }
+.basecost-price-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.basecost-price-card { border: 1px solid #d6e1ed; border-radius: 10px; padding: 12px; background: #f6f9fd; }
+.basecost-price-card h4 { margin: 0 0 8px; color: #183e62; }
+.basecost-price-card > label { display: block; margin-bottom: 5px; }
+#basecost-tier-hint { margin: 0 0 8px; color: #486078; font-size: .875rem; }
+#basecost-tier-fields label {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center;
+  gap: 8px 14px; padding: 7px 0; overflow-wrap: anywhere;
+}
+#basecost-tier-fields label + label { border-top: 1px solid #dfe8f2; }
+.basecost-save-actions { margin-top: 12px; }
+@media (max-width: 720px) {
+  .basecost-filters, .basecost-price-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  #basecost-tier-fields label { grid-template-columns: minmax(0, 1fr); }
+}
