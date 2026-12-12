@@ -1,4 +1,4 @@
-import {priceTierLabels} from './commission-tier-labels.mjs';
+import {priceTierLabels, separateCustomerGroups} from './commission-tier-labels.mjs';
 import {commissionGroups, commissionLevels} from './commission-rules.mjs';
 
 export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSource}) {
@@ -19,18 +19,22 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   let epoch = 0;
 
   for (const group of commissionGroups) sheet.add(new Option(priceTierLabels[group].title, group));
-  for (const level of commissionLevels) {
+  const tierFields = $('basecost-tier-fields');
+  let priceInputs = [];
+
+  function addPriceInput(level, labelText, cents, customer = '') {
     const label = document.createElement('label');
     const caption = document.createElement('span');
-    caption.dataset.priceLevel = level;
-    label.append(caption);
+    caption.textContent = labelText;
     const input = document.createElement('input');
-    input.name = level;
     input.inputMode = 'decimal';
     input.placeholder = 'ยังไม่ได้ระบุ';
     input.setAttribute('aria-describedby', 'basecost-tier-hint');
-    label.append(input);
-    $('basecost-tier-fields').append(label);
+    input.value = cents.map(value => value / 100).join(' ');
+    label.append(caption, input);
+    tierFields.append(label);
+    priceInputs.push({level, customer, labelText, input});
+    return label;
   }
 
   function fillPrice() {
@@ -40,15 +44,29 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     if (!product) return;
     $('basecost-selected-model').textContent = product.model + (product.sku ? ' · SKU ' + product.sku : '');
     editor.elements.cost.value = product.cost;
-    for (const level of commissionLevels) editor.elements[level].value =
-      (product.prices[level] ?? []).map(cents => cents / 100).join(' ');
+    tierFields.replaceChildren();
+    priceInputs = [];
+    for (const level of commissionLevels) {
+      const subgroups = separateCustomerGroups[product.group]?.[level];
+      const existing = product.prices[level] ?? [];
+      if (!subgroups) {
+        addPriceInput(level, priceTierLabels[product.group][level], existing);
+        continue;
+      }
+      const assigned = product.customerPrices?.[level] ?? {};
+      for (const subgroup of subgroups) {
+        addPriceInput(level, subgroup, assigned[subgroup] ?? [], subgroup);
+      }
+      const assignedValues = new Set(subgroups.flatMap(subgroup => assigned[subgroup] ?? []));
+      const remaining = existing.filter(value => !assignedValues.has(value));
+      if (remaining.length) {
+        addPriceInput(level, 'ราคาเดิมที่ยังไม่แยก · ' + priceTierLabels[product.group][level], remaining)
+          .classList.add('basecost-unallocated');
+      }
+    }
   }
 
   function showProducts() {
-    const labels = priceTierLabels[sheet.value];
-    for (const caption of fields.querySelectorAll('[data-price-level]')) {
-      caption.textContent = labels[caption.dataset.priceLevel];
-    }
     const query = search.value.trim().toLowerCase();
     const selected = model.value;
     const choices = [];
@@ -106,14 +124,23 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     const index = Number(model.value);
     const before = catalog.products[index];
     const prices = {};
-    for (const level of commissionLevels) {
-      const tokens = editor.elements[level].value.trim().split(/\s+/).filter(Boolean);
+    const customerPrices = {};
+    for (const {level, customer, labelText, input} of priceInputs) {
+      const tokens = input.value.trim().split(/\s+/).filter(Boolean);
       if (tokens.length > 12 || tokens.some(value => !/^\d+(?:\.\d{1,2})?$/.test(value) ||
           !Number.isSafeInteger(Math.round(Number(value) * 100)) || Number(value) <= 0)) {
-        status.textContent = 'ตรวจราคา ' + priceTierLabels[sheet.value][level] + ' อีกครั้ง ใช้ตัวเลขและคั่นแต่ละราคาด้วยช่องว่าง';
+        status.textContent = 'ตรวจราคา ' + labelText + ' อีกครั้ง ใช้ตัวเลขและคั่นแต่ละราคาด้วยช่องว่าง';
+        input.focus();
         return;
       }
-      if (tokens.length) prices[level] = [...new Set(tokens.map(value => Math.round(Number(value) * 100)))];
+      if (!tokens.length) continue;
+      const values = [...new Set(tokens.map(value => Math.round(Number(value) * 100)))];
+      prices[level] = [...new Set([...(prices[level] ?? []), ...values])].sort((a, b) => a - b);
+      if (prices[level].length > 12) {
+        status.textContent = 'ราคาภายใต้ระดับ ' + priceTierLabels[sheet.value][level] + ' รวมกันได้สูงสุด 12 ราคา';
+        return;
+      }
+      if (customer) (customerPrices[level] ??= {})[customer] = values;
     }
     const cost = Number(editor.elements.cost.value);
     if (!(cost > 0 && cost <= 100000000)) {
@@ -130,10 +157,11 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
         throw Error('ตารางราคาเปลี่ยนแล้ว กรุณาปิดและเปิดส่วน BaseCost อีกครั้งก่อนแก้ไข');
       }
       const products = latest.products.slice();
-      products[index] = {...before, cost, prices};
+      products[index] = {...before, cost, prices, customerPrices};
       const result = await saveCatalog({...latest, products});
       if (token !== epoch) return;
       catalog = result;
+      fillPrice();
       status.textContent = 'บันทึกราคาของ ' + before.model + ' แล้ว';
     } catch (error) {
       if (token === epoch) status.textContent = error.message;

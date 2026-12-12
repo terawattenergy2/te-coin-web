@@ -585,3 +585,7 @@ body.dashboard-detail-open #report::after {
 @media (max-width: 420px) {
   #basecost-tier-fields label { grid-template-columns: minmax(0, 1fr); }
 }
+#basecost-tier-fields .basecost-unallocated {
+  background: #fff6e8; color: #68440f; padding-inline: 8px; border-radius: 6px;
+}
+#basecost-tier-fields .basecost-unallocated span { font-size: .875rem; }

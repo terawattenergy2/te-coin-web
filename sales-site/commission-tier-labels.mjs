@@ -24,3 +24,19 @@ export const priceTierLabels = {
     A2: 'Recommended Market Price (Public On-web)',
   },
 };
+
+
+export const separateCustomerGroups = {
+  Resi: {
+    C1: ['Gold (TIER 2)', 'Silver Dealer (TIER 2)'],
+    B1: ['New Dealer', 'KA', 'Installer'],
+    A1: ['Installer Accum 5M', 'Bottom Line EPC'],
+    A2: ['End User', 'Retail'],
+  },
+  'Neo & Micro': {
+    C1: ['Gold', 'Tier 2'],
+    B1: ['KA', 'New Dealer'],
+    A1: ['Installer Price', 'Bottom Line EPC'],
+    A2: ['End User', 'Retail'],
+  },
+};
