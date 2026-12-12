@@ -614,6 +614,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       if (editing) {
         $(company ? 'company-expense-host' : 'profit-input-host').append(form);
         form.hidden = false;
+        if (!company) baseCostEditor?.loadSource();
         expenseFields.hidden = !company;
         $('company-expense-batch').hidden = !company;
         $('profit-save-bar').classList.toggle('company-expense-save-bar', company);

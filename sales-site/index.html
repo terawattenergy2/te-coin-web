@@ -171,16 +171,20 @@
  </form>
 </section>
 <section id="profit-admin" hidden aria-label="บันทึกต้นทุนและค่าใช้จ่าย">
- <details id="basecost-panel">
-  <summary>ตาราง BaseCost · ดูและแก้ไข</summary>
+ <section class="basecost-upload" aria-labelledby="basecost-upload-title">
+  <h2 id="basecost-upload-title">อัปโหลดไฟล์ BaseCost (.xlsx)</h2>
+  <p>เลือกไฟล์ Excel เพื่อเก็บต้นฉบับใน CRM ตารางราคาที่ใช้คำนวณแก้ได้ในส่วนด้านล่าง</p>
   <div class="basecost-toolbar">
-   <button type="button" id="basecost-source-download" disabled>ดาวน์โหลด Excel ต้นฉบับ</button>
    <form id="basecost-source-form">
-    <label>ไฟล์ Excel ต้นฉบับ<input type="file" id="basecost-source-file" accept=".xlsx" required></label>
-    <button type="submit">อัปโหลดต้นฉบับ</button>
+    <label>เลือกไฟล์ Excel (.xlsx)<input type="file" id="basecost-source-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
+    <button type="submit">อัปโหลด Excel</button>
    </form>
+   <button type="button" id="basecost-source-download" disabled>ดาวน์โหลดต้นฉบับ</button>
   </div>
   <p id="basecost-source-status" role="status"></p>
+ </section>
+ <details id="basecost-panel">
+  <summary>ดูและแก้ไขตาราง BaseCost ที่ใช้คำนวณ</summary>
   <form id="basecost-editor-form" hidden>
    <div class="basecost-toolbar">
     <label>ค้นหาชื่อรุ่นหรือ SKU<input id="basecost-search" type="search"></label>
@@ -195,12 +199,15 @@
   </form>
   <p id="basecost-editor-status" role="status"></p>
  </details>
+ <details class="basecost-advanced">
+ <summary>นำเข้าตารางราคา JSON</summary>
  <form id="profit-catalog-form">
   <label>ตารางราคา BaseCost (.json)<input type="file" id="profit-catalog-file" accept=".json,application/json" required></label>
   <label>มีผลตั้งแต่<input type="date" id="profit-catalog-date" value="2026-11-09" required></label>
   <button type="submit">นำเข้าตารางราคา</button>
   <p id="profit-catalog-status" role="status"></p>
  </form>
+ </details>
  <div id="profit-input-host"></div>
 </section>
 <section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท">

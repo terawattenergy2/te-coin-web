@@ -546,3 +546,10 @@ body.dashboard-detail-open #report::after {
 .basecost-toolbar { margin: 12px 0; }
 .basecost-toolbar select { max-width: min(100%, 25rem); }
 #basecost-panel p:empty { display: none; }
+
+.basecost-upload { padding: 14px; background: #f5f8fc; border: 1px solid #d3dfed; border-radius: 10px; margin-bottom: 14px; }
+.basecost-upload h2 { font-size: 1.15rem; margin: 0; }
+.basecost-upload p { margin: 8px 0 0; }
+.basecost-upload p:empty { display: none; }
+.basecost-advanced { margin-bottom: 18px; }
+.basecost-advanced > summary { cursor: pointer; color: #40556c; }
