@@ -553,3 +553,5 @@ body.dashboard-detail-open #report::after {
 .basecost-upload p:empty { display: none; }
 .basecost-advanced { margin-bottom: 18px; }
 .basecost-advanced > summary { cursor: pointer; color: #40556c; }
+#basecost-values label { min-width: 0; display: grid; align-content: end; gap: 5px; }
+#basecost-values input { box-sizing: border-box; width: 100%; min-width: 0; }

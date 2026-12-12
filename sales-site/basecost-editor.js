@@ -1,3 +1,4 @@
+import {priceTierLabels} from './commission-tier-labels.mjs';
 import {commissionGroups, commissionLevels} from './commission-rules.mjs';
 
 export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSource}) {
@@ -20,7 +21,9 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   for (const group of commissionGroups) sheet.add(new Option(group));
   for (const level of commissionLevels) {
     const label = document.createElement('label');
-    label.textContent = level + ' (บาท)';
+    const caption = document.createElement('span');
+    caption.dataset.priceLevel = level;
+    label.append(caption);
     const input = document.createElement('input');
     input.name = level;
     input.placeholder = 'เช่น 47800 48700';
@@ -39,6 +42,10 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
   }
 
   function showProducts() {
+    const labels = priceTierLabels[sheet.value];
+    for (const caption of fields.querySelectorAll('[data-price-level]')) {
+      caption.textContent = labels[caption.dataset.priceLevel] + ' (บาท)';
+    }
     const query = search.value.trim().toLowerCase();
     const selected = model.value;
     const choices = [];
@@ -100,7 +107,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
       const tokens = editor.elements[level].value.trim().split(/\s+/).filter(Boolean);
       if (tokens.length > 12 || tokens.some(value => !/^\d+(?:\.\d{1,2})?$/.test(value) ||
           !Number.isSafeInteger(Math.round(Number(value) * 100)) || Number(value) <= 0)) {
-        status.textContent = 'ตรวจราคา ' + level + ' อีกครั้ง ใช้ตัวเลขและคั่นแต่ละราคาด้วยช่องว่าง';
+        status.textContent = 'ตรวจราคา ' + priceTierLabels[sheet.value][level] + ' อีกครั้ง ใช้ตัวเลขและคั่นแต่ละราคาด้วยช่องว่าง';
         return;
       }
       if (tokens.length) prices[level] = [...new Set(tokens.map(value => Math.round(Number(value) * 100)))];
