@@ -231,7 +231,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       for (const value of values) row.insertCell().append(value);
       const cell = row.insertCell();
       cell.append(review.action(item));
-      if (products && item.model && (item.baseCents == null || item.commissionCents == null)) {
+      if (products && item.model && item.needsProductMapping) {
         const match = document.createElement('button');
         match.type = 'button';
         match.textContent = 'จับคู่สินค้า';

@@ -213,7 +213,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = uniqueSheetCost(candidate.group);
         return {...candidate, baseCents: hasUnits && cost != null ? Math.round(cost * quantity * 100) : null};
       }),
-      decision, unitCost, baseCents, baseIssue, depositQuote, quantity: hasUnits ? quantity : null, unit,
+      decision, unitCost, baseCents, baseIssue, depositQuote,
+      needsProductMapping: Boolean(catalog) && (!options.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
       rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
