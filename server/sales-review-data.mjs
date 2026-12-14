@@ -232,6 +232,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    String(doc.projectName ?? '').trim(),
    [...new Set(String(doc.reference ?? '').toUpperCase().match(/\bINV[0-9]+\b/g) ?? [])],
    String(doc.contactId ?? ''),
+   amount(doc.grandTotal),
   ]);
   if (allocated[0] != null) reconciled++;
   if (date && doc.items.length) {

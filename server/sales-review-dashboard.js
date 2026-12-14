@@ -405,6 +405,35 @@
     return dimensions;
   }
 
+  let includeVat = false;
+  let grossByRow;
+  const bangkokMonth = () => new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
+  }).format(new Date());
+  function grossSales(rows) {
+    if (!grossByRow) {
+      grossByRow = new Map();
+      const documents = new Map((DATA.receiptTotals ?? []).map(row => [row[0], row[14]]));
+      for (const [id, lines] of groupReceiptRows(R.filter(row => !row[14]), row => row[0])) {
+        const gross = documents.get(id);
+        if (!Number.isFinite(gross) || lines.some(row => !Number.isFinite(value(row)))) continue;
+        const total = lines.reduce((sum, row) => sum + cents(value(row)), 0);
+        const grossCents = cents(gross);
+        if (total === 0 && grossCents !== 0 && lines.length !== 1) continue;
+        let accrued = 0;
+        let allocated = 0;
+        for (const row of lines) {
+          accrued += cents(value(row));
+          const share = total ? Math.round(grossCents * (accrued / total)) : grossCents;
+          grossByRow.set(row, share - allocated);
+          allocated = share;
+        }
+      }
+    }
+    if (rows.some(row => !grossByRow.has(row))) return null;
+    return rows.reduce((sum, row) => sum + grossByRow.get(row), 0) / 100;
+  }
+
   function renderComparison() {
     comparisonSheet = undefined;
     if (!comparing) return;
@@ -430,17 +459,27 @@
       const rows = byGroup.get(key) ?? [];
       return {key, name, ...receiptSummary(rows)};
     });
+    const ranked = comparisons.filter(item => item.total != null).sort((a, b) => b.total - a.total);
+    const leader = ranked[0];
     const max = comparisons.reduce((highest, item) => Math.max(highest, Math.abs(item.total ?? 0)), 1);
-    const bars = comparisons.map(item => '<li><strong>' + E(item.name) + '</strong><span>' +
-      (item.total == null ? 'รอตรวจยอด' : money(item.total) + ' บาท') +
-      '</span><span class="analysis-track" aria-hidden="true"><span style="width:' +
-      (100 * Math.abs(item.total ?? 0) / max) + '%"></span></span></li>').join('');
+    const palette = ['#2166b3', '#118071', '#7853b6', '#ad581c'];
+    const cards = comparisons.map((item, index) => {
+      const difference = item.total == null || !leader ? null : (cents(leader.total) - cents(item.total)) / 100;
+      const gap = difference == null ? '' : difference === 0 ? 'ยอดสูงสุดในกลุ่มที่เลือก' :
+        'ต่ำกว่ายอดสูงสุด ' + money(difference) + ' บาท' +
+          (leader.total > 0 ? ' (' + (difference / leader.total * 100).toFixed(2) + '%)' : '');
+      return '<article class="dashboard-compare-card" style="--compare-color:' + palette[index % palette.length] + '">' +
+        '<h4>' + E(item.name) + '</h4><strong>' + (item.total == null ? 'รอตรวจยอด' : money(item.total) + ' บาท') +
+        '</strong><div class="dashboard-compare-track" aria-hidden="true"><span style="width:' +
+        (100 * Math.abs(item.total ?? 0) / max) + '%"></span></div><div class="dashboard-compare-meta">' +
+        '<span>' + num(item.count) + ' เอกสาร</span>' + (gap ? '<span>' + E(gap) + '</span>' : '') + '</div></article>';
+    }).join('');
     const headers = [dimension.name, ...(split ? [split.name] : []), 'ยอดสุทธิก่อน VAT (บาท)', 'จำนวนเอกสาร'];
     const rows = split ? comparisons.flatMap(({key, name}) => split.groups.map(([segment, label]) => {
       const summary = receiptSummary(bySplit.get(key)?.get(segment) ?? []);
       return [name, label, summary.total, summary.count];
     })) : comparisons.map(item => [item.name, item.total, item.count]);
-    $('dashboardCompareResults').innerHTML = '<ol class="analysis-chart dashboard-chart">' + bars + '</ol>' +
+    $('dashboardCompareResults').innerHTML = '<div class="dashboard-compare-cards">' + cards + '</div>' +
       table(headers, rows.map(row => [...row.slice(0, -2), row.at(-2) == null ? 'รอตรวจยอด' : money(row.at(-2)), num(row.at(-1))]));
     comparisonSheet = ['เปรียบเทียบ', [headers, ...rows], headers.map(() => 28)];
   }
@@ -490,15 +529,28 @@
     const periods = [...byPeriod.keys()].sort().reverse();
     const periodLabel = 'เดือน';
     const values = periods.map(key => [key, receiptSummary(byPeriod.get(key)).total]);
-    const summary = receiptSummary(filtered);
+    const month = bangkokMonth();
+    const [year, monthNumber] = month.split('-').map(Number);
+    const firstMonth = new Date(Date.UTC(year, monthNumber - 7, 1)).toISOString().slice(0, 7);
+    const lastMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
+    const sixMonths = dated.filter(row => row[2].slice(0, 7) >= firstMonth && row[2].slice(0, 7) <= lastMonth);
+    const total = includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
     const kpis = [
-      [$('amountLabel').textContent, summary.total],
-      ['ใบเสร็จที่ตรงตัวกรอง', summary.count],
-      ['ลูกค้า', new Set(filtered.map(row => row[4]?.trim()).filter(Boolean)).size],
-      ['เซลส์ตามเอกสาร', new Set(filtered.map(row => row[3])).size],
+      ['ยอดขายสุทธิ ' + (includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)'), total, 'ตามตัวกรองที่เลือก'],
+      ['ยอดขายย้อนหลัง 6 เดือน', receiptSummary(sixMonths).total, firstMonth + ' ถึง ' + lastMonth + ' · ไม่รวม VAT'],
+      ['ยอดขายเดือนปัจจุบัน', receiptSummary(byPeriod.get(month) ?? []).total, month + ' · ไม่รวม VAT'],
     ];
-    $('dashboardKpis').innerHTML = kpis.map(([label, total], index) =>
-      `<div class="dashboard-kpi"><small>${E(label)}</small><strong>${index ? num(total) : money(total)}</strong></div>`).join('');
+    $('dashboardKpis').innerHTML = kpis.map(([label, amount, period], index) =>
+      '<article class="dashboard-kpi"><div class="dashboard-kpi-heading"><small>' + E(label) + '</small>' +
+      (index === 0 ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
+        '" aria-label="รวม VAT" title="สลับยอดรวม VAT"><span aria-hidden="true">%</span> VAT</button>' : '') +
+      '</div><strong>' + (amount == null ? 'รอข้อมูล' : money(amount)) + '</strong><small class="dashboard-kpi-period">' +
+      E(index === 0 && includeVat && total == null ? 'รอข้อมูลยอดรวม VAT จากเอกสาร' : period) + '</small></article>').join('');
+    $('dashboardVat').onclick = () => {
+      includeVat = !includeVat;
+      render();
+      $('dashboardVat').focus();
+    };
     $('dashboardTrend').innerHTML = trend(values);
     const trendScroll = $('dashboardTrend').querySelector('.dashboard-trend-scroll');
     if (trendScroll) trendScroll.scrollLeft = trendScroll.scrollWidth;
@@ -528,7 +580,7 @@
     reports.categories.chart = pie(categories);
     $('dashboardCategories').innerHTML = reports.categories.chart;
     $('dashboardExport').onclick = () => {
-      const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis, ['ช่วงเวลา', 'รายเดือน'],
+      const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis.map(([label, amount]) => [label, amount]), ['ช่วงเวลา', 'รายเดือน'],
         ['ตัวกรอง', filterSummary.textContent.trim().replace(/\s+/g, ' ')]], [48, 66]];
       const tabs = Object.entries(reports).map(([key, {headers, rows}]) => [chartLabels[key], [headers, ...rows], headers.map(() => 29)]);
       downloadSalesWorkbook([summary, ...tabs, ...(comparisonSheet ? [comparisonSheet] : [])], 'te-crm-dashboard.xlsx', true);
