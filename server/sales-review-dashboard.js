@@ -52,9 +52,19 @@
   section.innerHTML = `
     <div class="dashboard-heading"><div class="source-heading"><h2>ภาพรวมยอดขาย</h2>${source('overview', 'ภาพรวมยอดขาย')}</div>
       <div class="dashboard-actions">
+        <button type="button" id="dashboardCompare" aria-pressed="false" aria-controls="dashboardComparison" hidden>แสดงผลเปรียบเทียบ</button>
         <button type="button" id="dashboardExport">ส่งออก Excel ทั้งหมด</button>
       </div>
     </div>
+    <section id="dashboardComparison" class="dashboard-panel dashboard-comparison" hidden aria-labelledby="dashboardCompareTitle">
+      <div class="dashboard-compare-heading">
+        <h3 id="dashboardCompareTitle">เปรียบเทียบยอดขาย</h3>
+        <label>เปรียบเทียบตาม<select id="dashboardCompareField"></select></label>
+        <label>แยกยอดตาม<select id="dashboardCompareBreakdown"></select></label>
+      </div>
+      <div id="dashboardCompareResults"></div>
+    </section>
+    <div id="dashboardOverview">
     <div id="dashboardKpis" class="dashboard-kpis"></div>
     <div id="dashboardMissing" class="muted" role="status"></div>
     <div class="dashboard-grid">
@@ -64,6 +74,7 @@
         <div id="dashboardBuChart"></div><p id="dashboardBuStatus" class="dashboard-caption"></p></article>
       <article class="dashboard-panel"><div class="dashboard-card-heading"><div class="source-heading"><h3>ลูกค้าซื้อสูงสุด 10 อันดับ</h3>${source('customers', 'ลูกค้าซื้อสูงสุด 10 อันดับ')}</div><button type="button" class="dashboard-icon-button" data-chart="customers" aria-label="ขยายกราฟอันดับลูกค้า" title="ขยายกราฟอันดับลูกค้า">${expandIcon}</button></div><div id="dashboardCustomers"></div></article>
       <article class="dashboard-panel"><div class="dashboard-card-heading"><div class="source-heading"><h3>เซลส์ขายสูงสุด 10 อันดับ</h3>${source('sellers', 'เซลส์ขายสูงสุด 10 อันดับ')}</div><button type="button" class="dashboard-icon-button" data-chart="sellers" aria-label="ขยายกราฟอันดับเซลส์" title="ขยายกราฟอันดับเซลส์">${expandIcon}</button></div><div id="dashboardSellers"></div></article>
+    </div>
     </div>
     <dialog id="dashboardDetail" class="dashboard-detail" aria-labelledby="dashboardDetailTitle">
       <div class="dialog-head"><h2 id="dashboardDetailTitle"></h2>
@@ -336,9 +347,104 @@
       amountIndex: 3, rows: buRows, chart: buChart};
   }
 
+  const comparisonFields = [
+    ['brand', 'ยี่ห้อ / กลุ่ม', row => row[7]],
+    ['reportBu', 'BU', reportBusinessUnit],
+    ['seller', 'เซลส์', row => row[3]],
+    ['category', 'หมวดสินค้า', row => row[8]],
+    ['product', 'สินค้า', row => productMap.get(row[5])?.name],
+    ['customer', 'ลูกค้า', row => row[4]?.trim()],
+    ['reportYear', 'ปี', row => row[2]?.slice(0, 4)],
+    ['reportMonth', 'เดือน', row => row[2]?.slice(5, 7)],
+  ];
+  const compare = $('dashboardCompare');
+  const compareField = $('dashboardCompareField');
+  const breakdownField = $('dashboardCompareBreakdown');
+  let comparisonDimensions = [];
+  let comparisonSheet;
+  let comparing = false;
+  let preferredBreakdown;
+
+  function comparisonOptions() {
+    const dimensions = comparisonFields.flatMap(([id, name, read]) => {
+      const groups = [...$(id).selectedOptions].filter(option => option.value)
+        .map(option => [option.value, option.textContent]);
+      return groups.length > 1 ? [{id, name, read, groups}] : [];
+    });
+    if ($('reportFrom').value || $('reportTo').value) {
+      const days = [...new Set(filtered.map(row => row[2]).filter(Boolean))].sort();
+      if (days.length > 1) dimensions.push({id: 'day', name: 'วันที่', read: row => row[2], groups: days.map(day => [day, day])});
+    }
+    return dimensions;
+  }
+
+  function renderComparison() {
+    comparisonSheet = undefined;
+    if (!comparing) return;
+    const dimension = comparisonDimensions.find(field => field.id === compareField.value);
+    const splits = comparisonDimensions.filter(field => field !== dimension);
+    breakdownField.replaceChildren(new Option('รวมช่วงที่เลือก', ''), ...splits.map(field => new Option(field.name, field.id)));
+    breakdownField.value = splits.some(field => field.id === preferredBreakdown) ? preferredBreakdown : '';
+    const split = splits.find(field => field.id === breakdownField.value);
+    const byGroup = new Map();
+    const bySplit = new Map();
+    for (const row of filtered) {
+      const key = dimension.read(row);
+      if (!byGroup.has(key)) byGroup.set(key, []);
+      byGroup.get(key).push(row);
+      if (!split) continue;
+      const segment = split.read(row);
+      if (!bySplit.has(key)) bySplit.set(key, new Map());
+      const groups = bySplit.get(key);
+      if (!groups.has(segment)) groups.set(segment, []);
+      groups.get(segment).push(row);
+    }
+    const comparisons = dimension.groups.map(([key, name]) => {
+      const rows = byGroup.get(key) ?? [];
+      return {key, name, ...receiptSummary(rows)};
+    });
+    const max = comparisons.reduce((highest, item) => Math.max(highest, Math.abs(item.total ?? 0)), 1);
+    const bars = comparisons.map(item => '<li><strong>' + E(item.name) + '</strong><span>' +
+      (item.total == null ? 'รอตรวจยอด' : money(item.total) + ' บาท') +
+      '</span><span class="analysis-track" aria-hidden="true"><span style="width:' +
+      (100 * Math.abs(item.total ?? 0) / max) + '%"></span></span></li>').join('');
+    const headers = [dimension.name, ...(split ? [split.name] : []), 'ยอดสุทธิก่อน VAT (บาท)', 'จำนวนเอกสาร'];
+    const rows = split ? comparisons.flatMap(({key, name}) => split.groups.map(([segment, label]) => {
+      const summary = receiptSummary(bySplit.get(key)?.get(segment) ?? []);
+      return [name, label, summary.total, summary.count];
+    })) : comparisons.map(item => [item.name, item.total, item.count]);
+    $('dashboardCompareResults').innerHTML = '<ol class="analysis-chart dashboard-chart">' + bars + '</ol>' +
+      table(headers, rows.map(row => [...row.slice(0, -2), row.at(-2) == null ? 'รอตรวจยอด' : money(row.at(-2)), num(row.at(-1))]));
+    comparisonSheet = ['เปรียบเทียบ', [headers, ...rows], headers.map(() => 28)];
+  }
+
+  function updateComparison() {
+    const previous = compareField.value;
+    comparisonDimensions = comparisonOptions();
+    compare.hidden = !comparisonDimensions.length;
+    if (compare.hidden) comparing = false;
+    compare.setAttribute('aria-pressed', String(comparing));
+    compare.textContent = comparing ? 'กลับไปภาพรวม' : 'แสดงผลเปรียบเทียบ';
+    $('dashboardComparison').hidden = !comparing;
+    $('dashboardOverview').hidden = comparing;
+    compareField.replaceChildren(...comparisonDimensions.map(field => new Option(field.name, field.id)));
+    if (comparisonDimensions.some(field => field.id === previous)) compareField.value = previous;
+    renderComparison();
+  }
+  compare.onclick = () => {
+    comparing = !comparing;
+    updateComparison();
+  };
+  compareField.onchange = renderComparison;
+  breakdownField.onchange = () => {
+    preferredBreakdown = breakdownField.value;
+    renderComparison();
+  };
+
   function render() {
     if (!disclosure.open) return;
     if (filterSummary.isConnected) renderFilterSummary();
+    updateComparison();
     const known = filtered.filter(row => value(row) != null);
     const dated = filtered.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) && Number.isFinite(Date.parse(row[2])));
     const recovered = receiptSummary(filtered.filter(row => row[22]));
@@ -398,7 +504,7 @@
       const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis, ['ช่วงเวลา', 'รายเดือน'],
         ['ตัวกรอง', filterSummary.textContent.trim().replace(/\s+/g, ' ')]], [48, 66]];
       const tabs = Object.entries(reports).map(([key, {headers, rows}]) => [chartLabels[key], [headers, ...rows], headers.map(() => 29)]);
-      downloadSalesWorkbook([summary, ...tabs], 'te-crm-dashboard.xlsx', true);
+      downloadSalesWorkbook([summary, ...tabs, ...(comparisonSheet ? [comparisonSheet] : [])], 'te-crm-dashboard.xlsx', true);
     };
   }
 

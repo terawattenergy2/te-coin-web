@@ -286,3 +286,11 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .report-multi-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; border-top: 1px solid #e2ebf5; padding-top: 6px; }
 .report-multi-actions button { padding: 5px 8px; font-size: .85rem; }
 .report-multi-actions button:last-child { background: #195a99; border-color: #195a99; color: #fff; }
+.dashboard-comparison { margin-bottom: 14px; }
+.dashboard-compare-heading { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 16px; }
+.dashboard-compare-heading h3 { flex: 1 1 14rem; margin: 0; }
+.dashboard-compare-heading label { min-width: min(100%, 10rem); }
+.dashboard-compare-heading select { width: 100%; }
+.dashboard-comparison .dashboard-chart { margin: 16px 0; }
+.dashboard-comparison .dashboard-chart li { grid-template-columns: minmax(0, 1fr) auto; }
+.dashboard-actions button[aria-pressed="true"] { color: #fff; background: #195a99; border-color: #195a99; }
