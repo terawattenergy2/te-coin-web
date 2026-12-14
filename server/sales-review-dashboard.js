@@ -31,10 +31,35 @@
 
   reportBusinessUnit = row => {
     const unit = businessUnit(row);
-    if (unit === 'Inverter') return matchText(row[7]) === 'sigenergy' ? 'BU Sig' : 'Inverter อื่น';
-    if (unit === 'PV (แผง)') return matchText(row[7]) === 'ja solar' ? 'BU JA' : 'แผงโซลาร์อื่น';
+    const brand = matchText(row[7]);
+    if (brand === 'sigenergy') return 'BU Sig';
+    if (brand === 'ja solar') return 'BU JA';
+    if (unit === 'Inverter') return 'Inverter อื่น';
+    if (unit === 'PV (แผง)') return 'แผงโซลาร์อื่น';
     return unit;
   };
+
+  const segments = buildModelSegments(reportProductSegments);
+  const taxonomy = new WeakMap();
+  reportProductTaxonomy = row => {
+    if (taxonomy.has(row)) return taxonomy.get(row);
+    const name = modelKey(row[6]);
+    const description = matchText(row[17]);
+    const segment = segments.get(name);
+    const sig = matchText(row[7]) === 'sigenergy';
+    const grouping = sig && /^(?:sigen pv (?:400h2|500h1))\b/.test(name) || /\butility\b/.test(segment?.group ?? '') ? 'Utility' :
+      segment?.main === 'Resi' ? 'Residential' : segment?.main === 'C&I' ? 'C&I' :
+      /\butility(?:[- ]scale)?\b/.test(description) ? 'Utility' : /\bc\s*&\s*i\b/.test(description) ? 'C&I' :
+      /\bresidential\b/.test(description) || sig && /\b(?:neo|hybrid|sigenstor|sigenmicro)\b/.test(name) ? 'Residential' : 'ยังไม่ระบุ';
+    const tag = sig && /\bneo\b/.test(name) ? 'Neo' :
+      sig && /\bhybrid\b/.test(name) ? 'Hybrid' :
+      sig && /\bsigenstor\b/.test(name) ? 'Stor' :
+      sig && /\bsigenmicro\b/.test(name) ? 'Micro' : segment?.group || row[8] || 'ยังไม่ระบุ';
+    const value = {grouping, tag};
+    taxonomy.set(row, value);
+    return value;
+  };
+  useCascadingFilters = true;
 
   const tabs = document.querySelector('.tabs');
   const section = document.createElement('section');
@@ -157,7 +182,7 @@
 
   function renderFilterSummary() {
     const fields = [
-      ['reportBu', 'BU'], ['reportYear', 'ปี'], ['reportMonth', 'เดือน'], ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
+      ['reportBu', 'BU'], ['reportYear', 'ปี'], ['reportMonth', 'เดือน'], ['brand', 'Brand'], ['reportGrouping', 'Grouping'], ['reportTag', 'Tag'], ['category', 'หมวด'], ['seller', 'เซลส์'],
       ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
       ['product', 'สินค้า'], ['customer', 'ลูกค้า'], ['reportDocument', 'เลขเอกสาร'], ['search', 'ค้นหา'],
     ];
@@ -351,6 +376,8 @@
     ['brand', 'ยี่ห้อ / กลุ่ม', row => row[7]],
     ['reportBu', 'BU', reportBusinessUnit],
     ['seller', 'เซลส์', row => row[3]],
+    ['reportGrouping', 'Grouping', facetValue.reportGrouping],
+    ['reportTag', 'Tag', facetValue.reportTag],
     ['category', 'หมวดสินค้า', row => row[8]],
     ['product', 'สินค้า', row => productMap.get(row[5])?.name],
     ['customer', 'ลูกค้า', row => row[4]?.trim()],
@@ -585,4 +612,5 @@
   }
   const updateReport = update;
   update = () => { updateReport(); render(); };
+  update();
 })();

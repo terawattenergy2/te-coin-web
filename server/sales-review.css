@@ -294,3 +294,6 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-comparison .dashboard-chart { margin: 16px 0; }
 .dashboard-comparison .dashboard-chart li { grid-template-columns: minmax(0, 1fr) auto; }
 .dashboard-actions button[aria-pressed="true"] { color: #fff; background: #195a99; border-color: #195a99; }
+@media (min-width: 1100px) {
+  .card[aria-label="ตัวกรองรายงาน"] .filters { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
