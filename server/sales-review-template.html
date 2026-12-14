@@ -328,14 +328,33 @@ for (const id of multiFilterIds) {
   select.hidden = true;
   const details = document.createElement('details');
   details.className = 'report-multi';
+  details.name = 'report-filter-menu';
   const summary = document.createElement('summary');
   const search = document.createElement('input');
   search.type = 'search';
   search.placeholder = 'ค้นหา' + title;
   search.setAttribute('aria-label', 'ค้นหา' + title);
+  search.hidden = select.options.length <= 13;
   const choices = document.createElement('div');
   choices.className = 'report-multi-choices';
-  details.append(summary, search, choices);
+  const menu = document.createElement('div');
+  menu.className = 'report-multi-menu';
+  const actions = document.createElement('div');
+  actions.className = 'report-multi-actions';
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.textContent = 'ล้างที่เลือก';
+  clear.onclick = () => {
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+  };
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.textContent = 'เสร็จ';
+  done.onclick = () => { details.open = false; summary.focus(); };
+  actions.append(clear, done);
+  menu.append(search, choices, actions);
+  details.append(summary, menu);
   select.parentElement.after(details);
   const wrapper = document.createElement('div');
   wrapper.className = 'report-multi-field';
@@ -358,24 +377,48 @@ for (const id of multiFilterIds) {
         option.selected = checkbox.checked;
         select.dispatchEvent(new Event('change'));
       };
-      label.append(checkbox, option.textContent);
+      const caption = document.createElement('span');
+      caption.textContent = option.textContent;
+      label.append(checkbox, caption);
       choices.append(label);
+    }
+    if (!choices.childElementCount) {
+      const empty = document.createElement('p');
+      empty.textContent = 'ไม่พบตัวเลือก';
+      choices.append(empty);
     }
   }
   const sync = () => {
     const selected = [...select.selectedOptions].filter(option => option.value);
     for (const checkbox of choices.querySelectorAll('input')) checkbox.checked = selected.some(option => option.value === checkbox.value);
-    summary.textContent = selected.length ? selected.map(option => option.textContent).join(', ') : 'ทั้งหมด';
-    summary.setAttribute('aria-label', title + ' · ' + summary.textContent);
+    const names = selected.map(option => option.textContent);
+    summary.textContent = names.length > 2 ? names[0] + ' และอีก ' + (names.length - 1) + ' รายการ' :
+      names.join(', ') || 'ทั้งหมด';
+    summary.title = names.join(', ');
+    summary.setAttribute('aria-label', title + ' · ' + (summary.title || 'ทั้งหมด'));
+    details.classList.toggle('has-selection', Boolean(names.length));
+    clear.disabled = !names.length;
   };
   filterInputs.set(select, sync);
-  details.ontoggle = () => { if (details.open) refreshChoices(); };
+  details.ontoggle = () => {
+    if (!details.open) return;
+    search.value = '';
+    refreshChoices();
+  };
   search.oninput = refreshChoices;
   select.addEventListener('change', sync);
   details.addEventListener('keydown', event => {
     if (event.key === 'Escape') { details.open = false; summary.focus(); }
   });
 }
+document.addEventListener('pointerdown', event => {
+  const openFilter = document.querySelector('.report-multi[open]');
+  if (openFilter && !openFilter.contains(event.target)) openFilter.open = false;
+});
+$('reset').addEventListener('click', () => {
+  const openFilter = document.querySelector('.report-multi[open]');
+  if (openFilter) openFilter.open = false;
+});
 const searchValues = new Map();
 for (const row of R) {
   for (const value of [row[6], row[3], row[4], row[1]]) {

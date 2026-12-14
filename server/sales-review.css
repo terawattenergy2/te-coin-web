@@ -256,8 +256,33 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .scroll :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
 .scroll td.num { white-space: nowrap; }
 .report-multi-field { min-width: 0; }
-.report-multi > summary { cursor: pointer; border: 1px solid #a8bbcf; border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
-.report-multi > input { margin-top: 6px; }
-.report-multi-choices { max-height: 12rem; overflow: auto; padding: 4px 0; }
-.report-multi-choices label { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
-.report-multi-choices input[type="checkbox"] { width: auto; margin: 0; }
+.report-multi { position: relative; margin: 0; }
+.report-multi > summary {
+  display: block; position: relative; cursor: pointer; min-height: 42px; box-sizing: border-box;
+  border: 1px solid #a8bbcf; border-radius: 8px; padding: 10px 32px 10px 12px;
+  background: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.report-multi > summary::-webkit-details-marker { display: none; }
+.report-multi > summary::after { content: "▾"; position: absolute; right: 12px; color: #425b76; }
+.report-multi[open] > summary::after { content: "▴"; }
+.report-multi.has-selection > summary { background: #edf5ff; border-color: #80a9d6; color: #154d89; }
+.report-multi > summary:focus-visible { outline: 2px solid #2165a9; outline-offset: 2px; }
+.report-multi[open] { z-index: 5; }
+.report-multi-menu {
+  position: absolute; inset: calc(100% + 5px) 0 auto; min-width: 0;
+  display: grid; gap: 6px; padding: 8px; background: #fff;
+  border: 1px solid #c4d4e6; border-radius: 10px; box-shadow: 0 8px 24px #203b6426;
+}
+.report-multi-menu [hidden] { display: none; }
+.report-multi-choices { max-height: min(16rem, 35vh); overflow: auto; }
+.report-multi-choices label {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center;
+  gap: 8px; padding: 7px 6px; border-radius: 5px; font-weight: 500; cursor: pointer;
+}
+.report-multi-choices label:is(:hover, :focus-within, :has(:checked)) { background: #edf5ff; }
+.report-multi-choices label span { overflow-wrap: anywhere; }
+.report-multi-choices input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: #195a99; }
+.report-multi-choices p { margin: 6px; color: #425b76; }
+.report-multi-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; border-top: 1px solid #e2ebf5; padding-top: 6px; }
+.report-multi-actions button { padding: 5px 8px; font-size: .85rem; }
+.report-multi-actions button:last-child { background: #195a99; border-color: #195a99; color: #fff; }
