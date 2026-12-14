@@ -10,7 +10,14 @@
 .search-options [aria-selected="true"] { background: #e7f1fc; }
 </style></head><body>
 <header><div class="eyebrow">TERAWATT · SALES REVIEW</div><h1>ยอดขายแยกเซลส์และสินค้า</h1><p id="scope"></p><p>ใบเสร็จรับเงินที่ชำระครบ · FlowAccount Production</p></header>
-<main><section class="card" aria-label="ตัวกรองรายงาน"><div class="tools"><button id="sig" class="primary">เฉพาะ Sigenergy</button><button id="all">ดูสินค้าทั้งหมด</button><button id="reset">ล้างตัวกรองทั้งหมด</button></div><div class="filters"><label>BU<select id="reportBu"></select></label><label>Brand<select id="brand"></select></label><label>Grouping<select id="reportGrouping"></select></label><label>Tag<select id="reportTag"></select></label><label>รุ่น<select id="product"></select></label><label>ปี<select id="reportYear"></select></label><label>เดือน<select id="reportMonth"></select></label><label>หมวดสินค้า<select id="category"></select></label><label>ชื่อเซลส์ตามเอกสาร<select id="seller"></select></label><label>ลูกค้า<select id="customer"></select></label><label>เลขเอกสาร<input id="reportDocument" type="search" placeholder="ค้นหาจากเลขเอกสาร"></label><label class="wide">ค้นหาสินค้า / เซลส์ / ลูกค้า / เลขเอกสาร<input id="search" type="search" placeholder="เช่น SigenStor BAT 10.0 หรือชื่อเซลส์"></label><label>ตั้งแต่วันที่<input id="reportFrom" type="date" aria-describedby="reportDateError"></label><label>ถึงวันที่<input id="reportTo" type="date" aria-describedby="reportDateError"></label></div>
+<main><section class="card" aria-label="ตัวกรองรายงาน"><div class="tools"><button id="sig" class="primary">เฉพาะ Sigenergy</button><button id="all">ดูสินค้าทั้งหมด</button><button id="reset">ล้างตัวกรองทั้งหมด</button></div><div class="filters"><div class="report-filter-priority">
+  <fieldset class="report-date-range">
+    <legend>ช่วงวันที่เอกสาร</legend>
+    <label>ตั้งแต่วันที่<input id="reportFrom" type="date" aria-describedby="reportDateError"></label>
+    <label>ถึงวันที่<input id="reportTo" type="date" aria-describedby="reportDateError"></label>
+  </fieldset>
+  <label>ค้นหาสินค้า / เซลส์ / ลูกค้า / เลขเอกสาร<input id="search" type="search" placeholder="เช่น Neo 15.0 หรือเลขเอกสาร"></label>
+</div><label>BU<select id="reportBu"></select></label><label>Brand<select id="brand"></select></label><label>Grouping<select id="reportGrouping"></select></label><label>Tag<select id="reportTag"></select></label><label>รุ่น<select id="product"></select></label><label>ปี<select id="reportYear"></select></label><label>เดือน<select id="reportMonth"></select></label><label>หมวดสินค้า<select id="category"></select></label><label>ชื่อเซลส์ตามเอกสาร<select id="seller"></select></label><label>ลูกค้า<select id="customer"></select></label><label>เลขเอกสาร<input id="reportDocument" type="search" placeholder="ค้นหาจากเลขเอกสาร"></label></div>
 <p id="reportDateError" role="status" hidden>วันที่เริ่มต้นต้องไม่อยู่หลังวันที่สิ้นสุด</p>
 <details class="explain"><summary>วิธีจัดหมวดและคำนวณยอด — กรุณาอ่านก่อนใช้ยอด</summary><p>ระบุ Sigenergy จากชื่อสินค้าที่มี Sigenergy หรือ Sigen เท่านั้น รายการชื่อกว้าง เช่น Dummy Battery หรือ Fast Charging License จะไม่ถือเป็น Sigenergy โดยอัตโนมัติ หมวดอื่นจัดจากชื่อ/ตระกูลรุ่นเพื่อช่วยค้นหา ยังไม่ใช่หมวดในระบบบัญชี</p><p>รวมชื่อซ้ำเฉพาะตัวพิมพ์และช่องว่างที่ต่างกัน ไม่รวมรุ่นหรือขนาดที่คล้ายกันอัตโนมัติ ชื่อเซลส์ใช้ตามเอกสาร ชื่อไทย/อังกฤษของคนเดียวกันอาจยังแยกคน ต้องยืนยันก่อนรวม</p><p>ยอดก่อน VAT ของแต่ละรายการ = ยอดสุทธิไม่รวม VAT ของบิล × สัดส่วน item.total ต่อผลรวมรายการทั้งบิล โดยปันเศษสตางค์ให้ตรงฐานก่อน VAT ของบิล วิธีนี้รวมผลของส่วนลด/หักยอดท้ายบิลตามสัดส่วน เป็นวิธีทำรายงานตรวจสอบ ไม่ใช่การยืนยันว่ารายการส่วนลดนั้นเป็นของสินค้าตัวใดโดยเฉพาะ สำหรับใบเสร็จรวมที่ API ส่งยอดรวม VAT ไว้ในช่องก่อน VAT และไม่มีราคาแยกรายการ ระบบใช้ฐาน VAT ของใบเสร็จตามรายงาน FlowAccount</p><p>ใบเสร็จรับเงินแต่ละฉบับนับหนึ่งครั้ง สินค้าชื่อซ้ำต่างใบยังเป็นยอดขายคนละรายการ ชุดรายงานนี้ไม่ได้นำใบลดหนี้มาหัก จึงไม่ใช่ยอดขายสุทธิหลังคืนสินค้า และไม่ใช่ยอดรับเงินจริง เงินมัดจำที่ยืนยันใบเสนอราคาได้จะแบ่งตามมูลค่าของสินค้าในใบเสนอราคา โดยใช้ยอดจากใบเสร็จและไม่เพิ่มจำนวนหน่วยสินค้า ค่าขนส่งที่ระบุรุ่นได้จากใบเสร็จหรือเอกสารอ้างอิงจะแสดงยอดย่อยใต้รุ่นนั้น</p><p>API เส้นนี้แสดงเฉพาะสินค้าที่ปรากฏในใบเสร็จรับเงินที่ดึงมา ไม่ใช่สินค้าทุกตัวในคลัง และยอดรายคนขึ้นกับการระบุ salesName ในเอกสาร</p></details></section>
 <div class="metrics" aria-live="polite"><div class="metric"><small id="amountLabel">ยอดสุทธิหลังปรับท้ายใบเสร็จ (ไม่รวม VAT)</small><strong id="amount"></strong></div><div class="metric"><small>ใบเสร็จรับเงินที่ตรงตัวกรอง</small><strong id="docCount"></strong></div><div class="metric"><small>รายการ / ชื่อสินค้า</small><strong id="lineCount"></strong></div><div class="metric"><small>ชื่อเซลส์ตามเอกสาร</small><strong id="sellerCount"></strong></div></div>
@@ -62,11 +69,16 @@ const facetValue = {
   reportYear: row => row[2]?.slice(0, 4), reportMonth: row => row[2]?.slice(5, 7),
   category: row => row[8], seller: row => row[3], customer: row => row[4]?.trim(),
 };
-function matchesSearch(row) {
-  const q = $('search').value.trim().toLowerCase();
-  const documentQuery = $('reportDocument').value.trim().toLowerCase();
-  return matchesDate(row[2]) && (!documentQuery || String(row[1]).toLowerCase().includes(documentQuery)) &&
-    (!q || [row[1], row[3], row[4], row[6], row[17]].some(value => String(value ?? '').toLowerCase().includes(q)));
+const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase().trim();
+function filterReportSearch(rows) {
+  const terms = searchKey($('search').value).split(/\s+/).filter(Boolean);
+  const documentQuery = searchKey($('reportDocument').value);
+  return rows.filter(row => {
+    if (!matchesDate(row[2]) || documentQuery && !searchKey(row[1]).includes(documentQuery)) return false;
+    if (!terms.length) return true;
+    const text = searchKey([row[1], row[3], row[4], row[6], row[17]].join(' '));
+    return terms.every(term => text.includes(term));
+  });
 }
 let useCascadingFilters = false;
 function filterReportRows() {
@@ -82,7 +94,7 @@ function filterReportRows() {
     const selected = new Set(selectedValues(id));
     if (selected.size) rows = rows.filter(row => selected.has(read(row)));
   }
-  return rows.filter(matchesSearch);
+  return filterReportSearch(rows);
 }
 const value = row => row[12];
 const basisLabel = () => $('amountLabel').textContent;
