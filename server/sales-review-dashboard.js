@@ -29,6 +29,13 @@
     return '';
   }
 
+  reportBusinessUnit = row => {
+    const unit = businessUnit(row);
+    if (unit === 'Inverter') return matchText(row[7]) === 'sigenergy' ? 'BU Sig' : 'Inverter อื่น';
+    if (unit === 'PV (แผง)') return matchText(row[7]) === 'ja solar' ? 'BU JA' : 'แผงโซลาร์อื่น';
+    return unit;
+  };
+
   const tabs = document.querySelector('.tabs');
   const section = document.createElement('section');
   const expandIcon = '<span class="dashboard-expand-icon" aria-hidden="true"></span>';
@@ -139,14 +146,15 @@
 
   function renderFilterSummary() {
     const fields = [
-      ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
+      ['reportBu', 'BU'], ['reportYear', 'ปี'], ['reportMonth', 'เดือน'], ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
       ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
       ['product', 'สินค้า'], ['customer', 'ลูกค้า'], ['reportDocument', 'เลขเอกสาร'], ['search', 'ค้นหา'],
     ];
     const active = fields.flatMap(([id, label]) => {
       const control = $(id);
-      if (!control.value.trim()) return [];
-      return [[label, control.selectedOptions?.[0]?.textContent || control.value.trim()]];
+      const values = control.multiple ? [...control.selectedOptions].filter(option => option.value).map(option => option.textContent) :
+        [control.value.trim()].filter(Boolean);
+      return values.length ? [[label, values.join(', ')]] : [];
     });
     const basis = basisLabel();
     filterSummary.innerHTML = `${active.length ? active.map(([label, selected]) =>
@@ -302,7 +310,7 @@
   function renderBusinessUnits(known, periods, byPeriod, periodLabel) {
     const buTotals = new Map(aggregate(known.filter(businessUnit), businessUnit).map(group => [group.key, group]));
     receiptGroups.bu = groupReceiptRows(known.filter(businessUnit), businessUnit);
-    const buChart = bars(businessUnits.map(key => buTotals.get(key) || {key, amount: 0}), group => group.key, 'bu');
+    const buChart = bars(businessUnits.filter(key => buTotals.has(key)).map(key => buTotals.get(key)), group => group.key, 'bu');
     $('dashboardBuChart').innerHTML = buChart;
     const buNotes = [];
     if ($('brand').value) buNotes.push('กราฟใช้ตัวกรองยี่ห้อปัจจุบัน เลือก «ดูสินค้าทั้งหมด» เพื่อเทียบข้ามยี่ห้อ');
@@ -359,6 +367,8 @@
     $('dashboardKpis').innerHTML = kpis.map(([label, total], index) =>
       `<div class="dashboard-kpi"><small>${E(label)}</small><strong>${index ? num(total) : money(total)}</strong></div>`).join('');
     $('dashboardTrend').innerHTML = trend(values);
+    const trendScroll = $('dashboardTrend').querySelector('.dashboard-trend-scroll');
+    if (trendScroll) trendScroll.scrollLeft = trendScroll.scrollWidth;
     const categories = aggregate(known, row => row[8]);
     const customerRows = known.filter(row => row[4]?.trim());
     const sellerRows = known.filter(row => row[3]?.trim());
@@ -446,7 +456,7 @@
       if (event.data?.type === 'crm-dashboard-bu-catalog' && Array.isArray(event.data.mountNames)) {
         mountNames = new Set(event.data.mountNames.filter(name => typeof name === 'string').map(compactName));
         hasBuCatalog = true;
-        render();
+        update();
         return;
       }
       if (event.data?.type !== 'crm-report-view') return;

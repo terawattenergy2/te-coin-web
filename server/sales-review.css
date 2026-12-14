@@ -255,3 +255,9 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .scroll tbody tr:is(:hover, :focus-within) { background: #edf5fd; }
 .scroll :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
 .scroll td.num { white-space: nowrap; }
+.report-multi-field { min-width: 0; }
+.report-multi > summary { cursor: pointer; border: 1px solid #a8bbcf; border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.report-multi > input { margin-top: 6px; }
+.report-multi-choices { max-height: 12rem; overflow: auto; padding: 4px 0; }
+.report-multi-choices label { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
+.report-multi-choices input[type="checkbox"] { width: auto; margin: 0; }
