@@ -388,7 +388,7 @@
   const compareField = $('dashboardCompareField');
   const breakdownField = $('dashboardCompareBreakdown');
   let comparisonDimensions = [];
-  let comparisonSheet;
+  let comparisonSheets = [];
   let comparing = false;
   let preferredBreakdown;
 
@@ -410,6 +410,15 @@
   const bangkokMonth = () => new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
   }).format(new Date());
+  function salesWindows(rows, month) {
+    const [year, monthNumber] = month.split('-').map(Number);
+    const firstMonth = new Date(Date.UTC(year, monthNumber - 7, 1)).toISOString().slice(0, 7);
+    const lastMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
+    const six = rows.filter(row => row[2]?.slice(0, 7) >= firstMonth && row[2]?.slice(0, 7) <= lastMonth);
+    const current = rows.filter(row => row[2]?.slice(0, 7) === month);
+    return {firstMonth, lastMonth, six: receiptSummary(six).total, current: receiptSummary(current).total};
+  }
+
   function grossSales(rows) {
     if (!grossByRow) {
       grossByRow = new Map();
@@ -434,8 +443,55 @@
     return rows.reduce((sum, row) => sum + grossByRow.get(row), 0) / 100;
   }
 
+  function comparisonMetrics(dimension, byGroup) {
+    const monthFormat = new Intl.DateTimeFormat('th-TH', {month: 'short', timeZone: 'UTC'});
+    const period = dimension.id === 'reportYear' ? row => row[2]?.slice(5, 7) :
+      dimension.id === 'reportMonth' ? row => row[2]?.slice(0, 4) : row => row[2]?.slice(0, 7);
+    const periodLabel = dimension.id === 'reportYear' ? key => monthFormat.format(new Date(Date.UTC(2026, Number(key) - 1, 1))) : key => key;
+    const metrics = [
+      ['เซลส์ขายสูงสุด 10 อันดับ', 'เซลส์', row => row[3]?.trim(), true],
+      ['ลูกค้าซื้อสูงสุด 10 อันดับ', 'ลูกค้า', row => row[4]?.trim(), true],
+      ['แนวโน้มยอดขาย', 'ช่วงเวลา', row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) ? period(row) : '', false, periodLabel],
+      ['ยอดขายตามหมวดสินค้า', 'หมวดสินค้า', row => row[8], false],
+      ['ยอดขายตาม BU', 'BU', reportBusinessUnit, false],
+    ];
+    return metrics.map(([title, heading, read, top, label]) => {
+      const columns = [];
+      const keys = new Set();
+      for (const [group] of dimension.groups) {
+        const groups = groupReceiptRows(byGroup.get(group) ?? [], read);
+        groups.delete('');
+        groups.delete(undefined);
+        groups.delete(null);
+        const totals = new Map([...groups].map(([key, rows]) => [key, receiptSummary(rows).total]));
+        const ordered = [...totals].filter(([, amount]) => amount != null).sort((a, b) => b[1] - a[1]);
+        const ranks = new Map(ordered.slice(0, 10).map(([key], index) => [key, index + 1]));
+        for (const key of (top ? ranks : totals).keys()) keys.add(key);
+        columns.push({totals, ranks});
+      }
+      const sorted = [...keys];
+      if (label) sorted.sort();
+      if (top) {
+        const largest = key => Math.max(...columns.map(column => column.totals.get(key) ?? -Infinity));
+        sorted.sort((a, b) => largest(b) - largest(a) || String(a).localeCompare(String(b), 'th'));
+      }
+      const headers = [heading, ...dimension.groups.map(([, name]) => name)];
+      const amounts = sorted.map(key => [label ? label(key) : key, ...columns.map(column =>
+        column.totals.has(key) ? column.totals.get(key) : 0)]);
+      const display = amounts.map(([name, ...values], index) => [name, ...values.map((amount, column) => {
+        const rank = top && columns[column].ranks.get(sorted[index]);
+        return (amount == null ? 'รอตรวจยอด' : money(amount)) + (rank ? ' · #' + rank : '');
+      })]);
+      return {
+        html: '<details class="dashboard-compare-metric"' + (top ? ' open' : '') + '><summary>' + E(title) +
+          '</summary>' + table(headers, display) + '</details>',
+        sheet: [title, [headers, ...amounts], headers.map(() => 28)],
+      };
+    });
+  }
+
   function renderComparison() {
-    comparisonSheet = undefined;
+    comparisonSheets = [];
     if (!comparing) return;
     const dimension = comparisonDimensions.find(field => field.id === compareField.value);
     const splits = comparisonDimensions.filter(field => field !== dimension);
@@ -455,9 +511,10 @@
       if (!groups.has(segment)) groups.set(segment, []);
       groups.get(segment).push(row);
     }
+    const month = bangkokMonth();
     const comparisons = dimension.groups.map(([key, name]) => {
       const rows = byGroup.get(key) ?? [];
-      return {key, name, ...receiptSummary(rows)};
+      return {key, name, ...receiptSummary(rows), windows: salesWindows(rows, month)};
     });
     const ranked = comparisons.filter(item => item.total != null).sort((a, b) => b.total - a.total);
     const leader = ranked[0];
@@ -472,16 +529,24 @@
         '<h4>' + E(item.name) + '</h4><strong>' + (item.total == null ? 'รอตรวจยอด' : money(item.total) + ' บาท') +
         '</strong><div class="dashboard-compare-track" aria-hidden="true"><span style="width:' +
         (100 * Math.abs(item.total ?? 0) / max) + '%"></span></div><div class="dashboard-compare-meta">' +
-        '<span>' + num(item.count) + ' เอกสาร</span>' + (gap ? '<span>' + E(gap) + '</span>' : '') + '</div></article>';
+        '<span>' + num(item.count) + ' เอกสาร</span>' + (gap ? '<span>' + E(gap) + '</span>' : '') + '</div><dl class="dashboard-compare-periods">' +
+        '<div><dt>ย้อนหลัง 6 เดือน</dt><dd>' + (item.windows.six == null ? 'รอตรวจยอด' : money(item.windows.six)) + '</dd></div>' +
+        '<div><dt>เดือนปัจจุบัน</dt><dd>' + (item.windows.current == null ? 'รอตรวจยอด' : money(item.windows.current)) + '</dd></div>' +
+        '</dl></article>';
     }).join('');
     const headers = [dimension.name, ...(split ? [split.name] : []), 'ยอดสุทธิก่อน VAT (บาท)', 'จำนวนเอกสาร'];
     const rows = split ? comparisons.flatMap(({key, name}) => split.groups.map(([segment, label]) => {
       const summary = receiptSummary(bySplit.get(key)?.get(segment) ?? []);
       return [name, label, summary.total, summary.count];
     })) : comparisons.map(item => [item.name, item.total, item.count]);
+    const metrics = comparisonMetrics(dimension, byGroup);
     $('dashboardCompareResults').innerHTML = '<div class="dashboard-compare-cards">' + cards + '</div>' +
-      table(headers, rows.map(row => [...row.slice(0, -2), row.at(-2) == null ? 'รอตรวจยอด' : money(row.at(-2)), num(row.at(-1))]));
-    comparisonSheet = ['เปรียบเทียบ', [headers, ...rows], headers.map(() => 28)];
+      table(headers, rows.map(row => [...row.slice(0, -2), row.at(-2) == null ? 'รอตรวจยอด' : money(row.at(-2)), num(row.at(-1))])) +
+      '<div class="dashboard-compare-metrics"><h4>เปรียบเทียบรายละเอียด · บาทก่อน VAT</h4>' +
+      (split ? '<p class="muted">รายละเอียดรวมทุกค่าในช่วงที่เลือก</p>' : '') +
+      metrics.map(metric => metric.html).join('') + '</div>';
+    comparisonSheets = [['เปรียบเทียบ', [headers, ...rows], headers.map(() => 28)],
+      ...metrics.map(({sheet: [title, rows, widths]}) => ['เทียบ ' + title, rows, widths])];
   }
 
   function updateComparison() {
@@ -530,15 +595,12 @@
     const periodLabel = 'เดือน';
     const values = periods.map(key => [key, receiptSummary(byPeriod.get(key)).total]);
     const month = bangkokMonth();
-    const [year, monthNumber] = month.split('-').map(Number);
-    const firstMonth = new Date(Date.UTC(year, monthNumber - 7, 1)).toISOString().slice(0, 7);
-    const lastMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
-    const sixMonths = dated.filter(row => row[2].slice(0, 7) >= firstMonth && row[2].slice(0, 7) <= lastMonth);
+    const {firstMonth, lastMonth, six, current} = salesWindows(dated, month);
     const total = includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
     const kpis = [
       ['ยอดขายสุทธิ ' + (includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)'), total, 'ตามตัวกรองที่เลือก'],
-      ['ยอดขายย้อนหลัง 6 เดือน', receiptSummary(sixMonths).total, firstMonth + ' ถึง ' + lastMonth + ' · ไม่รวม VAT'],
-      ['ยอดขายเดือนปัจจุบัน', receiptSummary(byPeriod.get(month) ?? []).total, month + ' · ไม่รวม VAT'],
+      ['ยอดขายย้อนหลัง 6 เดือน', six, firstMonth + ' ถึง ' + lastMonth + ' · ไม่รวม VAT'],
+      ['ยอดขายเดือนปัจจุบัน', current, month + ' · ไม่รวม VAT'],
     ];
     $('dashboardKpis').innerHTML = kpis.map(([label, amount, period], index) =>
       '<article class="dashboard-kpi"><div class="dashboard-kpi-heading"><small>' + E(label) + '</small>' +
@@ -583,7 +645,7 @@
       const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis.map(([label, amount]) => [label, amount]), ['ช่วงเวลา', 'รายเดือน'],
         ['ตัวกรอง', filterSummary.textContent.trim().replace(/\s+/g, ' ')]], [48, 66]];
       const tabs = Object.entries(reports).map(([key, {headers, rows}]) => [chartLabels[key], [headers, ...rows], headers.map(() => 29)]);
-      downloadSalesWorkbook([summary, ...tabs, ...(comparisonSheet ? [comparisonSheet] : [])], 'te-crm-dashboard.xlsx', true);
+      downloadSalesWorkbook([summary, ...tabs, ...comparisonSheets], 'te-crm-dashboard.xlsx', true);
     };
   }
 

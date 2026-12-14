@@ -320,3 +320,12 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-compare-track span { display: block; height: 100%; background: var(--compare-color); border-radius: inherit; }
 .dashboard-compare-meta { display: grid; gap: 4px; color: #405974; font-size: .86rem; }
 @media (max-width: 700px) { .dashboard-kpis { grid-template-columns: minmax(0, 1fr); } }
+.dashboard-compare-metrics { display: grid; gap: 10px; margin-top: 20px; }
+.dashboard-compare-metrics > h4, .dashboard-compare-metrics > p { margin: 0; }
+.dashboard-compare-metric { min-width: 0; border: 1px solid #dce6f2; border-radius: 10px; padding: 10px 12px; }
+.dashboard-compare-metric > summary { font-weight: 700; cursor: pointer; }
+.dashboard-compare-metric > .scroll { margin-top: 8px; }
+.dashboard-compare-metric :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dashboard-compare-periods { display: grid; gap: 5px; margin: 9px 0 0; padding-top: 8px; border-top: 1px solid #dce6f2; font-size: .86rem; }
+.dashboard-compare-periods > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
+.dashboard-compare-periods dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
