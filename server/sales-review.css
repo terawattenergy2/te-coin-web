@@ -329,3 +329,8 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-compare-periods { display: grid; gap: 5px; margin: 9px 0 0; padding-top: 8px; border-top: 1px solid #dce6f2; font-size: .86rem; }
 .dashboard-compare-periods > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
 .dashboard-compare-periods dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.dashboard-compare-heading > .source-heading { flex: 1 1 14rem; }
+.dashboard-compare-heading > .source-heading h3 { flex: 0 1 auto; }
+.dashboard-compare-section { position: relative; min-width: 0; }
+.dashboard-compare-section summary { padding-inline-end: 2.5rem; }
+.dashboard-compare-source { position: absolute; top: 6px; inset-inline-end: 10px; }

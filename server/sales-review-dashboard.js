@@ -73,6 +73,17 @@
     sellers: ['จัดอันดับจากยอดสุทธิของใบเสร็จตามชื่อเซลส์ในเอกสาร โดยใช้ชื่อที่ยืนยันรวมในหน้าตรวจสอบข้อมูล'],
   };
   const source = (key, title) => sourceInfo(key, title, [...receiptSourceNotes, ...chartSources[key]]);
+  const comparisonSource = (key, title, method) => {
+    const invoice = meta.source === 'invoices';
+    const endpoint = '/v1/' + (invoice ? 'tax-invoices' : 'receipts');
+    return sourceInfo('compare-' + key, title, [
+      'แหล่งข้อมูล FlowAccount Production · GET ' + endpoint + ' · ' +
+        (invoice ? 'ใบกำกับภาษีที่ยังมีผล' : 'ใบเสร็จรับเงินที่ชำระครบ'),
+      'หน้า CRM อ่านชุดข้อมูลรายงานผ่าน GET /api/report?route=report&source=' + (invoice ? 'invoices' : 'receipts'),
+      'ใช้ยอดสุทธิหลังปรับท้ายเอกสารก่อน VAT จากรายการที่ตรงตัวกรองรายงาน คอลัมน์แยกตามกลุ่มที่เลือกเปรียบเทียบ',
+      method,
+    ]);
+  };
   section.className = 'product-analysis sales-dashboard';
   section.innerHTML = `
     <div class="dashboard-heading"><div class="source-heading"><h2>ภาพรวมยอดขาย</h2>${source('overview', 'ภาพรวมยอดขาย')}</div>
@@ -83,7 +94,8 @@
     </div>
     <section id="dashboardComparison" class="dashboard-panel dashboard-comparison" hidden aria-labelledby="dashboardCompareTitle">
       <div class="dashboard-compare-heading">
-        <h3 id="dashboardCompareTitle">เปรียบเทียบยอดขาย</h3>
+        <div class="source-heading"><h3 id="dashboardCompareTitle">เปรียบเทียบยอดขาย</h3>
+          ${comparisonSource('overview', 'เปรียบเทียบยอดขาย', 'รวมยอดรายการตามกลุ่มที่เลือก และนับเลขประจำเอกสารแต่ละใบครั้งเดียวภายในกลุ่ม')}</div>
         <label>เปรียบเทียบตาม<select id="dashboardCompareField"></select></label>
         <label>แยกยอดตาม<select id="dashboardCompareBreakdown"></select></label>
       </div>
@@ -449,13 +461,13 @@
       dimension.id === 'reportMonth' ? row => row[2]?.slice(0, 4) : row => row[2]?.slice(0, 7);
     const periodLabel = dimension.id === 'reportYear' ? key => monthFormat.format(new Date(Date.UTC(2026, Number(key) - 1, 1))) : key => key;
     const metrics = [
-      ['เซลส์ขายสูงสุด 10 อันดับ', 'เซลส์', row => row[3]?.trim(), true],
-      ['ลูกค้าซื้อสูงสุด 10 อันดับ', 'ลูกค้า', row => row[4]?.trim(), true],
-      ['แนวโน้มยอดขาย', 'ช่วงเวลา', row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) ? period(row) : '', false, periodLabel],
-      ['ยอดขายตามหมวดสินค้า', 'หมวดสินค้า', row => row[8], false],
-      ['ยอดขายตาม BU', 'BU', reportBusinessUnit, false],
+      ['sellers', 'เซลส์ขายสูงสุด 10 อันดับ', 'เซลส์', row => row[3]?.trim(), 'จัดอันดับ 10 คนในแต่ละกลุ่มตามยอดขายของชื่อเซลส์บนเอกสาร โดยใช้ชื่อที่รวมไว้ใน CRM', true],
+      ['customers', 'ลูกค้าซื้อสูงสุด 10 อันดับ', 'ลูกค้า', row => row[4]?.trim(), 'จัดอันดับ 10 ลูกค้าในแต่ละกลุ่มตามยอดของชื่อลูกค้าบนเอกสาร', true],
+      ['trend', 'แนวโน้มยอดขาย', 'ช่วงเวลา', row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) ? period(row) : '', 'รวมตามวันที่เอกสาร เมื่อเทียบปีจะวางเดือนเดียวกันไว้แถวเดียว เมื่อเทียบเดือนจะจัดแถวตามปี', false, periodLabel],
+      ['categories', 'ยอดขายตามหมวดสินค้า', 'หมวดสินค้า', row => row[8], 'ใช้หมวดสินค้าที่ CRM จัดให้แต่ละรายการ รวมถึงหมวดที่บันทึกแก้ไขใน CRM'],
+      ['bu', 'ยอดขายตาม BU', 'BU', reportBusinessUnit, 'CRM จัด BU ตามแบรนด์และประเภทสินค้า เช่น Sigenergy อยู่ใน BU Sig และ JA Solar อยู่ใน BU JA'],
     ];
-    return metrics.map(([title, heading, read, top, label]) => {
+    return metrics.map(([key, title, heading, read, method, top, label]) => {
       const columns = [];
       const keys = new Set();
       for (const [group] of dimension.groups) {
@@ -483,8 +495,9 @@
         return (amount == null ? 'รอตรวจยอด' : money(amount)) + (rank ? ' · #' + rank : '');
       })]);
       return {
-        html: '<details class="dashboard-compare-metric"' + (top ? ' open' : '') + '><summary>' + E(title) +
-          '</summary>' + table(headers, display) + '</details>',
+        html: '<div class="dashboard-compare-section"><details class="dashboard-compare-metric"' +
+          (top ? ' open' : '') + '><summary>' + E(title) + '</summary>' + table(headers, display) +
+          '</details><div class="source-heading dashboard-compare-source">' + comparisonSource(key, title, method) + '</div></div>',
         sheet: [title, [headers, ...amounts], headers.map(() => 28)],
       };
     });
