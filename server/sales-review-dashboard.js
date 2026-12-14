@@ -34,7 +34,7 @@
   const expandIcon = '<span class="dashboard-expand-icon" aria-hidden="true"></span>';
   const chartSources = {
     overview: ['ยอดและจำนวนใบเสร็จใช้ตัวกรองรายงาน ลูกค้าและเซลส์นับตามชื่อในใบเสร็จ'],
-    trend: ['จัดกลุ่มตามวันที่เอกสารใบเสร็จ เลือกแสดงรายสัปดาห์ รายเดือน หรือรายปีได้'],
+    trend: ['แสดงยอดรายเดือนตามวันที่เอกสารและตัวกรองรายงาน'],
     categories: ['ยอดแยกตามหมวดที่ CRM จัดจากชื่อสินค้า และใช้ตัวกรองรายงานด้านบน'],
     bu: ['จัดกลุ่มเป็น Inverter, PV (แผง), Tlock และ TCable จากชื่อสินค้าและหมวดที่ CRM จัดไว้'],
     customers: ['จัดอันดับจากยอดสุทธิของใบเสร็จตามชื่อลูกค้าในเอกสาร ภายใต้ตัวกรองรายงาน'],
@@ -45,10 +45,6 @@
   section.innerHTML = `
     <div class="dashboard-heading"><div class="source-heading"><h2>ภาพรวมยอดขาย</h2>${source('overview', 'ภาพรวมยอดขาย')}</div>
       <div class="dashboard-actions">
-        <label class="dashboard-frequency">จัดกลุ่มแนวโน้มและ BU<select id="dashboardPeriod">
-          <option value="month">รายเดือน</option><option value="week">รายสัปดาห์ (จันทร์–อาทิตย์)</option>
-          <option value="year">รายปี</option>
-        </select></label>
         <button type="button" id="dashboardExport">ส่งออก Excel ทั้งหมด</button>
       </div>
     </div>
@@ -74,15 +70,6 @@
   disclosure.innerHTML = '<summary>แดชบอร์ดและยอดขายตามช่วงเวลา</summary>';
   disclosure.append(section);
   tabs.parentElement.before(disclosure);
-
-  function period(date) {
-    const mode = $('dashboardPeriod').value;
-    if (mode === 'year') return date.slice(0, 4);
-    if (mode === 'month') return date.slice(0, 7);
-    const monday = new Date(date + 'T00:00:00Z');
-    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-    return monday.toISOString().slice(0, 10);
-  }
 
   function table(headings, rows) {
     if (!rows.length) return '<p class="muted">ไม่มีข้อมูลตามตัวกรอง</p>';
@@ -129,22 +116,22 @@
     </div>${groups.some(group => group.amount < 0) ? '<p class="dashboard-caption">สัดส่วนคำนวณจากหมวดที่มียอดบวก ยอดติดลบแสดงในรายละเอียด</p>' : ''}`;
   }
 
-  function trend(values, expanded = false) {
+  function trend(values) {
     if (!values.length) return '<p class="muted">ไม่มีข้อมูลตามตัวกรอง</p>';
-    const recent = (expanded ? [...values] : values.slice(0, 12)).reverse();
+    const recent = [...values].reverse();
     const max = Math.max(1, ...recent.map(([, amount]) => amount));
     const min = Math.min(0, ...recent.map(([, amount]) => amount));
     const scale = max - min;
     return `<p class="dashboard-caption">${recent[0][0]} ถึง ${recent.at(-1)[0]} · บาท</p>
-      <div class="dashboard-columns" style="--periods:${recent.length}" aria-label="กราฟแนวโน้มยอดขาย">
+      <div class="dashboard-trend-scroll"><div class="dashboard-columns" style="--periods:${recent.length}" aria-label="กราฟแนวโน้มยอดขาย">
       ${recent.map(([key, amount]) => `<div class="dashboard-point">
         <div class="dashboard-plot">
           <button type="button" class="dashboard-column" ${receiptAction('trend', key)} aria-label="${key} ${money(amount)} บาท"
             style="--bottom:${100 * (Math.min(0, amount) - min) / scale}%;--height:${100 * Math.abs(amount) / scale}%">
             <span>${key}<br>${money(amount)} บาท</span>
           </button></div>
-        <small>${key.length === 4 ? key : key.slice(5)}</small></div>`).join('')}
-      </div>`;
+        <small>${key}</small></div>`).join('')}
+      </div></div>`;
   }
 
   const filterSummary = document.createElement('span');
@@ -154,7 +141,7 @@
     const fields = [
       ['brand', 'ยี่ห้อ / กลุ่ม'], ['category', 'หมวด'], ['seller', 'เซลส์'],
       ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
-      ['product', 'สินค้า'], ['search', 'ค้นหา'],
+      ['product', 'สินค้า'], ['customer', 'ลูกค้า'], ['reportDocument', 'เลขเอกสาร'], ['search', 'ค้นหา'],
     ];
     const active = fields.flatMap(([id, label]) => {
       const control = $(id);
@@ -354,13 +341,13 @@
 
     const byPeriod = new Map();
     for (const row of dated) {
-      const key = period(row[2]);
+      const key = row[2].slice(0, 7);
       if (!byPeriod.has(key)) byPeriod.set(key, []);
       byPeriod.get(key).push(row);
     }
     receiptGroups.trend = byPeriod;
     const periods = [...byPeriod.keys()].sort().reverse();
-    const periodLabel = {week: 'สัปดาห์เริ่มวันที่', month: 'เดือน', year: 'ปี'}[$('dashboardPeriod').value];
+    const periodLabel = 'เดือน';
     const values = periods.map(key => [key, receiptSummary(byPeriod.get(key)).total]);
     const summary = receiptSummary(filtered);
     const kpis = [
@@ -383,7 +370,7 @@
       ...(!$('dashboardBu').hidden ? {bu: renderBusinessUnits(known, periods, byPeriod, periodLabel)} : {}),
       trend: {headers: [periodLabel, 'ยอดสุทธิ (ไม่รวม VAT)', 'ใบเสร็จ', 'รายการ'], amountIndex: 1,
         rows: values.map(([key, amount]) => [key, amount, new Set(byPeriod.get(key).map(row => row[0])).size, byPeriod.get(key).length]),
-        chart: trend(values, true)},
+        chart: $('dashboardTrend').innerHTML},
       categories: {headers: ['หมวดสินค้า', 'ยอดสุทธิ (ไม่รวม VAT)', 'ใบเสร็จ', 'รายการ'], amountIndex: 1,
         rows: categories.map(group => [group.key, group.amount, group.docs.size, group.lines])},
       customers: {headers: rankHeaders('ลูกค้า'), rows: rankRows(customers), amountIndex: 2},
@@ -398,7 +385,7 @@
     reports.categories.chart = pie(categories);
     $('dashboardCategories').innerHTML = reports.categories.chart;
     $('dashboardExport').onclick = () => {
-      const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis, ['ช่วงเวลา', $('dashboardPeriod').selectedOptions[0].textContent],
+      const summary = ['สรุปยอดขาย', [['ตัวชี้วัด', 'ค่า'], ...kpis, ['ช่วงเวลา', 'รายเดือน'],
         ['ตัวกรอง', filterSummary.textContent.trim().replace(/\s+/g, ' ')]], [48, 66]];
       const tabs = Object.entries(reports).map(([key, {headers, rows}]) => [chartLabels[key], [headers, ...rows], headers.map(() => 29)]);
       downloadSalesWorkbook([summary, ...tabs], 'te-crm-dashboard.xlsx', true);
@@ -480,7 +467,6 @@
       window.scrollTo(0, 0);
     });
   }
-  $('dashboardPeriod').onchange = render;
   const updateReport = update;
   update = () => { updateReport(); render(); };
 })();

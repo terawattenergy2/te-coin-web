@@ -85,7 +85,6 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .sales-dashboard-disclosure { background: white; border: 1px solid #d4dfeb; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .sales-dashboard-disclosure > summary { cursor: pointer; font-weight: 700; }
 .sales-dashboard h3 { margin-top: 22px; }
-.dashboard-frequency { display: block; max-width: 290px; }
 .sales-dashboard .scroll { max-height: 350px; overflow: auto; }
 
 
@@ -164,7 +163,8 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-detail form { margin: 0; }
 #dashboardDetailBody { max-height: calc(94vh - 82px); overflow: auto; padding: 12px; }
 .dashboard-detail-chart { padding: 12px 18px; overflow-x: auto; }
-.dashboard-detail-chart .dashboard-columns { min-width: max(280px, calc(var(--periods) * 30px)); }
+.dashboard-trend-scroll { overflow-x: auto; }
+.dashboard-trend-scroll .dashboard-columns { min-width: calc(var(--periods) * 66px); }
 .dashboard-detail-chart .dashboard-pie { grid-template-columns: minmax(75px,200px) minmax(0,1fr); max-width: 720px; }
 
 .crm-dashboard-view main { max-width: none; padding: 12px 0 24px; }
