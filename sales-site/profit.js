@@ -388,12 +388,14 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
       ]) {
         const row = appendRow(operating, [label, showMoney(value)], total);
-        if (label !== baseLabel || monthly.base != null) continue;
-        const note = document.createElement('small');
-        note.className = 'profit-base-note';
-        note.textContent = matchedBase != null ? 'ยอดเฉพาะรายการที่จับคู่ได้' :
-          catalog ? 'ยังไม่มีรายการที่คำนวณต้นทุนได้' : 'ยังไม่มีตาราง BaseCost ที่ใช้คำนวณ';
-        row.cells[1].append(note);
+        if (label !== baseLabel) continue;
+        if (monthly.base == null) {
+          const note = document.createElement('small');
+          note.className = 'profit-base-note';
+          note.textContent = matchedBase != null ? 'ยอดเฉพาะรายการที่จับคู่ได้' :
+            catalog ? 'ยังไม่มีรายการที่คำนวณต้นทุนได้' : 'ยังไม่มีตาราง BaseCost ที่ใช้คำนวณ';
+          row.cells[1].append(note);
+        }
         if (pendingBase.size) {
           const button = document.createElement('button');
           button.type = 'button';

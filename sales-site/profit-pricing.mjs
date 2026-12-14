@@ -126,7 +126,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const options = resolveModel(model, description);
     const matchedModel = options[0] && key(options[0].model) !== key(model) ? options[0].model : '';
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
-    const deposit = row[21] === 'เงินมัดจำ';
+    const charge = row[21];
+    const deposit = charge === 'เงินมัดจำ';
     const quotes = quotesByDocument.get(source + ':' + id);
     const [snapshotNumber, snapshotId, snapshotPrice] = row[25] ?? [];
     const quoteNumbers = [...new Set(String(description ?? '').toUpperCase().match(/\bQT[A-Z0-9-]{5,25}\b/g) ?? [])];
@@ -172,21 +173,33 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       : quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
     const selectedCost = decision ? uniqueSheetCost(decision.group) : null;
     const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
-    const baseCents = hasUnits && unitCost != null ? Math.round(unitCost * quantity * 100) : null;
+    const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
+    const excludeCost = Boolean(charge) || salesCents === 0;
+    const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
+    const costFor = cost => hasSoldUnits && !excludeCost && cost != null ? Math.round(cost * quantity * 100) : null;
+    const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
     const rateKnown = canPrice && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
-    if (costKnown) {
+    if (excludeCost) {
+      baseIssue = deposit ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
+        charge ? 'รายการค่าบริการหรือค่าใช้จ่ายที่ปันให้สินค้า' : 'รายการนี้ไม่มียอดขายสุทธิ';
+    } else if (costKnown) {
       base += baseCents;
       costLines++;
       if (date < catalog.effectiveFrom) referenceCostLines++;
+      if (salesCents > 0 && baseCents > salesCents) {
+        const amount = cents => (cents / 100).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B',
+          reason: 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิ ' + amount(salesCents) + ' บาท'});
+      }
     } else {
       baseComplete = false;
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
         : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
-        : deposit ? 'รับมัดจำก่อน · รอต้นทุนตามจำนวนขายจริง'
-        : !hasUnits ? 'พบรุ่นในไฟล์ แต่ยังยืนยันจำนวนขายไม่ได้'
+        : salesCents == null ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
+        : !hasSoldUnits ? 'ยังยืนยันจำนวนขายที่สอดคล้องกับยอดสุทธิไม่ได้'
         : 'พบชื่อรุ่นมากกว่าหนึ่งต้นทุน แต่ราคาขายยังแยกรายการไม่ได้';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
@@ -211,7 +224,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
         const cost = uniqueSheetCost(candidate.group);
-        return {...candidate, baseCents: hasUnits && cost != null ? Math.round(cost * quantity * 100) : null};
+        return {...candidate, baseCents: costFor(cost)};
       }),
       decision, unitCost, baseCents, baseIssue, depositQuote,
       needsProductMapping: Boolean(catalog) && (!options.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
