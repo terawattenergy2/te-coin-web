@@ -674,9 +674,33 @@ function updateSourceButtons() {
     button.setAttribute('aria-pressed', String(button.dataset.source === displayedSource));
   }
 }
+async function showReceiptSyncStatus() {
+  const note = $('receipt-refresh-note');
+  const label = 'กำหนดซิงก์ทุกวันช่วง 03:00–03:59 น. เวลาไทย';
+  const epoch = loginEpoch;
+  note.textContent = label;
+  try {
+    const {scheduled} = await json(await reportRequest('status'));
+    if (epoch !== loginEpoch || selectedSource !== 'receipts') return;
+    const started = Date.parse(scheduled?.startedAt);
+    if (!Number.isFinite(started)) {
+      note.textContent = label + ' · ยังไม่มีบันทึกผลรอบอัตโนมัติ';
+      return;
+    }
+    const when = new Intl.DateTimeFormat('th-TH-u-ca-gregory', {
+      timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short',
+    }).format(started);
+    const result = scheduled.state === 'succeeded' ? 'สำเร็จ' : scheduled.state === 'failed' ? 'ไม่สำเร็จ' :
+      Date.now() - started <= 10 * 60 * 1000 ? 'กำลังซิงก์' : 'ยังไม่มีผลยืนยัน';
+    note.textContent = label + ' · รอบอัตโนมัติล่าสุด ' + when + ' (' + result + ')';
+  } catch {
+    if (epoch === loginEpoch && selectedSource === 'receipts') note.textContent = label + ' · อ่านสถานะรอบอัตโนมัติไม่ได้';
+  }
+}
 function useSourceReport(source, report) {
   selectedSource = source;
   $('receipt-refresh-note').hidden = invoiceMode();
+  if (source === 'receipts') void showReceiptSyncStatus();
   rawReport = report;
   if (selectedView === 'success') saleSuccess.regroup();
   if (auditRows && selectedView === 'review') renderAudit();

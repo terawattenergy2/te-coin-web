@@ -16,6 +16,7 @@ export function validCron(authorization, secret) {
 
 export function createHostedReview({ flow, url, key, source }) {
  const enabled = Boolean(url && key && source);
+ const scheduleName = 'paid-receipts-cron-status';
  const prefixPath = `${bucket}/${encodeURIComponent(source)}/`;
  const headers = { apikey: key };
  if (key?.startsWith('eyJ')) headers.Authorization = 'Bearer ' + key;
@@ -47,15 +48,40 @@ export function createHostedReview({ flow, url, key, source }) {
   finally { pending = undefined; }
  }
 
+ async function recordSchedule(state) {
+  try {
+   await storage('POST', await compress(JSON.stringify(state)), false, scheduleName);
+  } catch {
+   console.error('Could not persist scheduled receipt sync status');
+  }
+ }
+
  return {
   refresh,
+  async refreshScheduled() {
+   const startedAt = new Date().toISOString();
+   await recordSchedule({state: 'running', startedAt});
+   try {
+    const result = await refresh();
+    await recordSchedule({state: 'succeeded', startedAt, finishedAt: result.finishedAt});
+    return result;
+   } catch (error) {
+    await recordSchedule({state: 'failed', startedAt});
+    throw error;
+   }
+  },
   async status() {
    if (!enabled) return {state: 'failed', message: 'ยังไม่ได้ตั้งค่าพื้นที่เก็บรายงานยอดขาย'};
    if (pending) return {state: 'running'};
-   const response = await storage('GET', undefined, true);
+   const [response, scheduled] = await Promise.all([
+    storage('GET', undefined, true),
+    storage('GET', undefined, false, scheduleName)
+     .then(async result => result && JSON.parse(await decompress(Buffer.from(await result.arrayBuffer()))))
+     .catch(() => null),
+   ]);
    const info = await response?.json();
    const time = Date.parse(info?.updated_at || info?.last_modified || '');
-   return Number.isFinite(time) ? {state: 'succeeded', finishedAt: new Date(time).toISOString()} : {state: 'idle'};
+   return Number.isFinite(time) ? {state: 'succeeded', finishedAt: new Date(time).toISOString(), scheduled} : {state: 'idle', scheduled};
   },
   async listSnapshots(folder, pattern) {
    if (!enabled) throw Error('ยังไม่ได้ตั้งค่าพื้นที่เก็บรายงานยอดขาย');

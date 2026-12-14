@@ -369,7 +369,7 @@ export async function handler(req,res){
     const data = await saleSuccessData(true);
     return reply(200, {loadedAt: data.loadedAt});
    }
-   return reply(200, await hostedReview.refresh());
+   return reply(200, await hostedReview.refreshScheduled());
   }
   catch (error) { return reply(502, {message: error.message || 'ดึงรายงานยอดขายไม่สำเร็จ'}); }
  }
