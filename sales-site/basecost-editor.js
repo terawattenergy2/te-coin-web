@@ -112,23 +112,24 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     if (!dirty && panel.open && catalog) fillPrice();
   }
 
-  let sourceRequest;
+  let sourceRequest, parsedSource;
   function loadSource() {
-    if (sourceRequest) return sourceRequest;
+    if (sourceRequest) return parsedSource;
     const request = getSource();
     sourceRequest = request;
-    request.then(async result => {
+    parsedSource = request.then(async result => {
       if (sourceRequest !== request) return;
       file = result;
       download.disabled = !file;
       sourceStatus.textContent = file ? 'ไฟล์ต้นฉบับ · ' + file.filename : 'ยังไม่มีไฟล์ Excel ต้นฉบับใน CRM';
       await parseSource(file, request);
+      return workbook;
     }).catch(error => {
       if (sourceRequest !== request) return;
       sourceRequest = undefined;
       sourceStatus.textContent = error.message;
     });
-    return request;
+    return parsedSource;
   }
 
   panel.ontoggle = () => { if (panel.open) { load(); loadSource(); } };
@@ -209,7 +210,8 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
       download.disabled = false;
       sourceStatus.textContent = 'เก็บไฟล์ต้นฉบับใน CRM แล้ว · ' + selected.name;
       source.reset();
-      await parseSource(file, sourceRequest);
+      parsedSource = parseSource(file, sourceRequest).then(() => workbook);
+      try { await parsedSource; } catch (error) { sourceRequest = undefined; throw error; }
     } catch (error) {
       if (token === epoch) sourceStatus.textContent = error.message;
     } finally {
@@ -229,7 +231,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
 
   return {load, loadSource, reset() {
     epoch++;
-    catalog = file = workbook = sourceRequest = undefined;
+    catalog = file = workbook = parsedSource = sourceRequest = undefined;
     dirty = false;
     panel.open = false;
     editor.reset();

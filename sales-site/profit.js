@@ -331,11 +331,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       return inputs;
     }
     try {
-      const [cashReport, salesReport, inputs, catalog, costs, rules, review] = await Promise.all([
-        readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(), commissionUI.readRules(), commissionUI.readReview(),
+      const [cashReport, salesReport, inputs, catalog, costs, rules, review, workbook] = await Promise.all([
+        readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(), commissionUI.readRules(), commissionUI.readReview(), baseCostEditor?.loadSource(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches, rules, ...review}));
+      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
       const allSalaryDocs = salesMonths.flatMap(key => costs.months[key]?.salary ?? [])
         .filter(doc => matchesDateRange(doc.date, from, to));
       const salaryDocs = scope ? allSalaryDocs.flatMap(doc => (doc.allocations ?? [])
@@ -356,7 +356,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       const cashMonths = months.map(key => {
         const input = inputs.get(key);
-        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, ...review});
+        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review});
         const excluded = new Set(input?.excludedExpenseNumbers ?? []);
         const expenses = (costs.months[key]?.expenses ?? []).filter(doc =>
           matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));

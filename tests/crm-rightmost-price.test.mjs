@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {priceSigSales} from '../sales-site/profit-pricing.mjs';
+
+const resi = {model:'Sensor', sku:'1', group:'Resi', cost:100, prices:{C2:[300000]}};
+const neo = {...resi, group:'Neo & Micro', cost:110, prices:{C1:[300000], B1:[300000]}};
+function price(products, options = {}, value = 3000) {
+  const row = [1,'RE','2026-11-25','','','','Sensor','Sigenergy','',1,'pcs',value,value];
+  return priceSigSales({rows:[row]}, '2026-11', {products, version:'v'}, options).commissionItems[0];
+}
+test('Neo M outranks Resi L and Neo J regardless of catalog order', () => {
+  for (const products of [[resi, neo],[neo, resi]]) {
+    const item = price(products);
+    assert.deepEqual(item.groupsAndLevels,['Neo & Micro · B1']);
+    assert.equal(item.unitCost,110);
+    assert.equal(item.commissionCents,3000);
+    assert.equal(item.needsReview,false);
+  }
+});
+test('when only Neo K matches, Resi L wins even at a lower rate', () => {
+  const workbook = new Map([[neo.group,{version:'v',products:new Map([['["1","sensor"]',{B1:{Dealer:[300000],KA:[320000]}}]])}]]);
+  assert.deepEqual(price([resi,neo],{workbook}).groupsAndLevels,['Resi · C2']);
+});
+test('same sheet ties, single match, missing price and manual decision', () => {
+  assert.deepEqual(price([neo]).groupsAndLevels,['Neo & Micro · B1']);
+  const item = price([resi]);
+  assert.equal(item.commissionCents,1500);
+  assert.equal(price([resi],{},2999).needsReview,true);
+  const decisions = new Map([[item.lineKey,{group:'Resi',level:'C2',reference:'QT'}]]);
+  assert.equal(price([resi,neo],{decisions}).commissionCents,1500);
+});

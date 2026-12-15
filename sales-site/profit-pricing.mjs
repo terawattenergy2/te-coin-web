@@ -1,3 +1,4 @@
+import {workbookPrices} from './basecost-workbook.mjs';
 import {quoteUnitPriceCents} from './quote-price.mjs';
 import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
@@ -90,7 +91,36 @@ function quoteTier(quotes, options, candidates, lookup) {
     method:levels.length ? 'Tier บนใบเสนอราคา' : 'ราคาต่อหน่วยบนใบเสนอราคา'} : null;
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
+// Original Excel columns, including gaps between customer groups.
+const tierColumns = {
+  Resi: {C1:'JK', C2:'L', B1:'NO', A1:'QRST', A2:'U'},
+  'Neo & Micro': {C1:'J', B1:'KM', A1:'O', A2:'P'},
+  'C&I Utility': {C1:'J', C2:'K', B1:'L', A1:'N', A2:'O'},
+};
+
+function rightmostMatches(matches, price, catalog, workbook) {
+  if (matches.length < 2) return matches;
+  const columns = matches.map(({product, level}) => {
+    const layout = tierColumns[product.group]?.[level];
+    if (!layout) return null;
+    const original = workbookPrices(workbook, catalog, product)?.[level];
+    const saved = product.customerPrices?.[level];
+    const names = Object.keys(original ?? {});
+    if (names.length === layout.length) {
+      const index = names.findLastIndex(name => (saved ?? original)[name]?.includes(price));
+      if (index >= 0) return layout[index];
+    }
+    // Legacy catalogs collapse equal prices within a tier.
+    const values = product.prices[level];
+    return values.length === layout.length && level !== 'A1'
+      ? layout[values.indexOf(price)] : layout.at(-1);
+  });
+  if (columns.includes(null)) return matches;
+  const last = columns.reduce((a, b) => a > b ? a : b);
+  return matches.filter((_, index) => columns[index] === last);
+}
+
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog);
   const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
   const resolveModel = (name, description) => {
@@ -144,8 +174,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } : null;
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
     const unitPrice = deposit ? depositPrice : hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
-    const priceMatches = options.flatMap(product => Object.entries(product.prices)
+    const allMatches = options.flatMap(product => Object.entries(product.prices)
       .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
+    const saved = decisions.get(lineKey);
+    const priceMatches = saved && options.some(p => p.group === saved.group)
+      ? allMatches : rightmostMatches(allMatches, unitPrice, catalog, workbook);
     const listedCosts = new Set(options.map(product => product.cost));
     const costs = listedCosts.size > 1 && priceMatches.length
       ? new Set(priceMatches.map(({product}) => product.cost)) : listedCosts;
@@ -167,7 +200,6 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const canPrice = deposit ? depositPrice != null : hasUnits;
     const needsReview = canPrice && Number.isFinite(net) && candidates.length > 0 &&
       (!priceMatches.length || matchingRates.size > 1 || costs.size > 1);
-    const saved = decisions.get(lineKey);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
       : quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
