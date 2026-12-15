@@ -357,12 +357,11 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       const cashMonths = months.map(key => {
         const input = inputs.get(key);
-        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review});
+        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review, includeDdp: true});
         const excluded = new Set(input?.excludedExpenseNumbers ?? []);
         const expenses = (costs.months[key]?.expenses ?? []).filter(doc =>
           matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
-        return {...input, ...priced, expenses: individual ? null : expenses,
-          includeImport: !individual && containsFullMonth(key, cashFrom, cashTo)};
+        return {...input, ...priced, expenses: individual ? null : expenses};
       });
       const result = calculateProfit(monthly, cashMonths);
       const issueRows = new Map();
@@ -412,9 +411,20 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       }
       const cash = $('profit-cash');
       cash.replaceChildren();
-      const amounts = row => [row.sales, row.commission, row.importCost, row.expenses].map(showMoney);
-      months.forEach((key, i) => appendRow(cash, [key, ...amounts(result.cash[i])]));
-      appendRow(cash, ['รวมช่วงที่เลือก', ...amounts(result.cashTotals)], true);
+      function cashRow(label, row, periods, total = false) {
+        const missing = periods.reduce((sum, period) => sum + period.ddpMissing, 0);
+        const partials = periods.map(period => period.matchedDdp).filter(Number.isSafeInteger);
+        const ddp = row.importCost ?? (partials.length ? sumKnown(partials) : null);
+        const tr = appendRow(cash, [label, ...[row.sales, row.commission, ddp, row.expenses].map(showMoney)], total);
+        if (missing) {
+          const note = document.createElement('small');
+          note.className = 'profit-base-note';
+          note.textContent = (ddp == null ? '' : 'ยอดบางส่วน · ') + 'รอตรวจ ' + missing.toLocaleString('th-TH') + ' รายการ';
+          tr.cells[3].append(note);
+        }
+      }
+      months.forEach((key, i) => cashRow(key, result.cash[i], [cashMonths[i]]));
+      cashRow('รวมช่วงที่เลือก', result.cashTotals, cashMonths, true);
       $('profit-cash-net').textContent = showMoney(result.cashNet);
       $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
         const item = document.createElement('li');
@@ -433,7 +443,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const notes = [];
       if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
         referenceCostLines.toLocaleString('th-TH') + ' รายการที่ขายก่อนวันที่ตารางมีผล');
-      if (individual) notes.push('D, F และ G เป็นค่าใช้จ่ายรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
+      if (individual) notes.push('D และ G เป็นค่าใช้จ่ายรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
       if (salaryPending) notes.push('มีเอกสารเงินเดือนที่ยังระบุผู้รับไม่ได้');
       if (salesMonths.some(key => !containsFullMonth(key, from, to)) ||
           months.some(key => !containsFullMonth(key, cashFrom, cashTo))) {

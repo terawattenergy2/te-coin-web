@@ -107,6 +107,8 @@ export async function readBaseCostWorkbook(content) {
     ]);
     const products = new Map();
     const models = new Map();
+    const ddp = new Map();
+    const hasDdp = normalize(header.H) === 'ddp thailand (thb)';
     let section = rows.get(8) ?? {};
     let warranty = false;
     for (const [rowNumber, row] of rows) {
@@ -114,6 +116,11 @@ export async function readBaseCostWorkbook(content) {
       const sku = normalize(row.D);
       const model = String(row.B ?? '').trim();
       if (sku && sku !== 'sku' && model && model.length <= 200) {
+        if (hasDdp) {
+          const cost = Number(row.H);
+          const valid = Number.isFinite(cost) && cost > 0 && (!ddp.has(sku) || ddp.get(sku) === cost);
+          ddp.set(sku, valid ? cost : null);
+        }
         models.set(sku, models.has(sku) && models.get(sku) !== model ? null : model);
       }
       if (ci) continue;
@@ -132,7 +139,7 @@ export async function readBaseCostWorkbook(content) {
       if (!products.has(key)) products.set(key, levels);
       else if (JSON.stringify(products.get(key)) !== JSON.stringify(levels)) products.set(key, null);
     }
-    result.set(group, {version, products, models});
+    result.set(group, {version, products, models, ddp});
   }));
   if (!result.size) throw Error('ไม่พบหัวตาราง BaseCost ที่รองรับใน Excel');
   return result;
@@ -154,4 +161,11 @@ export function workbookModel(workbook, catalog, product) {
 export function workbookPrices(workbook, catalog, product) {
   const sheet = workbook?.get(product.group);
   return sheet?.version === catalog.version ? sheet.products.get(productKey(product.sku, workbookModel(workbook, catalog, product))) : null;
+}
+
+export function workbookDdp(workbook, catalog, product) {
+  const sheet = workbook?.get(product.group);
+  const sku = normalize(product.sku);
+  if (!sheet?.models?.get(sku) || sheet.version !== catalog.version) return null;
+  return sheet.ddp?.get(sku) ?? null;
 }

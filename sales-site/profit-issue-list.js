@@ -54,7 +54,7 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
           const note = document.createElement('div');
           note.className = 'profit-issue-reason';
           const label = document.createElement('span');
-          label.textContent = kind === 'B' ? 'B · ต้นทุน' : 'C · คอมมิชชัน';
+          label.textContent = kind === 'B' ? 'B · ต้นทุน' : kind === 'F' ? 'F · ต้นทุนนำเข้า' : 'C · คอมมิชชัน';
           label.dataset.kind = kind;
           note.append(label, document.createTextNode(reason));
           product.append(note);

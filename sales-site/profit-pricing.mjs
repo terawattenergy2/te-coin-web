@@ -1,4 +1,4 @@
-import {workbookModel, workbookPrices} from './basecost-workbook.mjs';
+import {workbookDdp, workbookModel, workbookPrices} from './basecost-workbook.mjs';
 import {quoteUnitPriceCents} from './quote-price.mjs';
 import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
@@ -123,7 +123,7 @@ function rightmostMatches(matches, price, catalog, workbook) {
   return matches.filter((_, index) => columns[index] === last);
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, includeDdp = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog, workbook);
   const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
   const resolveModel = (name, description) => {
@@ -137,6 +137,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   const source = report?.meta?.source === 'invoices' ? 'invoices' : 'receipts';
   let sales = 0;
   let base = 0;
+  let ddpTotal = 0, ddpLines = 0, ddpMissing = 0;
   let commission = 0;
   let costLines = 0;
   let commissionLines = 0;
@@ -213,6 +214,22 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
     const costFor = cost => hasSoldUnits && !excludeCost && cost != null ? Math.round(cost * quantity * 100) : null;
+    if (includeDdp && !excludeCost) {
+      const matches = priceMatches.map(match => match.product)
+        .filter(product => !decision || product.group === decision.group);
+      const products = matches.length ? matches : options.filter(product => !decision || product.group === decision.group);
+      const amounts = new Set(products.map(product => workbookDdp(workbook, catalog, product)));
+      const lineCost = amounts.size === 1 ? costFor(amounts.values().next().value) : null;
+      if (lineCost == null) {
+        ddpMissing++;
+        const reason = !hasSoldUnits ? 'ตรวจจำนวนขายและยอดสุทธิ' : !products.length ? 'ยังจับคู่สินค้าไม่ได้'
+          : amounts.size > 1 ? 'พบต้นทุนหลายค่า' : 'ตรวจฉบับ ชีต SKU และราคา DDP Thailand (THB) ใน Excel';
+        issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'F', reason});
+      } else {
+        ddpTotal += lineCost;
+        ddpLines++;
+      }
+    }
     const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
     const rateKnown = canPrice && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
@@ -270,7 +287,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       ruleDate: rule?.effectiveFrom, issue: commissionIssue});
 
   }
-  return {sales: salesComplete ? sales : null, base: baseComplete ? base : null,
+  return {ddpCost: includeDdp && report && !ddpMissing ? ddpTotal : null,
+    matchedDdp: ddpLines ? ddpTotal : null, ddpMissing,
+    sales: salesComplete ? sales : null, base: baseComplete ? base : null,
     commission: commissionComplete ? commission : null,
     matchedBase: costLines ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
 }
