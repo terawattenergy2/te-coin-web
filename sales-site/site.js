@@ -102,7 +102,7 @@ const sellerReview = createSellerReview(payload => withLoading('seller', 'กำ
 const commissionUI = createCommissionUI({
   productOptions: {
     getProducts: async () => auditRows ?? (await json(await reportRequest('audit'))).rows,
-    getCatalog: async () => (await json(await reportRequest('profit-catalog'))).catalog,
+    getCatalog: () => profit.catalogForMapping(),
     getMappings: async () => (await json(await reportRequest('commission-products'))).mappings,
     saveMapping: async mapping => (await json(await reportRequest('save-commission-product', 'POST', undefined, mapping))).mapping,
   },

@@ -1,3 +1,4 @@
+import {workbookModel} from './basecost-workbook.mjs';
 import {createBaseCostEditor} from './basecost-editor.js';
 import {createProfitIssueList} from './profit-issue-list.js';
 import {createExpenseSummaryChart} from './expense-summary-chart.js';
@@ -615,6 +616,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   }
 
   const page = {
+    async catalogForMapping() {
+      const [catalog, workbook] = await Promise.all([getCatalog(), baseCostEditor?.loadSource()]);
+      return catalog && {...catalog, products: catalog.products.map(product => ({
+        ...product, displayName: workbookModel(workbook, catalog, product),
+      }))};
+    },
     showCompanyExpenses(view) {
       const summary = view === 'summary';
       $('expense-summary-panel').hidden = !summary;

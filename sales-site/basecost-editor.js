@@ -1,4 +1,4 @@
-import {readBaseCostWorkbook, workbookPrices} from './basecost-workbook.mjs';
+import {readBaseCostWorkbook, workbookModel, workbookPrices} from './basecost-workbook.mjs';
 import {priceTierLabels, separateCustomerGroups} from './commission-tier-labels.mjs';
 import {commissionGroups, commissionLevels} from './commission-rules.mjs';
 
@@ -40,13 +40,14 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     return label;
   }
 
+  const displayName = product => workbookModel(workbook, catalog, product);
   function fillPrice() {
     const product = model.value === '' ? null : catalog?.products[Number(model.value)];
     dirty = false;
     fields.hidden = !product;
     save.disabled = !product;
     if (!product) return;
-    $('basecost-selected-model').textContent = product.model + (product.sku ? ' · SKU ' + product.sku : '');
+    $('basecost-selected-model').textContent = displayName(product) + (product.sku ? ' · SKU ' + product.sku : '');
     editor.elements.cost.value = product.cost;
     tierFields.replaceChildren();
     priceInputs = [];
@@ -80,8 +81,8 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     const selected = model.value;
     const choices = [];
     for (const [index, product] of (catalog?.products ?? []).entries()) {
-      if (product.group === sheet.value && [product.model, product.sku].some(value => String(value ?? '').toLowerCase().includes(query))) {
-        choices.push(new Option(product.model + (product.sku ? ' · ' + product.sku : ''), String(index)));
+      if (product.group === sheet.value && [displayName(product), product.model, product.sku].some(value => String(value ?? '').toLowerCase().includes(query))) {
+        choices.push(new Option(displayName(product) + (product.sku ? ' · ' + product.sku : ''), String(index)));
       }
     }
     model.replaceChildren(new Option(choices.length ? 'เลือกรุ่นสินค้า' : 'ไม่พบรุ่นสินค้า', ''), ...choices);
@@ -109,7 +110,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     const parsed = sourceFile ? await readBaseCostWorkbook(sourceFile.content) : undefined;
     if (sourceRequest !== request) return;
     workbook = parsed;
-    if (!dirty && panel.open && catalog) fillPrice();
+    if (!dirty && panel.open && catalog) showProducts();
   }
 
   let sourceRequest, parsedSource;
@@ -181,7 +182,7 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
       if (token !== epoch) return;
       catalog = result;
       fillPrice();
-      status.textContent = 'บันทึกราคาของ ' + before.model + ' แล้ว';
+      status.textContent = 'บันทึกราคาของ ' + displayName(before) + ' แล้ว';
     } catch (error) {
       if (token === epoch) status.textContent = error.message;
     } finally {
@@ -202,16 +203,22 @@ export function createBaseCostEditor({getCatalog, saveCatalog, getSource, saveSo
     try {
       const bytes = new Uint8Array(await selected.arrayBuffer());
       const content = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+      const parsed = await readBaseCostWorkbook(content);
+      if (token !== epoch) return;
       await saveSource({filename: selected.name, content});
       if (token !== epoch) return;
       file = {filename: selected.name, content};
       sourceRequest = Promise.resolve(file);
-      workbook = undefined;
+      workbook = parsed;
       download.disabled = false;
       sourceStatus.textContent = 'เก็บไฟล์ต้นฉบับใน CRM แล้ว · ' + selected.name;
       source.reset();
-      parsedSource = parseSource(file, sourceRequest).then(() => workbook);
-      try { await parsedSource; } catch (error) { sourceRequest = undefined; throw error; }
+      parsedSource = Promise.resolve(parsed);
+      if (catalog && panel.open) {
+        if (!dirty) showProducts();
+        const count = catalog.products.filter(p => displayName(p) !== p.model).length;
+        sourceStatus.textContent += ' · ใช้ชื่อจาก Excel แทนชื่อเดิม ' + count + ' รุ่น';
+      }
     } catch (error) {
       if (token === epoch) sourceStatus.textContent = error.message;
     } finally {

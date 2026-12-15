@@ -1,4 +1,5 @@
 const layouts = {
+  'C&I Utility': {},
   Resi: {
     C1: [['J', 'Gold (TIER 2)', /^Gold\b/i], ['K', 'Silver Dealer (TIER 2)', /^Silver\b/i]],
     B1: [['N', 'New Dealer / KA', /^New Dealer.*KA Price/i], ['O', 'Installer', /^Installer Price/i]],
@@ -97,17 +98,25 @@ export async function readBaseCostWorkbook(content) {
         return [cell.getAttribute('r').replace(/\d+$/, ''), value];
       })),
     ]));
-    const version = String(rows.get(3)?.A ?? '').match(/\bRef\.\s*(\d{8})\b/i)?.[1];
-    const header = rows.get(7);
-    if (!version || normalize(header?.B) !== 'model' || normalize(header?.D) !== 'sku') return;
+    const ci = group === 'C&I Utility';
+    const version = String((ci ? rows.get(2)?.B : rows.get(3)?.A) ?? '').match(/\bRef\.\s*(\d{8})\b/i)?.[1];
+    const header = rows.get(ci ? 6 : 7);
+    if (!version || normalize(header?.B) !== (ci ? 'product model' : 'model') || normalize(header?.D) !== 'sku') return;
     const columns = Object.entries(layout).map(([level, definitions]) => [level,
       definitions.filter(([column, , pattern, row = 7]) => pattern.test(normalize(rows.get(row)?.[column]))),
     ]);
     const products = new Map();
+    const models = new Map();
     let section = rows.get(8) ?? {};
     let warranty = false;
     for (const [rowNumber, row] of rows) {
-      if (rowNumber < 9) continue;
+      if (rowNumber < (ci ? 8 : 9)) continue;
+      const sku = normalize(row.D);
+      const model = String(row.B ?? '').trim();
+      if (sku && sku !== 'sku' && model && model.length <= 200) {
+        models.set(sku, models.has(sku) && models.get(sku) !== model ? null : model);
+      }
+      if (ci) continue;
       if (!row.B && /^new dealer \+/i.test(normalize(row.Q))) section = row;
       if (normalize(row.B) === 'model' && normalize(row.D) === 'sku') warranty = true;
       if (!row.B || !row.D || warranty) continue;
@@ -123,13 +132,26 @@ export async function readBaseCostWorkbook(content) {
       if (!products.has(key)) products.set(key, levels);
       else if (JSON.stringify(products.get(key)) !== JSON.stringify(levels)) products.set(key, null);
     }
-    result.set(group, {version, products});
+    result.set(group, {version, products, models});
   }));
   if (!result.size) throw Error('ไม่พบหัวตาราง BaseCost ที่รองรับใน Excel');
   return result;
 }
 
+// Use the uploaded name while keeping the original key for historical CRM mappings.
+export function workbookModel(workbook, catalog, product) {
+  const sheet = workbook?.get(product.group);
+  if (!sheet?.models || sheet.version !== catalog.version) return product.model;
+  const sku = normalize(product.sku);
+  const name = sheet.models.get(sku);
+  if (!name || name === product.model) return product.model;
+  const ambiguous = catalog.products.some(other => other !== product && other.group === product.group &&
+    (normalize(other.sku) === sku || normalize(other.model) === normalize(name) ||
+      normalize(sheet.models.get(normalize(other.sku))) === normalize(name)));
+  return ambiguous ? product.model : name;
+}
+
 export function workbookPrices(workbook, catalog, product) {
   const sheet = workbook?.get(product.group);
-  return sheet?.version === catalog.version ? sheet.products.get(productKey(product.sku, product.model)) : null;
+  return sheet?.version === catalog.version ? sheet.products.get(productKey(product.sku, workbookModel(workbook, catalog, product))) : null;
 }

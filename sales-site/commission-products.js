@@ -40,19 +40,21 @@ export function createCommissionProducts({getProducts, getCatalog, getMappings, 
     name.value = visible.some(item => item.name === selected) ? selected : '';
   }
 
+  const displayModel = (group, value) => catalog.find(p => p.group === group && p.model === value)?.displayName ?? value;
+
   function showModels(selected = model.value) {
     const query = key(modelSearch.value);
     const matches = catalog.filter(product => product.group === sheet.value &&
-      key([product.model, product.sku].join(' ')).includes(query));
+      key([product.displayName, product.model, product.sku].join(' ')).includes(query));
     model.replaceChildren(new Option('เลือกรุ่น BaseCost', ''), ...[...new Set(matches.map(product => product.model))]
-      .map(value => new Option(value)));
+      .map(value => new Option(displayModel(sheet.value, value), value)));
     model.value = matches.some(product => product.model === selected) ? selected : '';
     save.disabled = !(name.value && sheet.value && model.value);
   }
 
   function showMapping() {
     const existing = mappings?.get(key(name.value));
-    current.textContent = existing ? 'จับคู่ไว้แล้ว · ' + existing.group + ' · ' + existing.model : '';
+    current.textContent = existing ? 'จับคู่ไว้แล้ว · ' + existing.group + ' · ' + displayModel(existing.group, existing.model) : '';
     sheet.value = existing?.group ?? '';
     modelSearch.value = '';
     showModels(existing?.model ?? '');

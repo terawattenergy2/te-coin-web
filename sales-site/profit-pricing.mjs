@@ -1,4 +1,4 @@
-import {workbookPrices} from './basecost-workbook.mjs';
+import {workbookModel, workbookPrices} from './basecost-workbook.mjs';
 import {quoteUnitPriceCents} from './quote-price.mjs';
 import {modelDescriptions, modelsWithoutDdp} from './basecost-model-reference.mjs';
 import {matchesDateRange} from './date-range.mjs';
@@ -32,11 +32,14 @@ function oneModel(candidates) {
   return new Set(matches.map(product => key(product.model))).size === 1 ? matches : [];
 }
 
-function buildModelLookup(catalog) {
+function buildModelLookup(catalog, workbook) {
   const exact = new Map();
   const variants = new Map();
   const neoControllers = new Map();
   for (const product of catalog?.products ?? []) {
+    const name = workbookModel(workbook, catalog, product);
+    addCandidate(exact, key(name), product);
+    addCandidate(variants, compactKey(name), product);
     addCandidate(exact, key(product.model), product);
     addCandidate(variants, compactKey(product.model), product);
     const controller = product.group === 'Neo & Micro' ? neoControllerKey(key(product.model)) : undefined;
@@ -121,7 +124,7 @@ function rightmostMatches(matches, price, catalog, workbook) {
 }
 
 export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
-  const lookup = buildModelLookup(catalog);
+  const lookup = buildModelLookup(catalog, workbook);
   const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
   const resolveModel = (name, description) => {
     const mapping = mappedProduct(name);
@@ -154,7 +157,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
     const options = resolveModel(model, description);
-    const matchedModel = options[0] && key(options[0].model) !== key(model) ? options[0].model : '';
+    const currentName = options[0] && workbookModel(workbook, catalog, options[0]);
+    const matchedModel = currentName && key(currentName) !== key(model) ? currentName : '';
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
     const charge = row[21];
     const deposit = charge === 'เงินมัดจำ';
