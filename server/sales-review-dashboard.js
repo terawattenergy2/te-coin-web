@@ -418,7 +418,7 @@
   }
 
   let includeVat = false;
-  let grossByRow;
+  let grossDocuments, grossLines;
   const bangkokMonth = () => new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
   }).format(new Date());
@@ -432,27 +432,38 @@
   }
 
   function grossSales(rows) {
-    if (!grossByRow) {
-      grossByRow = new Map();
-      const documents = new Map((DATA.receiptTotals ?? []).map(row => [row[0], row[14]]));
-      for (const [id, lines] of groupReceiptRows(R.filter(row => !row[14]), row => row[0])) {
-        const gross = documents.get(id);
-        if (!Number.isFinite(gross) || lines.some(row => !Number.isFinite(value(row)))) continue;
-        const total = lines.reduce((sum, row) => sum + cents(value(row)), 0);
-        const grossCents = cents(gross);
-        if (total === 0 && grossCents !== 0 && lines.length !== 1) continue;
-        let accrued = 0;
-        let allocated = 0;
-        for (const row of lines) {
-          accrued += cents(value(row));
-          const share = total ? Math.round(grossCents * (accrued / total)) : grossCents;
-          grossByRow.set(row, share - allocated);
-          allocated = share;
-        }
+    if (!grossDocuments) {
+      grossDocuments = new Map((DATA.receiptTotals ?? []).map(row => [row[0], row[14]]));
+      grossLines = groupReceiptRows(R.filter(row => !row[14]), row => row[0]);
+    }
+    let result = 0;
+    for (const [id, selected] of groupReceiptRows(rows.filter(row => !row[14]), row => row[0])) {
+      const gross = grossDocuments.get(id);
+      const lines = grossLines.get(id);
+      if (!Number.isFinite(gross) || !lines) return null;
+      const grossCents = cents(gross);
+      // A complete document needs no product allocation, even for batch receipts.
+      if (selected.length === lines.length) {
+        result += grossCents;
+        continue;
+      }
+      // Only product subsets need allocation. Keep rounding stable across filters.
+      const chosen = new Set(selected);
+      const total = lines.reduce((sum, row) => sum + cents(value(row) ?? 0), 0);
+      if (selected.some(row => !Number.isFinite(value(row))) ||
+          (total === 0 && grossCents !== 0)) return null;
+      if (lines.some(row => !Number.isFinite(value(row))) &&
+          (!Number.isFinite(lines[0][16]) || cents(lines[0][16]) !== total)) return null;
+      let accrued = 0;
+      let allocated = 0;
+      for (const row of lines) {
+        accrued += cents(value(row) ?? 0);
+        const share = total ? Math.round(grossCents * (accrued / total)) : 0;
+        if (chosen.has(row)) result += share - allocated;
+        allocated = share;
       }
     }
-    if (rows.some(row => !grossByRow.has(row))) return null;
-    return rows.reduce((sum, row) => sum + grossByRow.get(row), 0) / 100;
+    return result / 100;
   }
 
   function comparisonMetrics(dimension, byGroup) {
@@ -593,7 +604,7 @@
     const dated = filtered.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) && Number.isFinite(Date.parse(row[2])));
     const recovered = receiptSummary(filtered.filter(row => row[22]));
     $('dashboardMissing').textContent = [
-      known.length !== filtered.length ? `${num(filtered.length - known.length)} รายการรอตรวจยอด` : '',
+      known.length !== filtered.length ? `${num(filtered.length - known.length)} รายการรอตรวจการปันยอดก่อน VAT ลงสินค้า` : '',
       recovered.count ? `ยอดจากสินค้าบนใบกำกับอ้างอิง ${money(recovered.total)} บาท · ${num(recovered.count)} ใบเสร็จ` : '',
     ].filter(Boolean).join(' · ');
 
@@ -620,7 +631,7 @@
       (index === 0 ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
         '" aria-label="รวม VAT" title="สลับยอดรวม VAT"><span aria-hidden="true">%</span> VAT</button>' : '') +
       '</div><strong>' + (amount == null ? 'รอข้อมูล' : money(amount)) + '</strong><small class="dashboard-kpi-period">' +
-      E(index === 0 && includeVat && total == null ? 'รอข้อมูลยอดรวม VAT จากเอกสาร' : period) + '</small></article>').join('');
+      E(index === 0 && includeVat && total == null ? 'ตรวจยอดเอกสารหรือการปันยอดตามตัวกรองสินค้า' : period) + '</small></article>').join('');
     $('dashboardVat').onclick = () => {
       includeVat = !includeVat;
       render();

@@ -71,6 +71,16 @@ export function receiptNetBeforeVat(doc) {
  return taxable > 0 && taxable < base ? taxable : base;
 }
 
+// Keep missing flags distinct from an explicit unchecked VAT box.
+export function flowDocumentTotal(doc, base = receiptNetBeforeVat(doc)) {
+ const flag = String(doc.isVat).trim().toLowerCase();
+ const gross = amount(doc.grandTotal);
+ if (flag === 'false' || flag === '0') return base ?? gross;
+ if (gross != null) return gross;
+ const vat = amount(doc.vatAmount);
+ return base == null || vat == null ? null : (Math.round(base * 100) + Math.round(vat * 100)) / 100;
+}
+
 function integerParts(value) {
  const [, digits, fraction = '', exponent = '0'] = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value).trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '').replace(/^\./, '0.'));
  return [BigInt(digits + fraction), fraction.length - Number(exponent)];
@@ -232,7 +242,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    String(doc.projectName ?? '').trim(),
    [...new Set(String(doc.reference ?? '').toUpperCase().match(/\bINV[0-9]+\b/g) ?? [])],
    String(doc.contactId ?? ''),
-   amount(doc.grandTotal),
+   flowDocumentTotal(doc, base),
   ]);
   if (allocated[0] != null) reconciled++;
   if (date && doc.items.length) {
