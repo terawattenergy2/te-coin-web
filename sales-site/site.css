@@ -395,6 +395,19 @@ body.dashboard-detail-open #report::after {
 .commission-page { margin: 10px 0 0; }
 .profit-card-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .profit-card-heading button { background: #eaf2fb; color: #174981; font-size: .85rem; }
+#commission-cost-confirmation {
+  position: fixed;
+  z-index: 20;
+  bottom: 1rem;
+  right: 1rem;
+  max-width: calc(100vw - 2rem);
+  padding: .75rem 1rem;
+  border: 1px solid #9ac8ae;
+  border-radius: .6rem;
+  background: #eaf8ef;
+  color: #145535;
+  box-shadow: 0 4px 16px #142e4026;
+}
 #commission-detail td:last-child { min-width: 12rem; }
 #commission-detail :is([data-tier-editor], .cost-version-editor) { display: grid; gap: 6px; margin-top: 6px; }
 #commission-detail :is([data-tier-editor], .cost-version-editor) select { font: inherit; min-height: 40px; }

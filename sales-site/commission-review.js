@@ -2,7 +2,7 @@ import {priceTierLabels} from './commission-tier-labels.mjs';
 
 const tierName = ({group, level}) => priceTierLabels[group]?.[level] ?? level;
 
-export function createCommissionReview({getDecisions, checkQuotes, saveDecision, onResolution}) {
+export function createCommissionReview({getDecisions, checkQuotes, saveDecision, onCostConfirmed, onResolution}) {
   let epoch = 0;
   let decisionsRequest;
   const quotesByDocument = new Map();
@@ -71,7 +71,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     const confirmed = item.costConfirmation;
     select.value = confirmed?.choice ?? '';
     reference.value = confirmed?.reference ?? '';
-    if (confirmed) status.textContent = 'ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
+    if (confirmed) status.textContent = '✓ ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
     const buttonLabel = confirmed ? 'บันทึกการแก้ไข DDP Thailand (บาท)' : 'ยืนยัน DDP Thailand (บาท)';
     save.textContent = buttonLabel;
     form.append(select, reference, save, status);
@@ -86,6 +86,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
         const saved = await saveDecision({key:item.lineKey, choice:select.value, reference:reference.value.trim()});
         if (version !== epoch) return;
         decisions.set(saved.key, saved);
+        onCostConfirmed(form);
         onResolution();
       } catch (error) {
         if (version === epoch) status.textContent = error.message;

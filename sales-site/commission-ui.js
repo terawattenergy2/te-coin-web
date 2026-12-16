@@ -9,7 +9,18 @@ const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : 
 const percentage = rate => money(rate) + '%';
 
 export function createCommissionUI({getRules, saveRule, sellerName, productOptions, ...reviewOptions}) {
-  const review = createCommissionReview(reviewOptions);
+  const confirmation = $('commission-cost-confirmation');
+  let confirmationTimer;
+  const review = createCommissionReview({...reviewOptions, onCostConfirmed(form) {
+    if (dialog.open && dialog.contains(form)) dialog.close();
+    clearTimeout(confirmationTimer);
+    confirmation.hidden = false;
+    confirmation.textContent = '✓ ยืนยัน DDP Thailand (บาท) แล้ว';
+    confirmationTimer = setTimeout(() => {
+      confirmation.hidden = true;
+      confirmation.textContent = '';
+    }, 5000);
+  }});
   const products = productOptions && createCommissionProducts({...productOptions, onResolution: reviewOptions.onResolution});
   const admin = $('commission-rules-form');
   const version = $('commission-rule-version');
@@ -287,6 +298,9 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   function reset() {
     epoch++;
     review.reset();
+    clearTimeout(confirmationTimer);
+    confirmation.hidden = true;
+    confirmation.textContent = '';
     products?.reset();
     reports = mode = selectedLine = undefined;
     rulesRequest = undefined;
