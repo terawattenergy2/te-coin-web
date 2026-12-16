@@ -1,14 +1,19 @@
 import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
+const validPriceProduct = product => product && typeof product.model === 'string' && product.model.trim() &&
+  product.model.length <= 200 && ['Resi', 'Neo & Micro', 'C&I Utility'].includes(product.group) && product.prices &&
+  Object.entries(product.prices).every(([level, prices]) => /^(C1|C2|B1|A1|A2)$/.test(level) &&
+    Array.isArray(prices) && prices.length <= 12 && prices.every(price => Number.isSafeInteger(price) && price > 0));
+
 export function parseProfitCatalog(value) {
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(value?.effectiveFrom ?? '') || !/^\d{8}$/.test(value?.version ?? '') ||
     !Array.isArray(value.products) || !value.products.length || value.products.length > 1000) return null;
-  return value.products.every(product => product && typeof product.model === 'string' && product.model.trim() &&
-    product.model.length <= 200 && ['Resi', 'Neo & Micro', 'C&I Utility'].includes(product.group) &&
-    Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000 && product.prices &&
-    Object.entries(product.prices).every(([level, prices]) => /^(C1|C2|B1|A1|A2)$/.test(level) &&
-      Array.isArray(prices) && prices.length <= 12 && prices.every(price => Number.isSafeInteger(price) && price > 0))) ? value : null;
+  if (value.historicalPrices !== undefined && (!Array.isArray(value.historicalPrices) ||
+    value.historicalPrices.length > 1000 || !value.historicalPrices.every(product =>
+      validPriceProduct(product) && ['Q3 (เก่า)', 'Q3 (ล่าสุด)'].includes(product.revision)))) return null;
+  return value.products.every(product => validPriceProduct(product) &&
+    Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000) ? value : null;
 }
 
 const isSig = value => /\bBU[\s_-]*SIG\b/i.test(String(value ?? '').replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, ''));

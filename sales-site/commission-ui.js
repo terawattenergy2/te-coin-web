@@ -231,6 +231,12 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       for (const value of values) row.insertCell().append(value);
       const cell = row.insertCell();
       cell.append(review.action(item));
+      for (const evidence of item.priceEvidence ?? []) {
+        const note = document.createElement('div');
+        note.className = 'table-secondary';
+        note.textContent = evidence;
+        cell.append(note);
+      }
       if (products && item.model && item.needsProductMapping) {
         const match = document.createElement('button');
         match.type = 'button';

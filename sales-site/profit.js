@@ -498,13 +498,18 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const file = $('profit-catalog-file').files[0];
       if (!file || file.size > 150000) throw Error('กรุณาเลือกไฟล์ JSON ขนาดไม่เกิน 150 KB');
       const catalog = JSON.parse(await file.text());
-      catalog.effectiveFrom = $('profit-catalog-date').value;
-      const saved = await saveCatalog(catalog);
+      const historical = !catalog.products && Array.isArray(catalog.historicalPrices);
+      const current = await getCatalog();
+      if (historical && !current) throw Error('ต้องมีตารางราคา BaseCost ปัจจุบันก่อนนำเข้าราคาอ้างอิง Q3');
+      const draft = historical ? {...current, historicalPrices: catalog.historicalPrices} :
+        {...catalog, effectiveFrom: $('profit-catalog-date').value,
+          historicalPrices: catalog.historicalPrices ?? current?.historicalPrices};
+      const saved = await saveCatalog(draft);
       if (version !== generation) return;
       catalogRequest = Promise.resolve(saved);
       catalogForm.reset();
       if ($('basecost-panel').open) baseCostEditor?.load();
-      catalogStatus.textContent = 'นำเข้าตารางราคา ' + saved.version + ' แล้ว · ' + saved.products.length + ' รายการ';
+      catalogStatus.textContent = historical ? 'นำเข้าราคาอ้างอิง Q3 แล้ว · ' + saved.historicalPrices.length + ' รายการ' : 'นำเข้าตารางราคา ' + saved.version + ' แล้ว · ' + saved.products.length + ' รายการ';
     } catch (error) {
       if (version === generation) catalogStatus.textContent = error.message;
     } finally {

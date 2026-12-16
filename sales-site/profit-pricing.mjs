@@ -125,6 +125,7 @@ function rightmostMatches(matches, price, catalog, workbook) {
 
 export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, includeDdp = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog, workbook);
+  const historicalLookup = buildModelLookup({products: catalog?.historicalPrices ?? []});
   const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
   const resolveModel = (name, description) => {
     const mapping = mappedProduct(name);
@@ -182,11 +183,17 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const allMatches = options.flatMap(product => Object.entries(product.prices)
       .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
     const saved = decisions.get(lineKey);
-    const priceMatches = saved && options.some(p => p.group === saved.group)
+    const currentMatches = saved && options.some(p => p.group === saved.group)
       ? allMatches : rightmostMatches(allMatches, unitPrice, catalog, workbook);
+    const historicalOptions = currentMatches.length || unitPrice == null ? [] :
+      historicalLookup(mapping?.model ?? model, description).filter(product => !mapping || product.group === mapping.group);
+    const historicalMatches = historicalOptions.flatMap(product => Object.entries(product.prices)
+      .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
+    const priceMatches = currentMatches.length ? currentMatches : historicalMatches;
+    const historicalConflict = new Set(historicalMatches.map(({product, level}) => product.group + ':' + level)).size > 1;
     const listedCosts = new Set(options.map(product => product.cost));
-    const costs = listedCosts.size > 1 && priceMatches.length
-      ? new Set(priceMatches.map(({product}) => product.cost)) : listedCosts;
+    const costs = listedCosts.size > 1 && currentMatches.length
+      ? new Set(currentMatches.map(({product}) => product.cost)) : listedCosts;
     const rule = commissionRuleForDate(date, rules);
     const rateOptions = pairs => [...new Map((rule ? pairs.map(({product, level}) =>
       ({group: product.group, level, ...commissionRate(rule, product.group, level, date)}))
@@ -194,9 +201,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       .map(match => [match.group + ':' + match.level, match])).values()];
     const exactRates = rateOptions(priceMatches);
     const configuredRates = rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
-    const candidates = costs.size > 1 || !priceMatches.length ? configuredRates : exactRates;
+    const candidates = historicalMatches.length ? exactRates : costs.size > 1 || !priceMatches.length ? configuredRates : exactRates;
     const uniqueSheetCost = group => {
-      const pricedProducts = priceMatches.filter(({product}) => product.group === group).map(({product}) => product);
+      const pricedProducts = currentMatches.filter(({product}) => product.group === group).map(({product}) => product);
       const sheetProducts = pricedProducts.length ? pricedProducts : options.filter(product => product.group === group);
       const sheetCosts = new Set(sheetProducts.map(product => product.cost));
       return sheetCosts.size === 1 ? sheetCosts.values().next().value : null;
@@ -204,18 +211,18 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const matchingRates = new Set(exactRates.map(match => match.rate));
     const canPrice = deposit ? depositPrice != null : hasUnits;
     const needsReview = canPrice && Number.isFinite(net) && candidates.length > 0 &&
-      (!priceMatches.length || matchingRates.size > 1 || costs.size > 1);
+      (!priceMatches.length || historicalConflict || matchingRates.size > 1 || costs.size > 1);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
-      : quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
-    const selectedCost = decision ? uniqueSheetCost(decision.group) : null;
+      : !historicalMatches.length && quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
+    const selectedCost = decision && !historicalMatches.length ? uniqueSheetCost(decision.group) : null;
     const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
     const costFor = cost => hasSoldUnits && !excludeCost && cost != null ? Math.round(cost * quantity * 100) : null;
     if (includeDdp && !excludeCost) {
-      const matches = priceMatches.map(match => match.product)
+      const matches = currentMatches.map(match => match.product)
         .filter(product => !decision || product.group === decision.group);
       const products = matches.length ? matches : options.filter(product => !decision || product.group === decision.group);
       const amounts = new Set(products.map(product => workbookDdp(workbook, catalog, product)));
@@ -232,7 +239,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     }
     const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
-    const rateKnown = canPrice && (matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
+    const rateKnown = canPrice && (!historicalConflict && matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
     if (excludeCost) {
       baseIssue = deposit ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
@@ -265,14 +272,15 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       commissionComplete = false;
       commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
-        : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
+        : !options.length && !historicalMatches.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
         : deposit && !canPrice ? 'รับมัดจำก่อน · รอราคาต่อหน่วยจากใบเสนอราคา'
         : !hasUnits && !deposit ? 'ยังยืนยันจำนวนขายไม่ได้'
         : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
+        : historicalConflict ? 'ราคา Q3 ตรงกับหลายระดับราคา กรุณายืนยันจากเอกสาร'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
-      if (options.length && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
+      if ((options.length || historicalMatches.length) && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
@@ -284,6 +292,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(priceMatches.map(({product, level}) => product.group + ' · ' + level))],
       rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
+      priceEvidence: [...new Set(historicalMatches
+        .filter(match => !decision || match.product.group === decision.group && match.level === decision.level)
+        .map(({product, level}) => product.revision + ' · ' + product.group + ' · ' + level))],
       ruleDate: rule?.effectiveFrom, issue: commissionIssue});
 
   }
