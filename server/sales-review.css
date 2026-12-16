@@ -120,7 +120,7 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .crm-dashboard-view .dashboard-filters { display: block; margin-bottom: 12px; }
 .dashboard-filters .card { margin-top: 10px; }
 .crm-dashboard-view .sales-dashboard-disclosure { border: 0; padding: 0; background: transparent; }
-.crm-dashboard-view .metrics, .crm-dashboard-view #warning { display: none; }
+.crm-dashboard-view .metrics, .crm-sales-view .metrics, .crm-dashboard-view #warning { display: none; }
 @media (max-width: 760px) {
   .dashboard-grid { grid-template-columns: minmax(0,1fr); }
   .dashboard-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }

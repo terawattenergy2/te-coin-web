@@ -51,11 +51,7 @@
       segment?.main === 'Resi' ? 'Residential' : segment?.main === 'C&I' ? 'C&I' :
       /\butility(?:[- ]scale)?\b/.test(description) ? 'Utility' : /\bc\s*&\s*i\b/.test(description) ? 'C&I' :
       /\bresidential\b/.test(description) || sig && /\b(?:neo|hybrid|sigenstor|sigenmicro)\b/.test(name) ? 'Residential' : 'ยังไม่ระบุ';
-    const neoBattery = segment?.group === 'SigenStor Neo Battery' || /^sigenstor\s+neo\s+bat[ -]*\d/.test(name);
-    const storBattery = segment?.group === 'SigenStor Battery' || /^sigenstor\s+bat[ -]*\d/.test(name);
-    const tag = sig && grouping === 'Residential' && neoBattery ? 'BAT (Neo)' :
-      sig && grouping === 'Residential' && storBattery ? 'BAT (Stor)' :
-      sig && /\bneo\b/.test(name) ? 'Neo' :
+    const tag = sig && /\bneo\b/.test(name) ? 'Neo' :
       sig && /\bhybrid\b/.test(name) ? 'Hybrid' :
       sig && /\bsigenstor\b/.test(name) ? 'Stor' :
       sig && /\bsigenmicro\b/.test(name) ? 'Micro' : segment?.group || row[8] || 'ยังไม่ระบุ';
@@ -600,28 +596,7 @@
     renderComparison();
   };
 
-  function render() {
-    if (!disclosure.open) return;
-    if (filterSummary.isConnected) renderFilterSummary();
-    updateComparison();
-    const known = filtered.filter(row => value(row) != null);
-    const dated = filtered.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) && Number.isFinite(Date.parse(row[2])));
-    const recovered = receiptSummary(filtered.filter(row => row[22]));
-    $('dashboardMissing').textContent = [
-      known.length !== filtered.length ? `${num(filtered.length - known.length)} รายการรอตรวจการปันยอดก่อน VAT ลงสินค้า` : '',
-      recovered.count ? `ยอดจากสินค้าบนใบกำกับอ้างอิง ${money(recovered.total)} บาท · ${num(recovered.count)} ใบเสร็จ` : '',
-    ].filter(Boolean).join(' · ');
-
-    const byPeriod = new Map();
-    for (const row of dated) {
-      const key = row[2].slice(0, 7);
-      if (!byPeriod.has(key)) byPeriod.set(key, []);
-      byPeriod.get(key).push(row);
-    }
-    receiptGroups.trend = byPeriod;
-    const periods = [...byPeriod.keys()].sort().reverse();
-    const periodLabel = 'เดือน';
-    const values = periods.map(key => [key, receiptSummary(byPeriod.get(key)).total]);
+  function renderKpis(dated) {
     const month = bangkokMonth();
     const {firstMonth, lastMonth, six, current} = salesWindows(dated, month);
     const total = includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
@@ -641,6 +616,33 @@
       render();
       $('dashboardVat').focus();
     };
+    return kpis;
+  }
+
+  function render() {
+    if (!disclosure.open && !document.body.classList.contains('crm-sales-view')) return;
+    const dated = filtered.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) && Number.isFinite(Date.parse(row[2])));
+    const kpis = renderKpis(dated);
+    if (!disclosure.open) return;
+    if (filterSummary.isConnected) renderFilterSummary();
+    updateComparison();
+    const known = filtered.filter(row => value(row) != null);
+    const recovered = receiptSummary(filtered.filter(row => row[22]));
+    $('dashboardMissing').textContent = [
+      known.length !== filtered.length ? `${num(filtered.length - known.length)} รายการรอตรวจการปันยอดก่อน VAT ลงสินค้า` : '',
+      recovered.count ? `ยอดจากสินค้าบนใบกำกับอ้างอิง ${money(recovered.total)} บาท · ${num(recovered.count)} ใบเสร็จ` : '',
+    ].filter(Boolean).join(' · ');
+
+    const byPeriod = new Map();
+    for (const row of dated) {
+      const key = row[2].slice(0, 7);
+      if (!byPeriod.has(key)) byPeriod.set(key, []);
+      byPeriod.get(key).push(row);
+    }
+    receiptGroups.trend = byPeriod;
+    const periods = [...byPeriod.keys()].sort().reverse();
+    const periodLabel = 'เดือน';
+    const values = periods.map(key => [key, receiptSummary(byPeriod.get(key)).total]);
     $('dashboardTrend').innerHTML = trend(values);
     const trendScroll = $('dashboardTrend').querySelector('.dashboard-trend-scroll');
     if (trendScroll) trendScroll.scrollLeft = trendScroll.scrollWidth;
@@ -718,6 +720,8 @@
     filters.before(filterDisclosure);
     const reportMain = filters.parentElement;
     const reportHeader = document.querySelector('header');
+    const salesMetrics = reportMain.querySelector('.metrics');
+    const cards = $('dashboardKpis');
     function reportHeight() {
       if (!document.body.classList.contains('crm-dashboard-view') || detailDialog.open) return;
       const height = Math.ceil(reportMain.getBoundingClientRect().bottom + window.scrollY);
@@ -742,13 +746,16 @@
       disclosure.open = dashboard;
       tabs.parentElement.hidden = dashboard;
       document.body.classList.toggle('crm-dashboard-view', dashboard);
+      document.body.classList.toggle('crm-sales-view', !dashboard);
       if (dashboard) {
         filterDisclosure.append(filters);
-        render();
-        reportHeight();
+        $('dashboardOverview').prepend(cards);
       } else {
         filterDisclosure.after(filters);
+        salesMetrics.before(cards);
       }
+      render();
+      if (dashboard) reportHeight();
       window.scrollTo(0, 0);
     });
   }

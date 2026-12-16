@@ -41,7 +41,7 @@ const frame = $('frame');
 let session;
 let refreshPromise;
 let loginEpoch = 0;
-let selectedView = 'sales';
+let selectedView = 'dashboard';
 let auditRows;
 let auditBusy = false;
 let auditPage = 0;
@@ -655,7 +655,7 @@ function showLogin(message = '') {
   loaders.clear();
   try { sessionStorage.removeItem(quoteCacheKey); } catch {}
   save(null);
-  selectedView = 'sales';
+  selectedView = 'dashboard';
   selectedSource = defaultReportSource;
   profitSource = 'receipts';
   sourceTabs.hidden = $('company-expense-tabs').hidden = true;
@@ -667,7 +667,7 @@ function showLogin(message = '') {
   $('audit-refresh').disabled = false;
   $('audit-rows').replaceChildren();
   $('audit-search').value = $('audit-filter').value = $('audit-brand').value = '';
-  $('title').textContent = 'ยอดขายตามเซลส์';
+  $('title').textContent = 'แดชบอร์ด';
   selectedReview = 'products';
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = quotePending = undefined;
