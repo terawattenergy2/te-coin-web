@@ -51,7 +51,10 @@
       segment?.main === 'Resi' ? 'Residential' : segment?.main === 'C&I' ? 'C&I' :
       /\butility(?:[- ]scale)?\b/.test(description) ? 'Utility' : /\bc\s*&\s*i\b/.test(description) ? 'C&I' :
       /\bresidential\b/.test(description) || sig && /\b(?:neo|hybrid|sigenstor|sigenmicro)\b/.test(name) ? 'Residential' : 'ยังไม่ระบุ';
-    const tag = sig && /\bneo\b/.test(name) ? 'Neo' :
+    const residentialBattery = grouping === 'Residential' && sig &&
+      (segment?.group === 'SigenStor Battery' || /^sigenstor\s+bat[ -]*\d/.test(name));
+    const tag = residentialBattery ? 'BAT' :
+      sig && /\bneo\b/.test(name) ? 'Neo' :
       sig && /\bhybrid\b/.test(name) ? 'Hybrid' :
       sig && /\bsigenstor\b/.test(name) ? 'Stor' :
       sig && /\bsigenmicro\b/.test(name) ? 'Micro' : segment?.group || row[8] || 'ยังไม่ระบุ';
