@@ -117,7 +117,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       wrapper.append(link);
     }
     if (item.costChoices?.length) wrapper.append(costAction(item));
-    if (!item.needsReview && !(deposit && item.unitPrice == null)) return wrapper;
+    const canEditTier = item.needsReview || Boolean(item.savedTier && item.candidates.length);
+    if (!canEditTier && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);
     const status = document.createElement('div');
@@ -125,7 +126,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     wrapper.append(status);
     const button = document.createElement('button');
     button.type = 'button';
-    if (!quotes && !item.decision) {
+    if (!quotes && !item.decision && !item.savedTier) {
       status.textContent = checking.has(key) ? 'กำลังตรวจใบเสนอราคาต้นทาง…' : errors.get(key) ?? '';
       button.textContent = 'ตรวจใบเสนอราคา';
       button.disabled = checking.has(key);
@@ -147,8 +148,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = quote.number;
       wrapper.append(link, ' ');
     }
-    if (!item.needsReview) return wrapper;
-    button.textContent = item.decision ? 'แก้ชีตและ Tier' : 'เลือกชีตและ Tier';
+    if (!canEditTier) return wrapper;
+    const existing = item.savedTier ?? item.decision;
+    button.textContent = existing ? 'แก้ชีตและ Tier' : 'เลือกชีตและ Tier';
     wrapper.append(button);
     button.onclick = () => {
       const form = document.createElement('form');
@@ -176,9 +178,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
           .map(row => new Option(tierName(row) + ' · ' + percent(row.rate), row.level)));
         updatePreview();
       }
-      sheet.value = item.decision?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
+      sheet.value = existing?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
       updateTiers();
-      if (item.decision) select.value = item.decision.level;
+      if (existing) select.value = existing.level;
       updatePreview();
       sheet.onchange = updateTiers;
       select.onchange = updatePreview;
@@ -187,7 +189,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิง');
       reference.required = true;
       reference.maxLength = 80;
-      reference.value = item.decision?.reference ?? (references.length === 1 ? references[0].number : '');
+      reference.value = existing?.reference ?? (references.length === 1 ? references[0].number : '');
       const save = document.createElement('button');
       save.textContent = 'บันทึกชีตและ Tier';
       const message = document.createElement('small');

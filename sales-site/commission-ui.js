@@ -248,10 +248,10 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         note.textContent = evidence;
         cell.append(note);
       }
-      if (products && item.model && item.needsProductMapping) {
+      if (products && item.model && (item.needsProductMapping || item.hasProductMapping)) {
         const match = document.createElement('button');
         match.type = 'button';
-        match.textContent = 'จับคู่สินค้า';
+        match.textContent = item.hasProductMapping ? 'แก้การจับคู่สินค้า' : 'จับคู่สินค้า';
         match.onclick = () => products.open(item.model);
         cell.append(match);
       }

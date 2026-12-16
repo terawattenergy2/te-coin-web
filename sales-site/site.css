@@ -525,6 +525,7 @@ body.dashboard-detail-open #report::after {
 .profit-issue-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; margin: 12px 0; }
 .profit-issue-toolbar label { display: grid; gap: 4px; width: min(100%, 26rem); }
 .profit-issue-toolbar input { box-sizing: border-box; width: 100%; }
+.profit-issue-toolbar [aria-pressed="false"] { background: white; color: #174981; box-shadow: inset 0 0 0 1px #a8bed4; }
 #profit-issue-status { color: #40556c; padding-bottom: 8px; }
 #profit-issues { display: grid; gap: 8px; }
 #profit #profit-issues .profit-issue-document { margin: 0; border: 1px solid #d6e1ee; border-radius: 10px; overflow: hidden; }

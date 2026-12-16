@@ -112,7 +112,11 @@
  <details id="profit-issue-panel">
   <summary id="profit-issue-count">รายการขายรอตรวจ</summary>
   <div class="profit-issue-toolbar">
-    <label>ค้นหารายการรอตรวจ<input type="search" id="profit-issue-search" placeholder="เลขเอกสารหรือชื่อสินค้า"></label>
+    <label><span id="profit-issue-search-label">ค้นหารายการรอตรวจ</span><input type="search" id="profit-issue-search" placeholder="เลขเอกสารหรือชื่อสินค้า"></label>
+    <div class="toolbar" role="group" aria-label="สถานะการตรวจรายการขาย">
+      <button type="button" id="profit-issue-pending" aria-pressed="true">รอตรวจ</button>
+      <button type="button" id="profit-issue-reviewed" aria-pressed="false">ตรวจแล้ว</button>
+    </div>
     <button type="button" id="profit-issue-clear" hidden>แสดงรายการรอตรวจทั้งหมด</button>
     <span id="profit-issue-status" role="status"></span>
   </div>

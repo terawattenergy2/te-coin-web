@@ -308,7 +308,13 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = matchedCostFor(matches);
         return {...candidate, baseCents: costFor(cost)};
       }),
-      decision, unitCost, baseCents, baseIssue, depositQuote,
+      decision, savedTier: saved, unitCost, baseCents, baseIssue, depositQuote,
+      reviewNotes: [
+        ...(savedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
+        ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),
+        ...(mapping ? [['product', 'จับคู่สินค้า · ' + mapping.model]] : []),
+      ],
+      hasProductMapping: Boolean(mapping),
       costChoices: hasSoldUnits && !excludeCost && ((unitCost == null && costChoices.length > 0) || confirmedCost) ? costChoices : [],
       costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,

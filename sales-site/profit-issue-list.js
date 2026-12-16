@@ -1,8 +1,10 @@
 const pageSize = 10;
 const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase('th');
 
-export function createProfitIssueList({panel, summary, search, list, status, paging, previous, next, clearFilter, open}) {
+export function createProfitIssueList({panel, summary, search, searchLabel, pendingButton, reviewedButton, list, status, paging, previous, next, clearFilter, open}) {
   let issues = [];
+  let reviewedRows = [];
+  let reviewed = false;
   let page = 0;
   let baseOnly = false;
   let pendingBase = new Set();
@@ -11,10 +13,13 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
   function render() {
     if (!panel.open) return;
     clearFilter.hidden = !baseOnly;
+    pendingButton.setAttribute('aria-pressed', String(!reviewed));
+    reviewedButton.setAttribute('aria-pressed', String(reviewed));
+    searchLabel.textContent = reviewed ? 'ค้นหารายการที่ตรวจแล้ว' : 'ค้นหารายการรอตรวจ';
     const terms = searchKey(search.value).trim().split(/\s+/).filter(Boolean);
     const documents = new Map();
     let count = 0;
-    for (const issue of issues) {
+    for (const issue of reviewed ? reviewedRows : issues) {
       if (baseOnly && !pendingBase.has(issue.lineKey)) continue;
       if (!terms.every(term => issue.search.includes(term))) continue;
       if (!documents.has(issue.documentKey)) documents.set(issue.documentKey, []);
@@ -24,7 +29,7 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
     const pages = Math.max(1, Math.ceil(documents.size / pageSize));
     page = Math.min(page, pages - 1);
     const countLabel = count ? count.toLocaleString('th-TH') + ' รายการ · ' +
-      documents.size.toLocaleString('th-TH') + ' เอกสาร' : terms.length ? 'ไม่พบรายการที่ตรงกับคำค้น' : 'ไม่มีรายการรอตรวจ';
+      documents.size.toLocaleString('th-TH') + ' เอกสาร' : terms.length ? 'ไม่พบรายการที่ตรงกับคำค้น' : reviewed ? 'ไม่มีรายการที่ตรวจแล้วในช่วงที่เลือก' : 'ไม่มีรายการรอตรวจ';
     status.textContent = baseOnly ? 'ต้นทุนช่วงยอดขาย · ' + countLabel : countLabel;
     list.replaceChildren();
     for (const [key, rows] of [...documents].slice(page * pageSize, (page + 1) * pageSize)) {
@@ -40,7 +45,7 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
       const number = document.createElement('strong');
       number.textContent = rows[0].number || 'ไม่ระบุเลขเอกสาร';
       const quantity = document.createElement('span');
-      quantity.textContent = rows.length + ' รายการรอตรวจ';
+      quantity.textContent = rows.length + (reviewed ? ' รายการที่ตรวจแล้ว' : ' รายการรอตรวจ');
       heading.append(number, quantity);
       const products = document.createElement('ul');
       products.className = 'profit-issue-products';
@@ -54,15 +59,15 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
           const note = document.createElement('div');
           note.className = 'profit-issue-reason';
           const label = document.createElement('span');
-          label.textContent = kind === 'B' ? 'B · ต้นทุน' : kind === 'F' ? 'F · ต้นทุนนำเข้า' : 'C · คอมมิชชัน';
+          label.textContent = kind === 'B' ? 'B · ต้นทุน' : kind === 'F' ? 'F · ต้นทุนนำเข้า' : kind === 'product' ? 'สินค้า' : 'C · คอมมิชชัน';
           label.dataset.kind = kind;
           note.append(label, document.createTextNode(reason));
           product.append(note);
         }
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = 'ตรวจรายการ';
-        button.setAttribute('aria-label', 'ตรวจรายการ ' + issue.number + ' ' + issue.model);
+        button.textContent = reviewed ? 'ตรวจซ้ำ / แก้ไข' : 'ตรวจรายการ';
+        button.setAttribute('aria-label', button.textContent + ' ' + issue.number + ' ' + issue.model);
         button.onclick = () => open(issue.view, issue.lineKey);
         item.append(product, button);
         products.append(item);
@@ -81,17 +86,30 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
   clearFilter.onclick = () => { baseOnly = false; page = 0; render(); search.focus(); };
-  function update(rows, baseKeys = new Set()) {
+  function showReviewed(value) {
+    reviewed = value;
+    baseOnly = false;
+    page = 0;
+    expanded.clear();
+    render();
+  }
+  pendingButton.onclick = () => showReviewed(false);
+  reviewedButton.onclick = () => showReviewed(true);
+  function update(rows, baseKeys = new Set(), confirmed = []) {
     pendingBase = baseKeys;
-    issues = [...rows].map(row => ({...row,
+    const searchable = row => ({...row,
       search: searchKey([row.number, row.model, ...row.reasons.values()].join(' ')),
-    }));
+    });
+    issues = [...rows].map(searchable);
+    reviewedRows = [...confirmed].map(searchable);
+    reviewedButton.textContent = 'ตรวจแล้ว (' + reviewedRows.length.toLocaleString('th-TH') + ')';
     summary.textContent = 'รายการขายรอตรวจ (' + issues.length.toLocaleString('th-TH') + ')';
     render();
   }
   return {
     update,
     showBase() {
+      reviewed = false;
       baseOnly = true;
       page = 0;
       search.value = '';
@@ -102,6 +120,7 @@ export function createProfitIssueList({panel, summary, search, list, status, pag
     reset() {
       page = 0;
       search.value = '';
+      reviewed = false;
       baseOnly = false;
       expanded.clear();
       list.replaceChildren();

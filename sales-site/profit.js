@@ -19,6 +19,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   const $ = id => document.getElementById(id);
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
+    searchLabel: $('profit-issue-search-label'), pendingButton: $('profit-issue-pending'), reviewedButton: $('profit-issue-reviewed'),
     list: $('profit-issues'), status: $('profit-issue-status'), paging: $('profit-issue-paging'),
     previous: $('profit-issue-prev'), next: $('profit-issue-next'), clearFilter: $('profit-issue-clear'),
     open: (view, lineKey) => commissionUI.openDetails(view, lineKey),
@@ -373,7 +374,15 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       }
       const pendingBase = new Set(selected.flatMap(row => row.issues)
         .filter(issue => issue.kind === 'B').map(issue => issue.lineKey));
-      issueList.update(issueRows.values(), pendingBase);
+      const reviewedRows = new Map();
+      for (const [view, periods] of [['sales', selected], ['cash', cashMonths]]) {
+        for (const item of periods.flatMap(row => row.commissionItems)) {
+          if (!item.reviewNotes.length || reviewedRows.has(item.lineKey)) continue;
+          reviewedRows.set(item.lineKey, {...item, view, documentKey: item.source + ':' + item.id,
+            reasons: new Map(item.reviewNotes)});
+        }
+      }
+      issueList.update(issueRows.values(), pendingBase, reviewedRows.values());
       $('profit-sales-basis').textContent = source === 'invoices'
         ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
         : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
