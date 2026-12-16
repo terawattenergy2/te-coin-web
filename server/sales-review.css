@@ -116,8 +116,8 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-panel .analysis-track { grid-column: 1 / -1; }
 #dashboardMissing { margin-block: 10px; font-size: .82rem; }
 #dashboardMissing:empty, .dashboard-filters { display: none; }
-.crm-dashboard-view { background: #f1f5fc; }
-.crm-dashboard-view .dashboard-filters { display: block; margin-bottom: 12px; }
+.crm-dashboard-view, .crm-sales-view { background: transparent; }
+.crm-dashboard-view .dashboard-filters, .crm-sales-view .dashboard-filters { display: block; margin-bottom: 12px; }
 .dashboard-filters .card { margin-top: 10px; }
 .crm-dashboard-view .sales-dashboard-disclosure { border: 0; padding: 0; background: transparent; }
 .crm-dashboard-view .metrics, .crm-sales-view .metrics, .crm-dashboard-view #warning { display: none; }
@@ -167,8 +167,18 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-trend-scroll .dashboard-columns { min-width: calc(var(--periods) * 66px); }
 .dashboard-detail-chart .dashboard-pie { grid-template-columns: minmax(75px,200px) minmax(0,1fr); max-width: 720px; }
 
-.crm-dashboard-view main { max-width: none; padding: 12px 0 24px; }
-.crm-dashboard-view header { padding-inline: 0; background: transparent; }
+/* Embedded reports inherit the outside shell's horizontal gutter. */
+:is(.crm-dashboard-view, .crm-sales-view) main { max-width: none; margin-inline: 0; padding: 12px 0 24px; }
+:is(.crm-dashboard-view, .crm-sales-view) header {
+  padding: 9px 0; background: transparent; row-gap: 2px;
+}
+:is(.crm-dashboard-view, .crm-sales-view) :is(.card, .dashboard-kpi, .dashboard-panel) {
+  border-radius: 16px;
+  box-shadow: 0 8px 26px #203e6410;
+}
+:is(.crm-dashboard-view, .crm-sales-view) :is(.card, .dashboard-panel) { padding: clamp(14px, 2vw, 24px); }
+:is(.crm-dashboard-view, .crm-sales-view) .dashboard-kpi { min-width: 0; }
+:is(.crm-dashboard-view, .crm-sales-view) .dashboard-kpi strong { overflow-wrap: anywhere; }
 .dashboard-card-heading .dashboard-icon-button, .dashboard-actions .dashboard-icon-button {
   display: inline-grid; place-items: center; width: 40px; min-height: 40px; padding: 0;
   font-size: 1.65rem; line-height: 1;
@@ -334,3 +344,15 @@ main > .card:first-child { padding-block: 14px; margin-bottom: 12px; }
 .dashboard-compare-section { position: relative; min-width: 0; }
 .dashboard-compare-section summary { padding-inline-end: 2.5rem; }
 .dashboard-compare-source { position: absolute; top: 6px; inset-inline-end: 10px; }
+
+@media (max-width: 700px) {
+  :is(.crm-dashboard-view, .crm-sales-view) header { font-size: .82rem; }
+  .dashboard-filters .card .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dashboard-filters .card .tools button { flex: 1 1 auto; min-height: 44px; }
+  .dashboard-filters .card .tools #exportExcel { margin-inline-start: 0; }
+  .report-filter-priority :is(input, label) { min-width: 0; width: 100%; }
+  .report-multi > summary, .report-multi-actions button { min-height: 44px; }
+  .dashboard-heading { align-items: flex-start; }
+  .dashboard-kpi { padding: 14px; }
+  :is(.crm-dashboard-view, .crm-sales-view) .scroll { overscroll-behavior-x: contain; }
+}

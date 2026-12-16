@@ -10,6 +10,7 @@
 <body class="login-mode">
 <header class="crm-navbar">
 <strong>CRM</strong>
+<button type="button" id="nav-toggle" aria-expanded="false" aria-controls="views" hidden>เมนู <span aria-hidden="true">▾</span></button>
 <nav id="views" aria-label="เมนู CRM" hidden>
 <button type="button" data-view="dashboard" aria-current="page">แดชบอร์ด</button>
 <button type="button" data-view="sales">ยอดขายตามเซลส์</button>
@@ -99,13 +100,13 @@
  <section class="profit-report-card" aria-labelledby="profit-operating-title">
  <div class="profit-card-heading"><h2 id="profit-operating-title">กำไรจากการขาย</h2><button type="button" id="profit-commission-sales">ดูค่าคอมมิชชัน</button></div>
  <p id="profit-sales-basis"></p>
- <div class="success-table"><table><thead><tr><th scope="col">รายการ</th><th scope="col">บาท</th></tr></thead><tbody id="profit-operating"></tbody></table></div>
+ <div class="success-table" tabindex="0" aria-label="ตารางรายงานกำไร"><table><thead><tr><th scope="col">รายการ</th><th scope="col">บาท</th></tr></thead><tbody id="profit-operating"></tbody></table></div>
  </section>
  <section class="profit-report-card" aria-labelledby="profit-cash-title">
  <div class="profit-card-heading"><h2 id="profit-cash-title">รายรับและรายจ่ายจริง</h2><button type="button" id="profit-commission-cash">ดูค่าคอมมิชชัน</button></div>
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
  <p>F ใช้ DDP Thailand (THB) จาก Excel คูณจำนวนขายจริงตามช่วงรายรับและเซลส์ที่เลือก ไม่รวมเงินมัดจำและค่าบริการ</p>
- <div class="success-table"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
+ <div class="success-table" tabindex="0" aria-label="ตารางรายรับและรายจ่าย"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
  <p class="profit-net"><strong>Net Profit อ้างอิง (A − C − F − G)</strong><output id="profit-cash-net"></output></p>
  </section>
  </div>

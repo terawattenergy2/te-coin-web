@@ -47,6 +47,20 @@ let auditBusy = false;
 let auditPage = 0;
 const auditPageSize = 50;
 const views = $('views');
+const navToggle = $('nav-toggle');
+function setNavigationOpen(open) {
+  navToggle.setAttribute('aria-expanded', String(open));
+}
+navToggle.onclick = () => setNavigationOpen(navToggle.getAttribute('aria-expanded') === 'false');
+document.addEventListener('click', event => {
+  if (!event.target.closest('.crm-navbar')) setNavigationOpen(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && navToggle.getAttribute('aria-expanded') === 'true') {
+    setNavigationOpen(false);
+    navToggle.focus();
+  }
+});
 const audit = $('audit');
 const success = $('success');
 const sellerGroupsPanel = $('seller-groups');
@@ -335,6 +349,10 @@ async function showReceiptProducts(number) {
 
 function showView(view) {
   selectedView = view;
+  if (navToggle.getAttribute('aria-expanded') === 'true') {
+    setNavigationOpen(false);
+    if (navToggle.getClientRects().length) navToggle.focus();
+  }
   frame.classList.toggle('dashboard-frame', view === 'dashboard');
   if (view !== 'dashboard') document.body.classList.remove('dashboard-detail-open');
   for (const button of views.querySelectorAll('button')) {
@@ -669,6 +687,8 @@ function showLogin(message = '') {
   $('audit-search').value = $('audit-filter').value = $('audit-brand').value = '';
   $('title').textContent = 'แดชบอร์ด';
   selectedReview = 'products';
+  setNavigationOpen(false);
+  navToggle.hidden = true;
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = quotePending = undefined;
   sourceReports.clear();
@@ -785,7 +805,7 @@ async function openReport(source = selectedSource) {
 }
 
 function openWorkspace() {
-  views.hidden = $('logout').hidden = false;
+  views.hidden = navToggle.hidden = $('logout').hidden = false;
   setLoginVisible(false);
   showView(selectedView);
   return withLoading('report', 'กำลังโหลดรายงานยอดขาย', 'กำลังอ่านข้อมูลและตัวกรอง CRM', openReport);

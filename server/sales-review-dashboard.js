@@ -623,8 +623,8 @@
     if (!disclosure.open && !document.body.classList.contains('crm-sales-view')) return;
     const dated = filtered.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row[2]) && Number.isFinite(Date.parse(row[2])));
     const kpis = renderKpis(dated);
-    if (!disclosure.open) return;
     if (filterSummary.isConnected) renderFilterSummary();
+    if (!disclosure.open) return;
     updateComparison();
     const known = filtered.filter(row => value(row) != null);
     const recovered = receiptSummary(filtered.filter(row => row[22]));
@@ -747,13 +747,9 @@
       tabs.parentElement.hidden = dashboard;
       document.body.classList.toggle('crm-dashboard-view', dashboard);
       document.body.classList.toggle('crm-sales-view', !dashboard);
-      if (dashboard) {
-        filterDisclosure.append(filters);
-        $('dashboardOverview').prepend(cards);
-      } else {
-        filterDisclosure.after(filters);
-        salesMetrics.before(cards);
-      }
+      if (filters.parentElement !== filterDisclosure) filterDisclosure.append(filters);
+      if (dashboard) $('dashboardOverview').prepend(cards);
+      else salesMetrics.before(cards);
       render();
       if (dashboard) reportHeight();
       window.scrollTo(0, 0);
