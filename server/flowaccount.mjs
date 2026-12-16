@@ -586,9 +586,18 @@ export async function handler(req,res){
    return reply(200, {catalog});
   }
   if (req.method === 'GET' && route === '/sales-review/profit-expenses') {
-   if (!profitExpensesPending && (!profitExpensesCache || Date.now() - Date.parse(profitExpensesCache.loadedAt) >= 300000)) {
-    profitExpensesPending = readProfitExpenses(flow).then(data => (profitExpensesCache = data))
-     .finally(() => { profitExpensesPending = undefined; });
+   const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
+   if (!profitExpensesPending && !fresh(profitExpensesCache)) {
+    profitExpensesPending = (async () => {
+     const name = 'profit-expenses-v1';
+     if (hosted) {
+      const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
+      if (snapshot?.months && fresh(snapshot)) return snapshot;
+     }
+     const data = await readProfitExpenses(flow);
+     if (hosted) await hostedReview.saveSnapshot(name, data).catch(() => {});
+     return data;
+    })().then(data => (profitExpensesCache = data)).finally(() => { profitExpensesPending = undefined; });
    }
    return reply(200, profitExpensesPending ? await profitExpensesPending : profitExpensesCache);
   }
