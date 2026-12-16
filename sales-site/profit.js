@@ -382,7 +382,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const reviewedRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {
         for (const item of periods.flatMap(row => row.commissionItems)) {
-          if (!item.reviewNotes.length || reviewedRows.has(item.lineKey)) continue;
+          if (!item.reviewNotes.length || issueRows.has(item.lineKey) || reviewedRows.has(item.lineKey)) continue;
           reviewedRows.set(item.lineKey, {...item, view, documentKey: item.source + ':' + item.id,
             reasons: new Map(item.reviewNotes)});
         }
