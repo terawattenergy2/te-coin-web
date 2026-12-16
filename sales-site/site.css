@@ -396,8 +396,8 @@ body.dashboard-detail-open #report::after {
 .profit-card-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .profit-card-heading button { background: #eaf2fb; color: #174981; font-size: .85rem; }
 #commission-detail td:last-child { min-width: 12rem; }
-#commission-detail [data-tier-editor] { display: grid; gap: 6px; margin-top: 6px; }
-#commission-detail [data-tier-editor] select { font: inherit; min-height: 40px; }
+#commission-detail :is([data-tier-editor], .cost-version-editor) { display: grid; gap: 6px; margin-top: 6px; }
+#commission-detail :is([data-tier-editor], .cost-version-editor) select { font: inherit; min-height: 40px; }
 
 #company-expenses { background: white; border: 1px solid #d3dfed; border-radius: 12px; padding: clamp(16px, 2vw, 30px); }
 #company-expense-rows { display: grid; gap: 12px; margin-bottom: 12px; }

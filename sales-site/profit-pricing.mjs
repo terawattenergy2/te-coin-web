@@ -226,7 +226,16 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     };
     const relevantMatches = decision ? priceMatches.filter(match =>
       match.product.group === decision.group && match.level === decision.level) : priceMatches;
-    const unitCost = matchedCostFor(relevantMatches);
+    const costChoices = [...new Map(relevantMatches.flatMap(({product}) => {
+      const revision = product.revision || 'Q4';
+      const cost = product.revision ? product.cost : workbookDdp(workbook, catalog, product) ?? product.cost;
+      if (!Number.isFinite(cost) || cost <= 0) return [];
+      const choice = JSON.stringify([revision, product.group, product.model, String(product.sku ?? ''), cost]);
+      return [[choice, {choice, revision, group:product.group, cost}]];
+    })).values()];
+    const savedCost = decisions.get('B:' + lineKey);
+    const confirmedCost = costChoices.find(candidate => candidate.choice === savedCost?.choice);
+    const unitCost = confirmedCost?.cost ?? matchedCostFor(relevantMatches);
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
@@ -300,6 +309,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         return {...candidate, baseCents: costFor(cost)};
       }),
       decision, unitCost, baseCents, baseIssue, depositQuote,
+      costChoices: hasSoldUnits && !excludeCost && ((unitCost == null && costChoices.length > 0) || confirmedCost) ? costChoices : [],
+      costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
       groupsAndLevels: [...new Set(relevantMatches.map(match => match.product.group + ' · ' + labelFor(match)))],

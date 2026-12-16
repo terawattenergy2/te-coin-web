@@ -494,18 +494,23 @@ export async function handler(req,res){
     return reply(200, {decisions});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const {key, group, level, reference} = await body(req) ?? {};
+   const {key, group, level, reference, choice} = await body(req) ?? {};
+   const confirmsCost = choice !== undefined;
    let parts;
    if (typeof key === 'string' && key.length <= 1500) {
     try { parts = JSON.parse(key); } catch {}
    }
    if (!Array.isArray(parts) || parts.length !== 10 || !['receipts', 'invoices'].includes(parts[0]) ||
-     !/^\d{1,20}$/.test(String(parts[1])) || !commissionGroups.includes(group) || !commissionLevels.includes(level) ||
+     !/^\d{1,20}$/.test(String(parts[1])) ||
+     (confirmsCost ? typeof choice !== 'string' || !choice || choice.length > 600 :
+       !commissionGroups.includes(group) || !commissionLevels.includes(level)) ||
      typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}$/.test(reference.trim())) {
-    return reply(400, {message: 'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
+    return reply(400, {message: confirmsCost ? 'กรุณาเลือกฉบับราคาและระบุเลขเอกสารอ้างอิง' :
+      'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
    }
-   const decision = {key, group, level, reference:reference.trim(), updatedBy:user.id, updatedAt:new Date().toISOString()};
-   await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(key).digest('hex'), decision);
+   const decision = {...(confirmsCost ? {key:'B:' + key, choice} : {key, group, level}),
+    reference:reference.trim(), updatedBy:user.id, updatedAt:new Date().toISOString()};
+   await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(decision.key).digest('hex'), decision);
    return reply(200, {decision});
   }
   if (route === '/sales-review/commission-products') {

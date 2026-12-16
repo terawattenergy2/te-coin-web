@@ -42,6 +42,62 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       status.textContent = error.message;
     });
   }
+  function costAction(item) {
+    const form = document.createElement('form');
+    form.className = 'cost-version-editor';
+    const title = document.createElement('strong');
+    title.textContent = 'ยืนยันต้นทุน B';
+    const select = document.createElement('select');
+    select.required = true;
+    select.setAttribute('aria-label', 'ฉบับราคาสำหรับต้นทุน B');
+    select.append(new Option('เลือกฉบับราคา', ''));
+    form.append(title);
+    for (const candidate of item.costChoices) {
+      const note = document.createElement('div');
+      note.className = 'table-secondary';
+      note.textContent = candidate.revision + ' · ' + candidate.group + ' · ' +
+        amount(Math.round(candidate.cost * 100)) + ' บาท/หน่วย';
+      form.append(note);
+      select.add(new Option(note.textContent, candidate.choice));
+    }
+    const reference = document.createElement('input');
+    reference.placeholder = 'เลขเอกสารอ้างอิง';
+    reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิงต้นทุน B');
+    reference.required = true;
+    reference.maxLength = 80;
+    const save = document.createElement('button');
+    const status = document.createElement('small');
+    status.setAttribute('role', 'status');
+    const confirmed = item.costConfirmation;
+    select.value = confirmed?.choice ?? '';
+    reference.value = confirmed?.reference ?? '';
+    if (confirmed) status.textContent = 'ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
+    const buttonLabel = confirmed ? 'บันทึกการแก้ไขต้นทุน B' : 'ยืนยันต้นทุน B';
+    save.textContent = buttonLabel;
+    form.append(select, reference, save, status);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!select.value || !reference.value.trim()) return;
+      const version = epoch;
+      select.disabled = reference.disabled = save.disabled = true;
+      save.textContent = 'กำลังบันทึก…';
+      try {
+        const {decisions} = await read();
+        const saved = await saveDecision({key:item.lineKey, choice:select.value, reference:reference.value.trim()});
+        if (version !== epoch) return;
+        decisions.set(saved.key, saved);
+        onResolution();
+      } catch (error) {
+        if (version === epoch) status.textContent = error.message;
+      } finally {
+        if (version === epoch) {
+          select.disabled = reference.disabled = save.disabled = false;
+          save.textContent = buttonLabel;
+        }
+      }
+    };
+    return form;
+  }
   function action(item) {
     const wrapper = document.createElement('div');
     if (item.decision) {
@@ -59,6 +115,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = deposit.number;
       wrapper.append(link);
     }
+    if (item.costChoices?.length) wrapper.append(costAction(item));
     if (!item.needsReview && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);
