@@ -15,6 +15,23 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
 }).format(new Date());
 
+const rowsByReportMonth = new WeakMap();
+
+function reportMonth(report, month) {
+  if (!report) return report;
+  if (!rowsByReportMonth.has(report)) {
+    const months = new Map();
+    for (const row of report.rows ?? []) {
+      if (typeof row[2] !== 'string') continue;
+      const key = row[2].slice(0, 7);
+      if (!months.has(key)) months.set(key, []);
+      months.get(key).push(row);
+    }
+    rowsByReportMonth.set(report, months);
+  }
+  return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? []};
+}
+
 export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
   const $ = id => document.getElementById(id);
   const issueList = createProfitIssueList({
@@ -337,7 +354,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         readReport('receipts'), readReport(source), loadInputs(), readCatalog(), readExpenses(), commissionUI.readRules(), commissionUI.readReview(), baseCostEditor?.loadSource(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(salesReport, key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
+      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
       const allSalaryDocs = salesMonths.flatMap(key => costs.months[key]?.salary ?? [])
         .filter(doc => matchesDateRange(doc.date, from, to));
       const salaryDocs = scope ? allSalaryDocs.flatMap(doc => (doc.allocations ?? [])
@@ -358,7 +375,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       const cashMonths = months.map(key => {
         const input = inputs.get(key);
-        const priced = priceSigSales(cashReport, key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review, includeDdp: true});
+        const priced = priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review, includeDdp: true});
         const excluded = new Set(input?.excludedExpenseNumbers ?? []);
         const expenses = (costs.months[key]?.expenses ?? []).filter(doc =>
           matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));

@@ -150,14 +150,14 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
     const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded, , , description] = row;
+    if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to)) continue;
     const signature = [source, id, number, date, model, quantity, raw, net, unit];
     const baseKey = JSON.stringify(signature);
     const occurrence = (lineCounts.get(baseKey) ?? 0) + 1;
     lineCounts.set(baseKey, occurrence);
     const lineKey = JSON.stringify([...signature, occurrence]);
     const mapping = mappedProduct(model);
-    if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to) || excluded ||
-        (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
+    if (excluded || (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
     const options = resolveModel(model, description);

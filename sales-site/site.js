@@ -44,6 +44,8 @@ let loginEpoch = 0;
 let selectedView = 'sales';
 let auditRows;
 let auditBusy = false;
+let auditPage = 0;
+const auditPageSize = 50;
 const views = $('views');
 const audit = $('audit');
 const success = $('success');
@@ -54,6 +56,61 @@ let selectedReview = 'products';
 let sellerAliases = new Map();
 let rawReport;
 const sourceReports = new Map();
+let sellerGroupsRequest;
+let productGroupsRequest;
+let reportOpenVersion = 0;
+
+function readSourceReport(source) {
+  if (sourceReports.has(source)) return sourceReports.get(source);
+  const epoch = loginEpoch;
+  const start = performance.now();
+  const request = reportRequest('report', 'GET', undefined, undefined, source).then(async response => {
+    if (!response.ok) await json(response);
+    const html = await response.text();
+    if (epoch !== loginEpoch) throw Error('กรุณาเข้าสู่ระบบ');
+    const match = html.match(datasetPattern);
+    if (!match) throw Error('ไม่พบข้อมูลรายงาน');
+    const dataset = JSON.parse(match[2]);
+    if ((dataset.meta.source ?? 'receipts') !== source) throw Error('แหล่งรายงานยอดขายไม่ถูกต้อง');
+    performance.measure('crm:report:' + source, {start, end:performance.now()});
+    return {html, dataset};
+  }).catch(error => {
+    if (sourceReports.get(source) === request) sourceReports.delete(source);
+    throw error;
+  });
+  sourceReports.set(source, request);
+  return request;
+}
+
+function readSellerGroups() {
+  if (groupReadSucceeded) return Promise.resolve();
+  if (sellerGroupsRequest) return sellerGroupsRequest;
+  const epoch = loginEpoch;
+  const request = reportRequest('seller-groups').then(json).then(({groups}) => {
+    if (epoch !== loginEpoch) return;
+    groupReadSucceeded = true;
+    sellerAliases = new Map(groups.flatMap(group => group.names.map(name => [name, group.canonical])));
+    sellerReview.showGroups(groups);
+  }).finally(() => {
+    if (sellerGroupsRequest === request) sellerGroupsRequest = undefined;
+  });
+  return sellerGroupsRequest = request;
+}
+
+function readProductGroups() {
+  if (productGroupsRequest) return productGroupsRequest;
+  const epoch = loginEpoch;
+  const version = productGroupVersion;
+  const request = reportRequest('product-groups').then(json).then(({groups}) => {
+    if (epoch === loginEpoch && version === productGroupVersion) {
+      productGroups = new Map(groups.map(group => [group.productKey, group]));
+    }
+  }).catch(error => {
+    if (productGroupsRequest === request) productGroupsRequest = undefined;
+    throw error;
+  });
+  return productGroupsRequest = request;
+}
 let productGroups = new Map();
 let productGroupVersion = 0;
 let editingProduct;
@@ -82,10 +139,6 @@ sourceTabs.addEventListener('click', async event => {
     return;
   }
   if (source === selectedSource) return;
-  if (sourceReports.has(source)) {
-    useSourceReport(source, sourceReports.get(source));
-    return;
-  }
   const epoch = loginEpoch;
   const finish = beginLoading('source', 'กำลังสลับแหล่งข้อมูล', 'กำลังอ่านเอกสารจาก FlowAccount');
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = true;
@@ -132,18 +185,8 @@ const profit = createProfit({
   currentSource: () => profitSource,
   canonicalSeller,
   readReport: async source => {
-    const cached = sourceReports.get(source);
-    if (cached) return cached.dataset;
-    const epoch = loginEpoch;
-    const response = await reportRequest('report', 'GET', undefined, undefined, source);
-    if (!response.ok) await json(response);
-    const html = await response.text();
-    const match = html.match(datasetPattern);
-    if (epoch !== loginEpoch || !match) throw Error('อ่านรายงานยอดขายไม่ได้');
-    const dataset = JSON.parse(match[2]);
-    if ((dataset.meta.source ?? 'receipts') !== source) throw Error('แหล่งรายงานยอดขายไม่ถูกต้อง');
-    sourceReports.set(source, {html, dataset});
-    return dataset;
+    const [report] = await Promise.all([readSourceReport(source), readSellerGroups()]);
+    return report.dataset;
   },
 });
 
@@ -199,10 +242,8 @@ async function readSellerNames() {
   const epoch = loginEpoch;
   if (!groupReadSucceeded) {
     try {
-      const {groups} = await json(await reportRequest('seller-groups'));
+      await readSellerGroups();
       if (epoch !== loginEpoch) return;
-      groupReadSucceeded = true;
-      updateGroups(groups);
     } catch (error) {
       if (epoch === loginEpoch) sellerReview.status(error.message);
       return;
@@ -341,7 +382,8 @@ function showReview(view) {
   audit.hidden = !products;
   sellerGroupsPanel.hidden = products;
   if (products) {
-    if (!auditRows) loadAudit();
+    if (auditRows) renderAudit();
+    else loadAudit();
   } else {
     reviewSellerNames();
   }
@@ -400,8 +442,11 @@ function renderAudit() {
       [row.name, row.code, row.category, row.model, row.main, row.group, grouping?.brand, grouping?.category]
         .some(value => String(value ?? '').normalize('NFKC').toLowerCase().includes(query));
   });
+  const pages = Math.max(1, Math.ceil(rows.length / auditPageSize));
+  auditPage = Math.min(auditPage, pages - 1);
+  const offset = auditPage * auditPageSize;
   const fragment = document.createDocumentFragment();
-  for (const row of rows) {
+  for (const row of rows.slice(offset, offset + auditPageSize)) {
     const tr = document.createElement('tr');
     const group = effectiveProduct(row.name, fallback, row);
     for (const value of [row.name, row.code, row.category, row.model, row.main, row.group, labels.get(row.status),
@@ -423,7 +468,11 @@ function renderAudit() {
     fragment.append(tr);
   }
   $('audit-rows').replaceChildren(fragment);
-  $('audit-status').textContent = rows.length ? `แสดง ${rows.length.toLocaleString('th-TH')} จาก ${entries.length.toLocaleString('th-TH')} รายการ` : 'ไม่พบรายการตามตัวกรอง';
+  $('audit-pages').hidden = pages <= 1;
+  $('audit-prev').disabled = auditPage === 0;
+  $('audit-next').disabled = auditPage + 1 >= pages;
+  $('audit-page').textContent = 'หน้า ' + (auditPage + 1) + ' / ' + pages;
+  $('audit-status').textContent = rows.length ? `แสดง ${offset + 1}–${Math.min(offset + auditPageSize, rows.length)} จาก ${rows.length.toLocaleString('th-TH')} รายการ` : 'ไม่พบรายการตามตัวกรอง';
 }
 
 const productEditor = $('product-group-editor');
@@ -541,7 +590,7 @@ async function loadAudit() {
     if (epoch !== loginEpoch) return;
     auditRows = rows.filter(row => !/^[–—-]+$/.test(String(row.name ?? '').trim()));
     sendDashboardCatalog();
-    renderAudit();
+    if (selectedView === 'review' && selectedReview === 'products') renderAudit();
   } catch (error) {
     if (epoch === loginEpoch) $('audit-status').textContent = error.message;
   } finally {
@@ -553,9 +602,12 @@ async function loadAudit() {
   }
 }
 $('audit-search').oninput = $('audit-filter').onchange = $('audit-brand').onchange = () => {
-  if (auditRows && !auditBusy) renderAudit();
+  auditPage = 0;
+  if (auditRows) renderAudit();
 };
-$('audit-refresh').onclick = loadAudit;
+$('audit-prev').onclick = () => { auditPage--; renderAudit(); };
+$('audit-next').onclick = () => { auditPage++; renderAudit(); };
+$('audit-refresh').onclick = () => { auditPage = 0; loadAudit(); };
 try { session = JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
 const status = text => {
   const signingIn = !$('login-panel').hidden;
@@ -609,6 +661,8 @@ function showLogin(message = '') {
   sourceTabs.hidden = $('company-expense-tabs').hidden = true;
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   auditRows = undefined;
+  auditPage = 0;
+  $('audit-pages').hidden = true;
   auditBusy = false;
   $('audit-refresh').disabled = false;
   $('audit-rows').replaceChildren();
@@ -618,6 +672,7 @@ function showLogin(message = '') {
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = quotePending = undefined;
   sourceReports.clear();
+  sellerGroupsRequest = productGroupsRequest = undefined;
   productGroups.clear();
   productGroupVersion++;
   editingProduct = undefined;
@@ -708,50 +763,34 @@ function useSourceReport(source, report) {
   if (selectedView === 'sales' || selectedView === 'dashboard') setReportFrame();
   else frame.removeAttribute('srcdoc');
   frame.hidden = false;
-  views.hidden = false;
-  showView(selectedView);
+  if (selectedView === 'sales' || selectedView === 'dashboard') showReportView();
+  updateSourceButtons();
 }
 async function openReport(source = selectedSource) {
   const epoch = loginEpoch;
-  const productVersion = productGroupVersion;
+  const version = ++reportOpenVersion;
   try {
-    const [response, groupResult, productResult] = await Promise.all([
-      reportRequest('report', 'GET', undefined, undefined, source),
-      reportRequest('seller-groups').then(json).catch(error => ({error})),
-      reportRequest('product-groups').then(json).catch(error => ({error})),
+    const [report, sellerResult, productResult] = await Promise.all([
+      readSourceReport(source), readSellerGroups().catch(error => ({error})),
+      readProductGroups().catch(error => ({error})),
     ]);
-    if (!response.ok) await json(response);
-    const html = await response.text();
-    if (epoch !== loginEpoch) return;
-    const match = html.match(datasetPattern);
-    if (!match) throw Error('ไม่พบข้อมูลรายงาน');
-    const dataset = JSON.parse(match[2]);
-    if (groupResult.groups) {
-      groupReadSucceeded = true;
-      sellerAliases = new Map(groupResult.groups.flatMap(group => group.names.map(name => [name, group.canonical])));
-      sellerReview.showGroups(groupResult.groups);
-    }
-    if (productVersion === productGroupVersion && productResult.groups) {
-      productGroups = new Map(productResult.groups.map(group => [group.productKey, group]));
-    }
-    if ((dataset.meta.source ?? 'receipts') !== source) throw Error('รายงานแหล่งข้อมูลนี้ยังไม่พร้อมใช้งาน');
-    const report = {html, dataset};
-    sourceReports.set(source, report);
+    if (epoch !== loginEpoch || version !== reportOpenVersion) return;
     useSourceReport(source, report);
-    $('logout').hidden = false;
-    setLoginVisible(false);
-    status([groupResult.error && 'โหลดกลุ่มชื่อเซลส์ไม่ได้', productResult.error && 'โหลดหมวดสินค้าที่บันทึกไว้ไม่ได้'].filter(Boolean).join(' · '));
+    status([sellerResult?.error && 'โหลดกลุ่มชื่อเซลส์ไม่ได้', productResult?.error && 'โหลดหมวดสินค้าที่บันทึกไว้ไม่ได้'].filter(Boolean).join(' · '));
   } catch (error) {
-    if (epoch !== loginEpoch) return;
+    if (epoch !== loginEpoch || version !== reportOpenVersion) return;
     if (error.status === 401 || error.status === 403) showLogin(error.message);
-    else if (session) {
-      setLoginVisible(false);
-      if (!rawReport) $('report').hidden = false;
-      $('logout').hidden = false;
-      status(error.message);
-    } else showLogin(error.message);
+    else status(error.message);
   }
 }
+
+function openWorkspace() {
+  views.hidden = $('logout').hidden = false;
+  setLoginVisible(false);
+  showView(selectedView);
+  return withLoading('report', 'กำลังโหลดรายงานยอดขาย', 'กำลังอ่านข้อมูลและตัวกรอง CRM', openReport);
+}
+
 $('login').onsubmit = async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('button');
@@ -761,7 +800,7 @@ $('login').onsubmit = async event => {
   try {
     save(await tokenRequest('password', {email:$('email').value.trim(), password:$('password').value}));
     $('password').value = '';
-    await openReport();
+    await openWorkspace();
   } catch (error) { showLogin(error.message); }
   finally { finish(); button.disabled = false; }
 };
@@ -771,10 +810,14 @@ $('refresh').onclick = async () => {
   status('');
   const finish = beginLoading('report', 'กำลังดึง' + documentLabel() + 'ล่าสุด',
     'กำลังซิงก์ข้อมูลจาก FlowAccount และคำนวณยอดรายงานใหม่');
+  const epoch = loginEpoch;
+  const source = selectedSource;
   try {
-    await json(await reportRequest('refresh','POST'));
-    if (session) await openReport();
-  } catch (error) { if (session) status(error.message); }
+    await json(await reportRequest('refresh','POST', undefined, undefined, source));
+    if (epoch !== loginEpoch) return;
+    sourceReports.delete(source);
+    if (selectedSource === source) await openReport(source);
+  } catch (error) { if (epoch === loginEpoch) status(error.message); }
   finally { finish(); $('refresh').disabled = false; }
 };
 window.addEventListener('message', async event => {
@@ -827,5 +870,5 @@ window.addEventListener('message', async event => {
     event.source.postMessage({type:'teracoin-deposit-result',id,error:true}, '*');
   }
 });
-if (session) withLoading('startup', 'กำลังเปิด CRM', 'กำลังเตรียมรายงานยอดขายและตัวกรอง', openReport);
+if (session) openWorkspace();
 else showLogin();
