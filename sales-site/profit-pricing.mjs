@@ -215,8 +215,17 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
       : !historicalMatches.length && quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
+    const historicalCostFor = matches => {
+      const values = new Set(matches.map(({product}) => product.cost));
+      const cost = values.values().next().value;
+      return values.size === 1 && Number.isFinite(cost) && cost > 0 ? cost : null;
+    };
+    const relevantHistory = decision ? historicalMatches.filter(match =>
+      match.product.group === decision.group && match.level === decision.level) : historicalMatches;
+    const historicalCost = historicalCostFor(relevantHistory);
     const selectedCost = decision && !historicalMatches.length ? uniqueSheetCost(decision.group) : null;
-    const unitCost = selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
+    const unitCost = historicalMatches.length ? historicalCost :
+      selectedCost ?? (costs.size === 1 ? costs.values().next().value : null);
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
@@ -256,6 +265,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       baseComplete = false;
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
+        : historicalMatches.length ? 'ราคา Q3 ตรง แต่ยังยืนยัน DDP ของฉบับที่ใช้ไม่ได้'
         : !options.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : salesCents == null ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
@@ -284,7 +294,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
-        const cost = uniqueSheetCost(candidate.group);
+        const cost = historicalMatches.length ? historicalCostFor(historicalMatches.filter(match =>
+          match.product.group === candidate.group && match.level === candidate.level)) : uniqueSheetCost(candidate.group);
         return {...candidate, baseCents: costFor(cost)};
       }),
       decision, unitCost, baseCents, baseIssue, depositQuote,

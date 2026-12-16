@@ -11,7 +11,8 @@ export function parseProfitCatalog(value) {
     !Array.isArray(value.products) || !value.products.length || value.products.length > 1000) return null;
   if (value.historicalPrices !== undefined && (!Array.isArray(value.historicalPrices) ||
     value.historicalPrices.length > 1000 || !value.historicalPrices.every(product =>
-      validPriceProduct(product) && ['Q3 (เก่า)', 'Q3 (ล่าสุด)'].includes(product.revision)))) return null;
+      validPriceProduct(product) && ['Q3 (เก่า)', 'Q3 (ล่าสุด)'].includes(product.revision) &&
+      (product.cost == null || Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000)))) return null;
   return value.products.every(product => validPriceProduct(product) &&
     Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000) ? value : null;
 }
