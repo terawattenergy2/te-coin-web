@@ -1,3 +1,7 @@
+import {priceTierLabels} from './commission-tier-labels.mjs';
+
+const tierName = ({group, level}) => priceTierLabels[group]?.[level] ?? level;
+
 export function createCommissionReview({getDecisions, checkQuotes, saveDecision, onResolution}) {
   let epoch = 0;
   let decisionsRequest;
@@ -42,7 +46,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     const wrapper = document.createElement('div');
     if (item.decision) {
       const confirmed = document.createElement('div');
-      confirmed.textContent = [item.decision.method, item.decision.group + ' ' + item.decision.level,
+      confirmed.textContent = [item.decision.method, item.decision.group + ' · ' + tierName(item.decision),
         item.decision.reference, item.baseCents != null && 'B ' + amount(item.baseCents) + ' บาท'].filter(Boolean).join(' · ');
       wrapper.append(confirmed);
     }
@@ -111,7 +115,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       };
       function updateTiers() {
         select.replaceChildren(new Option('เลือก Tier', ''), ...item.candidates.filter(row => row.group === sheet.value)
-          .map(row => new Option(row.level + ' · ' + percent(row.rate), row.level)));
+          .map(row => new Option(tierName(row) + ' · ' + percent(row.rate), row.level)));
         updatePreview();
       }
       sheet.value = item.decision?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
