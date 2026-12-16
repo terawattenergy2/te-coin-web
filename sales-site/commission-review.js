@@ -46,10 +46,10 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     const form = document.createElement('form');
     form.className = 'cost-version-editor';
     const title = document.createElement('strong');
-    title.textContent = 'ยืนยันต้นทุน B';
+    title.textContent = 'ยืนยัน DDP Thailand (บาท)';
     const select = document.createElement('select');
     select.required = true;
-    select.setAttribute('aria-label', 'ฉบับราคาสำหรับต้นทุน B');
+    select.setAttribute('aria-label', 'ฉบับราคาสำหรับ DDP Thailand (บาท)');
     select.append(new Option('เลือกฉบับราคา', ''));
     form.append(title);
     for (const candidate of item.costChoices) {
@@ -62,7 +62,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     const reference = document.createElement('input');
     reference.placeholder = 'เลขเอกสารอ้างอิง';
-    reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิงต้นทุน B');
+    reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิง DDP Thailand (บาท)');
     reference.required = true;
     reference.maxLength = 80;
     const save = document.createElement('button');
@@ -72,7 +72,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     select.value = confirmed?.choice ?? '';
     reference.value = confirmed?.reference ?? '';
     if (confirmed) status.textContent = 'ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
-    const buttonLabel = confirmed ? 'บันทึกการแก้ไขต้นทุน B' : 'ยืนยันต้นทุน B';
+    const buttonLabel = confirmed ? 'บันทึกการแก้ไข DDP Thailand (บาท)' : 'ยืนยัน DDP Thailand (บาท)';
     save.textContent = buttonLabel;
     form.append(select, reference, save, status);
     form.onsubmit = async event => {
