@@ -7,7 +7,6 @@ import {matchesDateRange} from './date-range.mjs';
 import {commissionLevels, commissionRuleForDate, commissionRate} from './commission-rules.mjs';
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase()
   .replace(/[‐‑–—−]/g, '-').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
-const centsPerUnit = cost => Math.round(cost * 100);
 const compactKey = value => key(value).replace(/(?:สินค้าโปรโมชั่น|โปรสินค้าโมชั่น)$/, '').replace(/[\s-]+/g, '');
 const missingDdpKeys = new Set(modelsWithoutDdp.map(compactKey));
 
@@ -311,11 +310,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       base += baseCents;
       costLines++;
       if (date < catalog.effectiveFrom) referenceCostLines++;
-      if (!confirmedCost && salesCents > 0 && unitPrice != null && centsPerUnit(unitCost) > unitPrice) {
+      if (salesCents > 0 && baseCents > salesCents) {
         baseNeedsReview = true;
         const amount = cents => (cents / 100).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B',
-          reason: 'DDP ต่อหน่วย ' + amount(centsPerUnit(unitCost)) + ' บาท สูงกว่าราคาเทียบต่อหน่วย ' + amount(unitPrice) + ' บาท'});
+        baseIssue = 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิหลังส่วนลดก่อน VAT ' +
+          amount(salesCents) + ' บาท · ส่วนต่าง ' + amount(baseCents - salesCents) + ' บาท';
+        issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
       }
     } else {
       baseComplete = false;

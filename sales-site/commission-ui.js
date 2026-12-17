@@ -242,7 +242,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       const values = [
         stacked(docLink(item), [item.date, item.depositQuote && 'เงินมัดจำ'].filter(Boolean).join(' · ')), stacked(nameFor(item), item.customer),
         stacked(item.model, [item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
-          item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · DDP สูงกว่าราคาเทียบต่อหน่วย',
+          item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · ' + item.baseIssue,
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
         stacked(money(item.unitPrice), item.depositQuote && (item.unitPrice == null

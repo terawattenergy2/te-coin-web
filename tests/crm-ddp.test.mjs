@@ -24,3 +24,25 @@ test('unmatched items keep reference DDP separate from recorded import cost',()=
  assert.equal(calculateProfit({},[{...p,commission:100,expenses:[]}]).cashNet,null);
  assert.equal(price([]).ddpCost,0);
 });
+
+test('B flags allocated net revenue below cost per receipt line, even for a confirmed cost', () => {
+ const discounted = row();
+ discounted[1] = 'RE-Discount';
+ discounted[12] = 200;
+ const regular = row();
+ regular[0] = 2;
+ regular[1] = 'RE-Regular';
+ regular[12] = 240.69;
+ const decisions = new Map();
+ const calculate = () => priceSigSales({rows:[discounted,regular]}, '2026-11', catalog, {workbook,decisions});
+ const initial = calculate();
+ const [item, atCost] = initial.commissionItems;
+ assert.equal(initial.base, 48138);
+ assert.equal(item.baseNeedsReview, true);
+ assert.equal(atCost.baseNeedsReview, false);
+ assert.match(initial.issues.find(issue => issue.kind === 'B').reason, /ส่วนต่าง 40\.69 บาท/);
+ decisions.set('B:' + item.lineKey, {choice:item.costChoices[0].choice, reference:'QT123'});
+ const confirmed = calculate().commissionItems[0];
+ assert.ok(confirmed.costConfirmation);
+ assert.equal(confirmed.baseNeedsReview, true);
+});
