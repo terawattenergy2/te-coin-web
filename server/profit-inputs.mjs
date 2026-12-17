@@ -1,4 +1,4 @@
-import {calculateImportEntry, parseExpenseItems} from '../sales-site/company-expenses.mjs';
+import {calculateImportEntry, calculateImportProduct, parseExpenseItems} from '../sales-site/company-expenses.mjs';
 import {inputFields, validMonth} from '../sales-site/profit-calculation.mjs';
 
 export function parseProfitInputs(input) {
@@ -18,13 +18,31 @@ export function parseProfitInputs(input) {
     if (!amounts) return null;
     Object.assign(values, amounts);
   }
-  const importItems = input.importItems ?? [];
-  if (!Array.isArray(importItems) || importItems.length > 100 || importItems.some(item =>
-    typeof item?.model !== 'string' || !item.model.trim() || item.model.length > 300 ||
-    !Number.isSafeInteger(item.cif) || item.cif < 0 || item.cif > 1_000_000_000_000)) return null;
+  const inputItems = input.importItems ?? [];
+  if (!Array.isArray(inputItems) || inputItems.length > 100 || (inputItems.length && importEntry)) return null;
+  const importItems = [];
+  for (const item of inputItems) {
+    if (typeof item?.model !== 'string' || !item.model.trim() || item.model.length > 300) return null;
+    const model = item.model.trim();
+    if (!Object.hasOwn(item, 'cost')) {
+      if (!Number.isSafeInteger(item.cif) || item.cif < 0 || item.cif > 1e12) return null;
+      importItems.push({model, cif:item.cif});
+      continue;
+    }
+    const {cost, freight, insurance, tax, operations} = item;
+    const amounts = calculateImportProduct(item);
+    if (!amounts) return null;
+    importItems.push({model, cost, freight, insurance, tax, operations, cif:amounts.cif});
+  }
   if (importItems.length) {
-    if (importEntry) return null;
     values.cif = importItems.reduce((sum, item) => sum + item.cif, 0);
+    const calculated = importItems.filter(item => Object.hasOwn(item, 'cost'));
+    if (calculated.length) {
+      if (calculated.length !== importItems.length) return null;
+      values.duty = calculated.reduce((sum, item) => sum + calculateImportProduct(item).taxCents, 0);
+      values.excise = values.vat = 0;
+      values.operations = calculated.reduce((sum, item) => sum + item.operations, 0);
+    }
   }
   const numbers = input.expenseNumbers;
   if (numbers !== null && (!Array.isArray(numbers) || numbers.length > 30 ||
@@ -33,7 +51,7 @@ export function parseProfitInputs(input) {
   const exclusions = input.excludedExpenseNumbers ?? [];
   if (!Array.isArray(exclusions) || exclusions.length > 200 ||
       exclusions.some(number => typeof number !== 'string' || !/^[A-Z0-9-]{4,35}$/.test(number))) return null;
-  return {month: input.month, ...values, expenseItems, importEntry, importItems: importItems.map(({model, cif}) => ({model:model.trim(), cif})), expenseNumbers: numbers, excludedExpenseNumbers: [...new Set(exclusions)]};
+  return {month: input.month, ...values, expenseItems, importEntry, importItems, expenseNumbers: numbers, excludedExpenseNumbers: [...new Set(exclusions)]};
 }
 
 export async function resolveProfitExpenses(flow, month, numbers) {

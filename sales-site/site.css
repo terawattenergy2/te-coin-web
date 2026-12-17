@@ -684,3 +684,13 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   gap: 8px 12px; margin-block: 12px; padding: 10px 12px;
   border: 1px solid #d9b865; border-radius: 10px; background: #fff6df; color: #62430a;
 }
+
+#profit-cif-items .toolbar {
+  align-items: end; margin-top: 10px; padding: 12px;
+  border: 1px solid var(--panel-line); border-radius: 12px;
+}
+#profit-cif-items .toolbar > :is(label, select) { flex: 1 1 8rem; min-width: 0; }
+#profit-cif-items :is(select, input) { width: 100%; min-width: 0; }
+#profit-cif-items > .toolbar > select { flex-basis: 16rem; }
+.profit-cif-preview { flex-basis: 100%; color: #174981; font-weight: 700; }
+.profit-cif-preview:empty { display: none; }

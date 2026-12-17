@@ -15,6 +15,15 @@ export const importTaxFields = ['duty', 'excise', 'vat'];
 const nonnegative = (value, max) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
 
+export function calculateImportProduct(entry) {
+  const {cost, freight, insurance, tax, operations} = entry;
+  if (![cost, operations].every(value => Number.isSafeInteger(value) && nonnegative(value, 1e12)) ||
+      ![freight, insurance, tax].every(value => nonnegative(value, 100))) return null;
+  const cif = Math.round(cost * (100 + freight + insurance) / 100);
+  const taxCents = Math.round(cif * tax / 100);
+  return {cif, taxCents, total:cif + taxCents + operations};
+}
+
 export function calculateImportEntry(entry) {
   if (!entry || !nonnegative(entry.exchangeRate, 1000) || entry.exchangeRate === 0 ||
       !nonnegative(entry.cifUsd, 1e9) || !nonnegative(entry.operationsAmount, 1e9) ||

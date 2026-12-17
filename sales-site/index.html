@@ -280,7 +280,7 @@
  <p>ยอดรวมทุกรายการเป็นยอด D ของเดือนที่เลือก</p>
  <p id="company-expense-total"></p>
  </fieldset>
- <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอกยอด CIF รวมต่อรุ่นเป็นบาท และกรอก 0 ในช่องภาษีหรือค่าดำเนินการที่ไม่มีค่าใช้จ่าย</p>
+ <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอก Cost รวมต่อรุ่นเป็นบาท ระบบคำนวณ Freight และ Insurance จาก Cost และคำนวณ Tax จาก CIF ถ้าไม่มีให้กรอก 0 ค่าดำเนินการเว้นว่างได้</p>
  <div id="profit-cif-items"></div>
  <button type="button" id="profit-cif-add">เพิ่มรุ่น Sigenergy</button>
  <label class="profit-confirm"><input type="checkbox" id="profit-import-convert">คำนวณจาก USD และอัตราภาษี</label>
