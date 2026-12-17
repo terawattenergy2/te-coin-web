@@ -105,7 +105,7 @@
  <section class="profit-report-card" aria-labelledby="profit-cash-title">
  <div class="profit-card-heading"><h2 id="profit-cash-title">รายรับและรายจ่ายจริง</h2><button type="button" id="profit-commission-cash">ดูค่าคอมมิชชัน</button></div>
  <p>ใช้ยอดก่อน VAT จากใบเสร็จรับเงินที่ชำระครบ ตามวันที่ในเอกสาร</p>
- <p>F ใช้ DDP Thailand (THB) จาก Excel คูณจำนวนขายจริงตามช่วงรายรับและเซลส์ที่เลือก ไม่รวมเงินมัดจำและค่าบริการ</p>
+ <p>F ใช้ CIF + ภาษีนำเข้า + ค่าดำเนินการที่บันทึกไว้ใน CRM · G ใช้ค่าใช้จ่าย BU ที่แอดมินบันทึก</p>
  <div class="success-table" tabindex="0" aria-label="ตารางรายรับและรายจ่าย"><table><thead><tr><th scope="col">เดือน</th><th scope="col">A · รายรับ</th><th scope="col">C · คอมมิชชัน</th><th scope="col">F · ต้นทุนนำเข้า</th><th scope="col">G · ค่าใช้จ่าย BU</th></tr></thead><tbody id="profit-cash"></tbody></table></div>
  <p class="profit-net"><strong>Net Profit อ้างอิง (A − C − F − G)</strong><output id="profit-cash-net"></output></p>
  </section>
@@ -277,10 +277,12 @@
 
  <label id="company-expense-legacy">ยอดรวมแบบเดิม (บาท)<input name="bu" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
  <label id="company-expense-confirm-empty" class="profit-confirm"><input type="checkbox" id="company-expense-zero">ยืนยันว่าเดือนนี้ไม่มีค่าใช้จ่าย</label>
- <p>ยอดรวมทุกรายการเป็นยอด D ของเดือนที่เลือก</p>
+ <p>ยอดรวมทุกรายการเป็นยอด G ของเดือนที่เลือก</p>
  <p id="company-expense-total"></p>
  </fieldset>
- <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>เก็บไว้สำหรับเทียบต้นทุน รายงานกำไรใช้ราคา DDP จาก Excel ในช่อง F</p>
+ <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอกยอด CIF รวมต่อรุ่นเป็นบาท และกรอก 0 ในช่องภาษีหรือค่าดำเนินการที่ไม่มีค่าใช้จ่าย</p>
+ <div id="profit-cif-items"></div>
+ <button type="button" id="profit-cif-add">เพิ่มรุ่น Sigenergy</button>
  <label class="profit-confirm"><input type="checkbox" id="profit-import-convert">คำนวณจาก USD และอัตราภาษี</label>
  <div id="profit-import-conversion" hidden>
  <div class="profit-grid">
@@ -308,8 +310,8 @@
 <label>ค่าดำเนินการ<input name="operations" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
  </div></div></fieldset>
  <fieldset id="profit-import-exclusions"><legend>เอกสารที่รวมในต้นทุนนำเข้าแล้ว</legend>
- <label>เลขเอกสาร BU Sig ที่ต้องการตัดออกจาก G<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
- <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก G เฉพาะเดือนที่บันทึก</p>
+ <label>เลขเอกสาร BU Sig ที่ต้องการตัดออกจาก D<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
+ <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก D เฉพาะเดือนที่บันทึก</p>
  </fieldset>
  <div id="profit-save-bar">
  <span id="company-expense-batch" hidden></span>

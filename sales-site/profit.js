@@ -269,7 +269,36 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     if (!event.target.dataset.claimField && event.target.type !== 'date') renderExpenseChart();
   };
 
+  const cifItems = $('profit-cif-items');
+  let cifModels = [];
+  function addCifRow(saved = {}) {
+    const row = document.createElement('div');
+    row.className = 'toolbar';
+    const model = document.createElement('select');
+    model.setAttribute('aria-label', 'รุ่น Sigenergy');
+    model.append(new Option('เลือกรุ่น Sigenergy', ''), ...[...new Set([...cifModels, saved.model].filter(Boolean))].map(name => new Option(name)));
+    model.value = saved.model ?? '';
+    const cif = document.createElement('input');
+    Object.assign(cif, {type:'number', min:'0', max:'10000000000', step:'.01', placeholder:'CIF (บาท)'});
+    cif.setAttribute('aria-label', 'ยอด CIF ของรุ่น (บาท)');
+    if (saved.cif != null) cif.value = (saved.cif / 100).toFixed(2);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'ลบรายการ';
+    remove.onclick = () => { row.remove(); renderImport(); };
+    row.append(model, cif, remove);
+    cifItems.append(row);
+    renderImport();
+  }
+  $('profit-cif-add').onclick = () => {
+    if (cifItems.children.length >= 100) return;
+    importToggle.checked = false;
+    addCifRow();
+  };
+
   function renderImport() {
+    importToggle.disabled = cifItems.children.length > 0;
+    form.elements.cif.closest('label').hidden = cifItems.children.length > 0;
     $('profit-import-conversion').hidden = !importToggle.checked;
     $('profit-import-legacy').hidden = importToggle.checked;
     for (const field of importNumbers) form.elements[field].disabled = !importToggle.checked;
@@ -339,7 +368,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     const source = currentSource();
     const salesMonths = monthsInRange(from, to);
     const months = monthsInRange(cashFrom, cashTo);
-    const inputMonths = [...new Set([...salesMonths.filter(key => containsFullMonth(key, from, to)),
+    const inputMonths = [...new Set([...salesMonths,
       ...months])];
     async function loadInputs() {
       const inputs = new Map();
@@ -359,7 +388,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
-        bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
+
       };
       const referenceCostLines = selected.reduce((total, row) => total + row.referenceCostLines, 0);
       const partial = field => {
@@ -368,7 +397,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       };
       const cashPricing = months.map(key => ({
         ...inputs.get(key),
-        ...priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review, includeDdp: true}),
+        ...priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review}),
       }));
       const issueRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {
@@ -400,13 +429,16 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         const salaryPending = Boolean(scope && allSalaryDocs.some(doc => !doc.allocations?.length ||
           doc.allocations.some(part => !part.sellerId)));
         const salarySubtotal = costs ? sumKnown(salaryDocs.map(doc => doc.cents)) : null;
-        const cashMonths = cashPricing.map((priced, index) => {
-          const excluded = new Set(priced.excludedExpenseNumbers ?? []);
-          const expenses = (costs?.months[months[index]]?.expenses ?? []).filter(doc =>
-            matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
-          return {...priced, expenses: costs && !individual ? expenses : null};
+        const flowDocs = salesMonths.flatMap(key => {
+          const excluded = new Set(inputs.get(key)?.excludedExpenseNumbers ?? []);
+          return (costs?.months[key]?.expenses ?? []).filter(doc =>
+            matchesDateRange(doc.date, from, to) && !excluded.has(doc.number?.toUpperCase()));
         });
-        const result = calculateProfit({...monthly, salary: salaryPending ? null : salarySubtotal}, cashMonths);
+        const cashMonths = cashPricing.map((priced, index) =>
+          !individual && containsFullMonth(months[index], cashFrom, cashTo) ? priced :
+            {...priced, bu:null, ...Object.fromEntries(importFields.map(field => [field, null]))});
+        const flowExpenses = costs && !individual ? sumKnown(flowDocs.map(doc => doc.cents)) : null;
+        const result = calculateProfit({...monthly, flowExpenses, salary: salaryPending ? null : salarySubtotal}, cashMonths);
         const operating = $('profit-operating');
         operating.replaceChildren();
         const matchedBase = partial('matchedBase');
@@ -414,7 +446,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, monthly.base ?? matchedBase],
           ['C · ค่าคอมมิชชัน', monthly.commission],
-          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU ที่แอดมินบันทึก', monthly.bu],
+          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU จาก FlowAccount', flowExpenses],
           ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
@@ -441,22 +473,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         }
         const cash = $('profit-cash');
         cash.replaceChildren();
-        function cashRow(label, row, periods, total = false) {
-          const missing = periods.reduce((sum, period) => sum + period.ddpMissing, 0);
-          const partials = periods.map(period => period.matchedDdp).filter(Number.isSafeInteger);
-          const ddp = row.importCost ?? (partials.length ? sumKnown(partials) : null);
-          const tr = appendRow(cash, [label, ...[row.sales, row.commission, ddp, row.expenses].map(showMoney)], total);
-          if (missing) {
-            const note = document.createElement('small');
-            note.className = 'profit-base-note';
-            note.textContent = (ddp == null ? '' : 'ยอดบางส่วน · ') + 'รอตรวจ ' + missing.toLocaleString('th-TH') + ' รายการ';
-            tr.cells[3].append(note);
-          }
-        }
-        months.forEach((key, i) => cashRow(key, result.cash[i], [cashMonths[i]]));
-        cashRow('รวมช่วงที่เลือก', result.cashTotals, cashMonths, true);
+        const cashRow = (label, row, total = false) =>
+          appendRow(cash, [label, ...[row.sales, row.commission, row.importCost, row.expenses].map(showMoney)], total);
+        months.forEach((key, i) => cashRow(key, result.cash[i]));
+        cashRow('รวมช่วงที่เลือก', result.cashTotals, true);
         $('profit-cash-net').textContent = showMoney(result.cashNet);
-        $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
+        $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...flowDocs.map(doc => ({...doc, type: 'D'}))].map(doc => {
           const item = document.createElement('li');
           item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
           return item;
@@ -466,7 +488,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         else if (!costs) notes.push('แสดงยอดขายและต้นทุนแล้ว · กำลังอ่านเงินเดือนและค่าใช้จ่ายจาก FlowAccount…');
         if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
           referenceCostLines.toLocaleString('th-TH') + ' รายการที่ขายก่อนวันที่ตารางมีผล');
-        if (individual) notes.push('D และ G เป็นค่าใช้จ่ายรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
+        if (individual) notes.push('D, F และ G เป็นยอดรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
         if (salaryPending) notes.push('มีเอกสารเงินเดือนที่ยังระบุผู้รับไม่ได้');
         if (salesMonths.some(key => !containsFullMonth(key, from, to)) ||
             months.some(key => !containsFullMonth(key, cashFrom, cashTo))) {
@@ -503,8 +525,12 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     if (!validMonth(month)) { saveStatus.textContent = 'กรุณาเลือกเดือนที่จะบันทึก'; return; }
     saveStatus.textContent = 'กำลังอ่านข้อมูลเดือนที่เลือก…';
     try {
-      const data = await get(month);
+      const [data, catalog] = await Promise.all([get(month), readCatalog().catch(() => null)]);
       if (version !== editVersion) return;
+      cifModels = [...new Set([...(catalog?.products ?? []), ...(catalog?.historicalPrices ?? [])].map(item => item.model))].sort();
+      cifItems.replaceChildren();
+      for (const item of data?.importItems ?? []) addCifRow(item);
+      if (cifItems.children.length) form.elements.cif.value = '';
       for (const field of inputFields) form.elements[field].value = data?.[field] == null ? '' : (data[field] / 100).toFixed(2);
       editorData = data;
       $('company-expense-zero').checked = data?.bu === 0 && !data?.expenseItems?.length;
@@ -512,7 +538,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       for (const item of data?.expenseItems ?? []) addExpenseRow(resolveExpenseNames(item, groupDefinitions));
       if (expenseRowList().length) form.elements.bu.value = '';
       renderExpenseChart();
-      importToggle.checked = Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null);
+      importToggle.checked = !cifItems.children.length && (Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null));
       for (const field of importNumbers) form.elements[field].value = data?.importEntry?.[field] ?? '';
       form.elements.operationsCurrency.value = data?.importEntry?.operationsCurrency ?? 'THB';
       form.elements.excludedExpenseNumbers.value = (data?.excludedExpenseNumbers ?? []).join('\n');
@@ -565,7 +591,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     const version = editVersion;
     const company = !expenseFields.hidden;
     const payload = {month, expenseNumbers: null, excludedExpenseNumbers: editorData?.excludedExpenseNumbers ?? [],
-      expenseItems: editorData?.expenseItems ?? [], importEntry: editorData?.importEntry ?? null};
+      expenseItems: editorData?.expenseItems ?? [], importItems: editorData?.importItems ?? [], importEntry: editorData?.importEntry ?? null};
     for (const field of inputFields) payload[field] = editorData?.[field] ?? null;
     if (company) {
       const items = expenseItems();
@@ -587,13 +613,21 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
           $('company-expense-zero').checked ? 0 : null;
     } else {
       payload.excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+      payload.importItems = [...cifItems.children].map(row => {
+        const [model, cif] = row.children;
+        return model.value && cif.value !== '' && cif.validity.valid ? {model:model.value, cif:Math.round(Number(cif.value) * 100)} : null;
+      });
+      if (payload.importItems.includes(null)) {
+        saveStatus.textContent = 'กรุณาเลือกรุ่นและกรอกยอด CIF ให้ครบทุกรายการ';
+        return;
+      }
       payload.importEntry = importToggle.checked ? importValues() : null;
       if (payload.importEntry && !calculateImportEntry(payload.importEntry)) {
         saveStatus.textContent = 'กรุณากรอกข้อมูลต้นทุนนำเข้าให้ครบ หรือเลือกบันทึกยอดเป็นบาท';
         return;
       }
       for (const field of importFields) {
-        const value = form.elements[field].value;
+        const value = field === 'cif' && payload.importItems.length ? '' : form.elements[field].value;
         payload[field] = value === '' ? null : Math.round(Number(value) * 100);
       }
     }
@@ -732,6 +766,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       baseCostEditor?.reset();
       issueList.reset();
       form.reset();
+      cifItems.replaceChildren();
+      cifModels = [];
       groupEditor.reset();
       renderExpenseGroups(defaultExpenseGroups);
       editorData = null;

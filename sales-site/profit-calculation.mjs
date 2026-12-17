@@ -18,14 +18,14 @@ export function salesForMonth(report, month) {
 }
 
 export function calculateProfit(monthly, cashMonths) {
-  const {sales, base, commission, bu, salary} = monthly;
+  const {sales, base, commission, flowExpenses, salary} = monthly;
   const gross = sumKnown([sales, base == null ? null : -base, commission == null ? null : -commission]);
-  const operatingNet = sumKnown([gross, bu == null ? null : -bu, salary == null ? null : -salary]);
+  const operatingNet = sumKnown([gross, flowExpenses == null ? null : -flowExpenses, salary == null ? null : -salary]);
   const cash = cashMonths.map(row => ({
     sales: row.sales,
     commission: row.commission,
-    importCost: row.ddpCost ?? null,
-    expenses: Array.isArray(row.expenses) ? sumKnown(row.expenses.map(doc => doc.cents)) : null,
+    importCost: sumKnown(importFields.map(field => row[field])),
+    expenses: row.bu ?? null,
   }));
   const cashTotals = Object.fromEntries(['sales', 'commission', 'importCost', 'expenses']
     .map(key => [key, sumKnown(cash.map(row => row[key]))]));
