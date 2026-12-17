@@ -327,11 +327,13 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
   }
   function addCifRow(saved = {}) {
     const row = cifItems.insertRow();
+    row.setAttribute('role', 'row');
     const model = document.createElement('input');
     Object.assign(model, {type:'search', placeholder:'พิมพ์ชื่อสินค้าหรือรุ่น', value:saved.model ?? '', maxLength:300});
     model.setAttribute('aria-label', 'ค้นหารุ่นสินค้า');
     model.setAttribute('list', 'profit-cif-models');
     const modelCell = row.insertCell();
+    modelCell.dataset.caption = 'รุ่นสินค้า';
     modelCell.append(model);
     const exchangeLabel = document.createElement('label');
     exchangeLabel.hidden = true;
@@ -343,11 +345,13 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     const legacy = Object.hasOwn(saved, 'cif') && !Object.hasOwn(saved, 'cost');
     row.dataset.legacy = String(legacy);
     for (const [key, caption, percentage] of [
-      ['cost', 'Cost (บาท)', false], ['freight', 'Freight (%)', true], ['insurance', 'Insurance (%)', true],
-      ['cif', 'CIF (บาท)', false], ['tax', 'Tax (%)', true], ['operations', 'ค่าดำเนินการ (บาท)', false],
+      ['cost', 'Cost', false], ['freight', 'Freight', true], ['insurance', 'Insurance', true],
+      ['cif', 'CIF (บาท)', false], ['tax', 'Tax', true], ['operations', 'ค่าดำเนินการ', false],
       ['total', 'F (บาท)', false],
     ]) {
       const cell = row.insertCell();
+      cell.dataset.caption = caption;
+      cell.dataset.column = key;
       if (key === 'total' || (key === 'cif' && !legacy)) {
         const output = document.createElement('output');
         output.dataset.amount = key;
@@ -366,7 +370,10 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       input.dataset.importField = key;
       const currency = saved.units?.[key] ?? importProductUnits[key];
       input.value = saved[key] == null ? '' : String(currency === '%' ? saved[key] : saved[key] / 100);
-      cell.append(input);
+      const control = document.createElement('div');
+      control.className = 'profit-cif-value';
+      control.append(input);
+      cell.append(control);
       if (legacy) continue;
       const unit = document.createElement('select');
       unit.dataset.importUnit = key;
@@ -375,13 +382,14 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       if (key !== 'cost') options.push(new Option('%', '%'));
       unit.append(...options);
       unit.value = currency;
-      cell.append(unit);
+      control.append(unit);
     }
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'ลบรายการ';
     remove.onclick = () => { row.remove(); renderImport(); };
     row.insertCell().append(remove);
+    for (const cell of row.cells) cell.setAttribute('role', 'cell');
     renderImport();
   }
   function readCifRow(row) {
@@ -407,9 +415,10 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       return;
     }
     importToggle.checked = false;
-    addCifRow({model: $('profit-cif-model').value});
+    const model = $('profit-cif-model').value;
+    addCifRow({model});
     void loadCifModels();
-    cifItems.lastElementChild.querySelector('input[type=search]').focus();
+    cifItems.lastElementChild.querySelector(model ? '[data-import-field=cost]' : 'input[type=search]').focus();
   };
 
   function renderImport() {
@@ -417,6 +426,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     form.elements.cif.closest('label').hidden = cifItems.children.length > 0;
     $('profit-import-conversion').hidden = !importToggle.checked;
     const calculated = Boolean(cifItems.querySelector('[data-legacy="false"]'));
+    $('profit-import-options').hidden = calculated;
     $('profit-import-legacy').hidden = importToggle.checked || calculated;
     $('profit-cif-empty').hidden = cifItems.children.length > 0;
     const totals = [];
@@ -680,6 +690,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       }
       if (cifItems.children.length) form.elements.cif.value = '';
       editorData = data;
+      $('profit-import-options').open = Boolean(!calculatedItems && importFields.some(field => data?.[field] != null));
       $('company-expense-zero').checked = data?.bu === 0 && !data?.expenseItems?.length;
       clearExpenseRows();
       for (const item of data?.expenseItems ?? []) addExpenseRow(resolveExpenseNames(item, groupDefinitions));

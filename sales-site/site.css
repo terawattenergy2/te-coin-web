@@ -685,24 +685,69 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   border: 1px solid #d9b865; border-radius: 10px; background: #fff6df; color: #62430a;
 }
 
+.profit-cif-help { margin-block: 8px 12px; color: #405872; font-size: .9rem; }
+.profit-cif-help summary { width: fit-content; cursor: pointer; color: #174981; font-weight: 650; }
+.profit-cif-help p { margin: 6px 0 0; }
+.profit-cif-filters {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.7fr) auto;
+  align-items: end; gap: 10px; margin-block: 12px;
+  padding: 12px; border: 1px solid var(--panel-line); border-radius: 12px; background: #f6f9fd;
+}
+.profit-cif-filters label { min-width: 0; font-size: .88rem; font-weight: 650; }
+.profit-cif-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid #9ab1c7; border-radius: 9px; background: white; font: inherit; color: inherit; }
 .profit-cif-scroll { overflow-x: auto; border: 1px solid var(--panel-line); border-radius: 12px; }
-.profit-cif-table { width: 100%; min-width: 980px; border-collapse: collapse; text-align: start; }
-.profit-cif-table :is(th,td) { padding: 8px; border-bottom: 1px solid var(--panel-line); }
-.profit-cif-table th { background: #e8f1fc; text-align: start; white-space: nowrap; }
-.profit-cif-table td:first-child { width: 22%; min-width: 210px; }
-.profit-cif-table input { width: 100%; min-width: 72px; }
-.profit-cif-table td:last-child button { background: #eef3fa; color: #174981; white-space: nowrap; }
-.profit-cif-result { background: #f2f7fe; color: #174981; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
-#profit-cif-empty { margin: 0; padding: 12px; color: #405872; }
-.profit-cif-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 14px 0; }
-.profit-cif-footer > div { padding: 10px 14px; background: #eaf2fc; color: #163f78; border-radius: 10px; }
+.profit-cif-table { width: 100%; min-width: 1080px; border-collapse: collapse; text-align: start; }
+.profit-cif-table :is(th,td) { padding: 9px; border-bottom: 1px solid var(--panel-line); }
+.profit-cif-table th { background: #e8f1fc; text-align: start; white-space: nowrap; font-size: .88rem; }
+.profit-cif-table td { vertical-align: top; }
+.profit-cif-table td:first-child { width: 22%; min-width: 190px; }
+.profit-cif-table input { width: 100%; min-width: 0; }
+.profit-cif-value { display: flex; align-items: stretch; }
+.profit-cif-value input { flex: 1; min-width: 50px; }
+.profit-cif-value:has(select) input { border-start-end-radius: 0; border-end-end-radius: 0; }
+.profit-cif-value select {
+  min-height: 44px; flex: none; width: 3.9rem; border: 1px solid #9ab1c7; border-inline-start: 0;
+  border-radius: 0 9px 9px 0; padding: 4px; background: #edf4fc; font: inherit; font-size: .88rem;
+}
+.profit-cif-table td:first-child label {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 6px; margin-top: 7px; color: #405872; font-size: .83rem;
+}
+.profit-cif-table td:last-child button { background: #eef3fa; color: #174981; white-space: nowrap; font-size: .86rem; }
+.profit-cif-result {
+  background: #f2f7fe; color: #174981; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; font-weight: 700; line-height: 44px;
+}
+.profit-cif-result[data-column="total"] { background: #e4effd; }
+#profit-cif-empty { margin: 0; padding: 16px; color: #405872; }
+.profit-cif-footer {
+  display: flex; justify-content: flex-end; margin: 12px 0;
+  padding: 12px 16px; background: #eaf2fc; color: #163f78; border-radius: 10px;
+}
 .profit-cif-footer output { margin-inline-start: 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .profit-cif-footer small { display: block; }
-.profit-cif-footer small:empty, .profit-cif-mobile { display: none; }
-@media (max-width: 1000px) { .profit-cif-mobile { display: block; font-size: .85rem; color: #405872; } }
-
-.profit-cif-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 10px; margin-block: 12px; }
-.profit-cif-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid #9ab1c7; border-radius: 9px; background: white; font: inherit; color: inherit; }
-
-.profit-cif-table [data-import-unit] { margin-top: 5px; width: 100%; min-height: 36px; border: 1px solid #9ab1c7; border-radius: 8px; background: #f6f9fe; padding: 4px 8px; font: inherit; }
-.profit-cif-table td:first-child label { margin-top: 6px; }
+.profit-cif-footer small:empty { display: none; }
+@media (max-width: 1180px) {
+  .profit-cif-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profit-cif-filters button { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 1120px) {
+  .profit-cif-scroll { border: 0; overflow: visible; }
+  .profit-cif-table, .profit-cif-table tbody { display: block; min-width: 0; }
+  .profit-cif-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .profit-cif-table tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    padding: 12px; margin-bottom: 10px; border: 1px solid var(--panel-line); border-radius: 12px;
+  }
+  .profit-cif-table td { display: block; min-width: 0; padding: 0; border: 0; }
+  .profit-cif-table td[data-caption]::before {
+    content: attr(data-caption); display: block; color: #405872; font-size: .83rem; font-weight: 650; line-height: 1.4;
+  }
+  .profit-cif-table td:first-child, .profit-cif-table td:last-child { width: auto; min-width: 0; grid-column: 1 / -1; }
+  .profit-cif-table td:last-child { text-align: end; }
+  .profit-cif-table .profit-cif-result { text-align: start; padding: 6px 8px; line-height: 1.45; border-radius: 8px; }
+  .profit-cif-value input { min-width: 0; padding-inline: 6px; }
+  .profit-cif-value select { width: 3.5rem; }
+  .profit-cif-filters button { width: 100%; }
+  .profit-cif-footer { justify-content: space-between; }
+}

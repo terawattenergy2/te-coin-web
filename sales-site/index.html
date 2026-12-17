@@ -280,26 +280,29 @@
  <p>ยอดรวมทุกรายการเป็นยอด D ของเดือนที่เลือก</p>
  <p id="company-expense-total"></p>
  </fieldset>
- <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร เลือกหน่วยของแต่ละช่อง หากใช้ USD ให้ระบุบาทต่อ USD ของแถวนั้น เมื่อเลือก % ระบบคิด Freight และ Insurance จาก Cost และคิด Tax กับค่าดำเนินการจาก CIF</p>
+ <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend>
+ <details class="profit-cif-help"><summary>วิธีคำนวณและเลือกหน่วย</summary>
+  <p>ถ้าใช้ USD ให้กรอกอัตราแลกเปลี่ยนของแถวนั้น เมื่อเลือก % ระบบคิด Freight และ Insurance จาก Cost และคิด Tax กับค่าดำเนินการจาก CIF</p>
+ </details>
  <div class="profit-cif-filters" role="group" aria-label="กรองสินค้าก่อนเพิ่ม">
   <label>Brand<select id="profit-cif-brand"><option value="">ทั้งหมด</option></select></label>
   <label>Group<select id="profit-cif-grouping"><option value="">ทั้งหมด</option></select></label>
   <label>Tag<select id="profit-cif-tag"><option value="">ทั้งหมด</option></select></label>
   <label>รุ่น<select id="profit-cif-model"><option value="">เลือกรุ่น</option></select></label>
+  <button type="button" id="profit-cif-add">+ เพิ่มสินค้า</button>
  </div>
- <p class="profit-cif-mobile">เลื่อนตารางไปด้านข้างเพื่อดูทุกคอลัมน์</p>
  <div class="profit-cif-scroll" tabindex="0" role="region" aria-label="ตารางกรอกต้นทุนนำเข้ารายรุ่น">
-  <table class="profit-cif-table">
-   <thead><tr><th scope="col">รุ่นสินค้า</th><th scope="col">Cost</th><th scope="col">Freight</th><th scope="col">Insurance</th><th scope="col">CIF (บาท)</th><th scope="col">Tax</th><th scope="col">ค่าดำเนินการ</th><th scope="col">F (บาท)</th><th scope="col">จัดการ</th></tr></thead>
-   <tbody id="profit-cif-items"></tbody>
+  <table class="profit-cif-table" role="table">
+   <thead role="rowgroup"><tr role="row"><th scope="col">รุ่นสินค้า</th><th scope="col">Cost</th><th scope="col">Freight</th><th scope="col">Insurance</th><th scope="col">CIF (บาท)</th><th scope="col">Tax</th><th scope="col">ค่าดำเนินการ</th><th scope="col">F (บาท)</th><th scope="col">จัดการ</th></tr></thead>
+   <tbody id="profit-cif-items" role="rowgroup"></tbody>
   </table>
   <p id="profit-cif-empty">กดเพิ่มสินค้าเพื่อเริ่มกรอกต้นทุนรายรุ่น</p>
  </div>
  <datalist id="profit-cif-models"></datalist>
  <div class="profit-cif-footer">
-  <button type="button" id="profit-cif-add">+ เพิ่มสินค้า</button>
   <div><strong>ยอดรวม F ของเดือน</strong> <output id="profit-cif-grand-total">—</output><small id="profit-cif-status"></small></div>
  </div>
+ <details id="profit-import-options" class="profit-cif-help"><summary>กรอกยอดรวมแบบเดิม</summary>
  <label class="profit-confirm"><input type="checkbox" id="profit-import-convert">คำนวณจาก USD และอัตราภาษี</label>
  <div id="profit-import-conversion" hidden>
  <div class="profit-grid">
@@ -325,7 +328,7 @@
 <label>ภาษีสรรพสามิต (Battery)<input name="excise" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>VAT นำเข้า<input name="vat" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
 <label>ค่าดำเนินการ<input name="operations" inputmode="decimal" type="number" min="0" max="1000000000000" step="0.01"></label>
- </div></div></fieldset>
+ </div></div></details></fieldset>
  <fieldset id="profit-import-exclusions"><legend>เอกสารที่รวมในต้นทุนนำเข้าแล้ว</legend>
  <label>เลขเอกสาร BU Sig ที่ต้องการตัดออกจาก G<textarea name="excludedExpenseNumbers" rows="3" placeholder="คั่นด้วยช่องว่างหรือขึ้นบรรทัดใหม่"></textarea></label>
  <p>ระบบจะตัดเลขเอกสารเหล่านี้ออกจาก G เฉพาะเดือนที่บันทึก</p>
