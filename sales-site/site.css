@@ -678,3 +678,9 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   #commission-detail { max-height: calc(100dvh - 1rem); padding: 12px; }
   #commission-detail .success-table { max-height: 55dvh; }
 }
+
+.profit-deposit-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 12px; margin-block: 12px; padding: 10px 12px;
+  border: 1px solid #d9b865; border-radius: 10px; background: #fff6df; color: #62430a;
+}

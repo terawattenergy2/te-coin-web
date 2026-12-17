@@ -167,6 +167,7 @@ const sellerReview = createSellerReview(payload => withLoading('seller', 'กำ
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
 const commissionUI = createCommissionUI({
+  showReceiptProducts,
   productOptions: {
     getProducts: async () => auditRows ?? (await json(await reportRequest('audit'))).rows,
     getCatalog: () => profit.catalogForMapping(),
@@ -280,8 +281,8 @@ for (const [value, label] of labels) $('audit-filter').add(new Option(label, val
 
 const projectMoney = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
 
-async function showReceiptProducts(number) {
-  if (invoiceMode()) {
+async function showReceiptProducts(number, receiptId) {
+  if (!receiptId && invoiceMode()) {
     const match = rawReport?.dataset.receiptTotals.find(doc => doc[1] === number);
     if (!match) return;
     const dialog = $('receipt-products');
@@ -297,7 +298,7 @@ async function showReceiptProducts(number) {
     return;
   }
   const receipts = rawReport?.dataset.receiptTotals ?? [];
-  const matches = receipts.filter(receipt => receipt[1] === number);
+  const matches = receiptId ? [[receiptId, number]] : receipts.filter(receipt => receipt[1] === number);
   const dialog = $('receipt-products');
   const status = $('receipt-products-status');
   const list = $('receipt-products-list');
@@ -308,7 +309,7 @@ async function showReceiptProducts(number) {
   if (matches.length !== 1) return;
   const epoch = loginEpoch;
   try {
-    const {items, missing, quotePayment} = await json(await reportRequest('receipt-items', 'GET', matches[0][0]));
+    const {items, missing, quotePayment} = await json(await reportRequest('receipt-items', 'GET', matches[0][0], undefined, 'receipts'));
     if (epoch !== loginEpoch || !dialog.open || $('receipt-products-title').textContent !== 'สินค้าในใบเสร็จ ' + number) return;
     status.textContent = items.length ? 'จำนวนสินค้าตามเอกสารที่แสดงในวงเล็บ' : 'ยังไม่พบรายการสินค้าจากเอกสารต้นทาง';
     if (quotePayment) {

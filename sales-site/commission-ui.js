@@ -8,7 +8,7 @@ const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maxi
 const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : '—';
 const percentage = rate => money(rate) + '%';
 
-export function createCommissionUI({getRules, saveRule, sellerName, productOptions, ...reviewOptions}) {
+export function createCommissionUI({getRules, saveRule, sellerName, productOptions, showReceiptProducts, ...reviewOptions}) {
   const confirmation = $('commission-cost-confirmation');
   let confirmationTimer;
   const review = createCommissionReview({...reviewOptions, onCostConfirmed(form) {
@@ -189,7 +189,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   let data;
   let reports;
   let mode;
-  let selectedLine;
+  let selectedDocument;
   let page = 0;
   const nameFor = item => sellerName(item.seller) || 'ไม่ระบุเซลส์';
   function stacked(value, secondary) {
@@ -214,7 +214,18 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     return link;
   }
   function renderDetails() {
-    const items = data.items.filter(item => (!selectedLine || item.lineKey === selectedLine) && (!people.value || nameFor(item) === people.value) &&
+    const documentItems = selectedDocument
+      ? data.items.filter(item => item.source === selectedDocument.source && item.id === selectedDocument.id && item.number === selectedDocument.number)
+      : data.items;
+    const deposit = documentItems.find(item => item.depositQuote);
+    const depositNotice = $('commission-detail-deposit');
+    depositNotice.hidden = !selectedDocument || !deposit || deposit.source !== 'receipts';
+    $('commission-detail-deposit-text').textContent = depositNotice.hidden ? '' : 'ใบเสร็จรับเงินมัดจำ ' +
+      deposit.number + (deposit.depositQuote.number ? ' · อ้างอิง ' + deposit.depositQuote.number : '') +
+      ' · ฐานก่อน VAT ในตารางเป็นยอดมัดจำที่ปันให้แต่ละรายการ';
+    $('commission-detail-quote-products').onclick = depositNotice.hidden ? null :
+      () => showReceiptProducts(deposit.number, deposit.id);
+    const items = documentItems.filter(item => (!people.value || nameFor(item) === people.value) &&
       (!filter.value || (filter.value === 'matched') === (item.commissionCents != null)));
     const matched = items.filter(item => item.commissionCents != null);
     const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
@@ -228,7 +239,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     for (const item of items.slice(page * pageSize, (page + 1) * pageSize)) {
       const row = body.insertRow();
       const values = [
-        stacked(docLink(item), [item.date, item.depositQuote && 'รับมัดจำก่อน'].filter(Boolean).join(' · ')), stacked(nameFor(item), item.customer),
+        stacked(docLink(item), [item.date, item.depositQuote && 'เงินมัดจำ'].filter(Boolean).join(' · ')), stacked(nameFor(item), item.customer),
         stacked(item.model, [item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
@@ -276,22 +287,23 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     }
   }
   $('commission-detail-show-all').onclick = () => {
-    selectedLine = undefined;
+    selectedDocument = undefined;
     $('commission-detail-show-all').hidden = true;
     page = 0;
     renderDetails();
   };
   function openDetails(nextMode, lineKey) {
     mode = nextMode;
-    selectedLine = lineKey;
-    $('commission-detail-show-all').hidden = !selectedLine;
     const report = reports[mode];
     data = report;
+    selectedDocument = lineKey ? report.items.find(item => item.lineKey === lineKey) : undefined;
+    $('commission-detail-show-all').hidden = !selectedDocument;
+    people.value = '';
     const names = [...new Set(report.items.map(nameFor))].sort((a, b) => a.localeCompare(b, 'th'));
     people.replaceChildren(new Option('ทุกคนในรายงาน', ''), ...names.map(name => new Option(name, name)));
     filter.value = '';
     page = 0;
-    $('commission-detail-title').textContent = selectedLine ? 'ตรวจรายการขาย · ' + report.title : 'ค่าคอมมิชชัน · ' + report.title;
+    $('commission-detail-title').textContent = selectedDocument ? 'ตรวจรายการขาย · ' + selectedDocument.number : 'ค่าคอมมิชชัน · ' + report.title;
     renderDetails();
     dialog.showModal();
   }
@@ -302,7 +314,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     confirmation.hidden = true;
     confirmation.textContent = '';
     products?.reset();
-    reports = mode = selectedLine = undefined;
+    reports = mode = selectedDocument = undefined;
     rulesRequest = undefined;
     rules = [];
     editorReady = editorLoading = saving = false;
