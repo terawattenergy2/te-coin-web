@@ -46,3 +46,28 @@ test('B flags allocated net revenue below cost per receipt line, even for a conf
  assert.ok(confirmed.costConfirmation);
  assert.equal(confirmed.baseNeedsReview, true);
 });
+
+test('a reconciled prior deposit changes the cost comparison once without increasing sales or commission', async () => {
+ const {reconcileCostDeposits} = await import('../sales-site/profit-deposits.mjs');
+ const balance = row();
+ balance[12] = 200;
+ const deposit = row(0, '2026-10-01');
+ deposit[0] = 2;
+ deposit[12] = 200;
+ deposit[21] = 'เงินมัดจำ';
+ deposit[25] = ['QT1'];
+ const payment = {number:'QT1', net:400, receipts:[
+   {id:'2', number:'RE-Deposit', date:'2026-10-01', net:200},
+   {id:'1', number:'RE-Balance', date:'2026-11-14', net:200},
+ ]};
+ const report = {rows:[balance, deposit], installments:[payment]};
+ const result = priceSigSales({...report, costDeposits:reconcileCostDeposits(report)}, '2026-11', catalog, {workbook});
+ assert.equal(result.sales, 20000);
+ assert.equal(result.commissionItems[0].basis, 20000);
+ assert.equal(result.commissionItems[0].costBasis, 40000);
+ assert.deepEqual(result.commissionItems[0].costDeposit.receipts, ['RE-Deposit']);
+ assert.equal(result.commissionItems[0].baseNeedsReview, false);
+ assert.equal(reconcileCostDeposits({...report, installments:[payment, {...payment, number:'QT2'}]}).size, 0);
+ assert.equal(reconcileCostDeposits({...report, installments:[{...payment, net:500}]}).size, 0);
+ assert.equal(reconcileCostDeposits({...report, rows:[balance]}).size, 0);
+});

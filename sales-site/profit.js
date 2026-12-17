@@ -9,6 +9,7 @@ import {calculateImportEntry, calculateImportProduct, importProductUnits, claimF
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSchedule, validPriceDate} from './price-schedule.mjs';
+import {reconcileCostDeposits} from './profit-deposits.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
 import {calculateProfit, quarterMonths, importFields, sumKnown, validMonth} from './profit-calculation.mjs';
 
@@ -19,6 +20,7 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
 }).format(new Date());
 
 const rowsByReportMonth = new WeakMap();
+const depositsByReport = new WeakMap();
 
 function reportMonth(report, month) {
   if (!report) return report;
@@ -31,8 +33,9 @@ function reportMonth(report, month) {
       months.get(key).push(row);
     }
     rowsByReportMonth.set(report, months);
+    depositsByReport.set(report, reconcileCostDeposits(report));
   }
-  return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? []};
+  return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], costDeposits: depositsByReport.get(report)};
 }
 
 export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {

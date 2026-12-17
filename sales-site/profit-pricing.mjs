@@ -300,6 +300,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     }
     const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
+    const costDeposit = report.costDeposits?.get(row);
+    const costBasis = salesCents == null ? null : salesCents + (costDeposit?.amount ?? 0);
     const rateKnown = canPrice && (!historicalConflict && matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
     let baseNeedsReview = false;
@@ -310,11 +312,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       base += baseCents;
       costLines++;
       if (date < catalog.effectiveFrom) referenceCostLines++;
-      if (salesCents > 0 && baseCents > salesCents) {
+      if (costBasis > 0 && baseCents > costBasis) {
         baseNeedsReview = true;
         const amount = cents => (cents / 100).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        baseIssue = 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิหลังส่วนลดก่อน VAT ' +
-          amount(salesCents) + ' บาท · ส่วนต่าง ' + amount(baseCents - salesCents) + ' บาท';
+        baseIssue = 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิก่อน VAT' +
+          (costDeposit ? ' รวมมัดจำจาก ' + costDeposit.receipts.join(', ') : ' หลังส่วนลด') +
+          ' ' + amount(costBasis) + ' บาท · ส่วนต่าง ' + amount(baseCents - costBasis) + ' บาท';
         issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
       }
     } else {
@@ -358,7 +361,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         return {...candidate, baseCents: costFor(cost)};
       }),
       decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
-      reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote,
+      reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote, costDeposit, costBasis,
       reviewNotes: [
         ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),

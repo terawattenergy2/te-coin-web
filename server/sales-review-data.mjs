@@ -420,6 +420,8 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    : payment.invoices.some(invoice => invoice.awaiting) ? 'รอเก็บเงิน'
    : intermediates.length || payment.invoices.length ? 'พบเอกสารเรียกเก็บ แต่ยังไม่พบใบเสร็จสำหรับยอดคงเหลือ'
    : 'ยังไม่พบเอกสารเรียกเก็บงวดถัดไป';
+  const stages = new Map(trace?.paymentAudit?.(quoteId)?.installments.map(row => [row.id, row.stage]) ?? []);
+  payment.receipts = payment.receipts.map(receipt => ({...receipt, stage:stages.get(receipt.id)}));
   installments.push({...payment, issue, documents:[...intermediates, ...pending],
    customer: doc.contactName, date: String(quote.publishedOn || quote.documentDate || '').slice(0, 10)});
  }
