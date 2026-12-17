@@ -385,6 +385,13 @@ body.dashboard-detail-open #report::after {
 #commission-admin .success-table { max-height: none; max-width: 760px; }
 #commission-detail { width: min(96vw, 1250px); max-width: 96vw; max-height: 90dvh; }
 #commission-detail .success-table { max-height: 56vh; }
+.commission-cost-deposits { margin-block: 12px; border: 1px solid #ccdef0; border-radius: 10px; padding: 10px; background: #eef5fc; }
+.commission-cost-deposits summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+.commission-deposit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 10px; margin-top: 8px; }
+.commission-deposit-cards article { min-width: 0; background: #fff; border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+.commission-deposit-cards h3, .commission-deposit-cards p { margin: 0 0 6px; }
+.commission-deposit-cards dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 0; }
+.commission-deposit-cards dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 #commission-detail th:nth-child(4), #commission-detail th:nth-child(5),
 #commission-detail td:nth-child(4), #commission-detail td:nth-child(5) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #commission-detail td:nth-child(3), #commission-detail td:nth-child(8) { min-width: 10rem; }

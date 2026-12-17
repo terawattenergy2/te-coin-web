@@ -211,10 +211,50 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     link.textContent = item.number;
     return link;
   }
+  function renderCostDeposits(items) {
+    const section = $('commission-cost-deposits');
+    const cards = $('commission-cost-deposit-cards');
+    const receipts = new Map();
+    for (const item of items) {
+      if (!item.costDeposit) continue;
+      if (!receipts.has(item.id)) receipts.set(item.id, []);
+      receipts.get(item.id).push(item);
+    }
+    section.hidden = receipts.size === 0;
+    if (selectedDocument && receipts.size) section.open = true;
+    $('commission-cost-deposits-title').textContent = 'มัดจำที่ใช้เทียบต้นทุน · ' + receipts.size + ' ใบเสร็จ';
+    cards.replaceChildren();
+    for (const lines of receipts.values()) {
+      const [first] = lines;
+      const deposit = first.costDeposit;
+      const subtotal = read => lines.reduce((sum, item) => sum + read(item), 0);
+      const card = document.createElement('article');
+      const title = document.createElement('h3');
+      title.textContent = 'งวดปิด ' + first.number;
+      const source = document.createElement('p');
+      source.textContent = 'มัดจำจาก ' + deposit.receipts.join(', ') + ' · ' + deposit.quote;
+      const figures = document.createElement('dl');
+      for (const [label, value] of [
+        ['ยอดงวดปิดก่อน VAT', money(subtotal(item => item.basis)) + ' บาท'],
+        ['มัดจำที่ปันให้สินค้า', money(subtotal(item => item.costDeposit.amount)) + ' บาท'],
+        ['ฐานเทียบต้นทุน', money(subtotal(item => item.costBasis)) + ' บาท'],
+        ['รอตรวจ B ในกลุ่มนี้', lines.filter(item => item.baseNeedsReview).length + ' จาก ' + lines.length + ' รายการ'],
+      ]) {
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const amount = document.createElement('dd');
+        amount.textContent = value;
+        figures.append(term, amount);
+      }
+      card.append(title, source, figures);
+      cards.append(card);
+    }
+  }
   function renderDetails() {
     const documentItems = selectedDocument
       ? data.items.filter(item => sameDocument(item, selectedDocument))
       : data.items;
+    renderCostDeposits(documentItems.filter(item => !people.value || nameFor(item) === people.value));
     const deposit = documentItems.find(item => item.depositQuote);
     const depositNotice = $('commission-detail-deposit');
     depositNotice.hidden = !selectedDocument || !deposit || deposit.source !== 'receipts';
