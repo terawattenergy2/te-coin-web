@@ -1,5 +1,5 @@
 import {createProductTaxonomy} from './product-taxonomy.mjs';
-import {workbookModel} from './basecost-workbook.mjs';
+import {readBaseCostWorkbook, workbookModel} from './basecost-workbook.mjs';
 import {createBaseCostEditor} from './basecost-editor.js';
 import {createProfitIssueList} from './profit-issue-list.js';
 import {createExpenseSummaryChart} from './expense-summary-chart.js';
@@ -7,6 +7,7 @@ import {createExpenseGroupEditor} from './expense-group-editor.js';
 import {calculateImportEntry, calculateImportProduct, importProductUnits, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
+import {priceSchedule, validPriceDate} from './price-schedule.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
 import {calculateProfit, quarterMonths, importFields, sumKnown, validMonth} from './profit-calculation.mjs';
 
@@ -538,7 +539,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         readReport('receipts'), readReport(source), loadInputs(), readCatalog(), commissionUI.readRules(), commissionUI.readReview(), baseCostEditor?.loadSource(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
+      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, ...review}));
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
         bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
@@ -550,7 +551,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       };
       const cashPricing = months.map(key => ({
         ...inputs.get(key),
-        ...priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, ...review}),
+        ...priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, datedPricing:true, ...review}),
       }));
       const issueRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {
@@ -711,6 +712,105 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     }
   }
 
+  const scheduleDialog = $('profit-price-schedule-dialog');
+  const scheduleForm = $('profit-price-schedule-form');
+  const scheduleRows = $('profit-price-schedule-rows');
+  const scheduleStatus = $('profit-price-schedule-status');
+
+  function addScheduleRow(period = {}) {
+    const row = document.createElement('div');
+    row.className = 'profit-price-period';
+    const revision = document.createElement('input');
+    Object.assign(revision, {type:'text', maxLength:80, required:true, readOnly:Boolean(period.revision), value:period.revision ?? ''});
+    const from = document.createElement('input');
+    Object.assign(from, {type:'date', required:true, value:period.from ?? ''});
+    const file = document.createElement('input');
+    Object.assign(file, {type:'file', accept:'.xlsx', required:!period.revision});
+    for (const [caption, field] of [['ฉบับราคา', revision], ['เริ่มใช้วันที่', from], ['แทนที่หรือเพิ่มไฟล์ Excel', file]]) {
+      const label = document.createElement('label');
+      label.append(caption, field);
+      row.append(label);
+    }
+    if (period.filename) {
+      const filename = document.createElement('small');
+      filename.textContent = period.filename;
+      row.append(filename);
+    }
+    if (!period.revision) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'ลบแถว';
+      remove.onclick = () => row.remove();
+      row.append(remove);
+    }
+    scheduleRows.append(row);
+  }
+
+  $('profit-price-schedule-open').onclick = async () => {
+    const version = generation;
+    scheduleDialog.showModal();
+    scheduleRows.replaceChildren();
+    scheduleStatus.textContent = 'กำลังอ่านฉบับราคา…';
+    const buttons = scheduleForm.querySelectorAll('button');
+    for (const button of buttons) button.disabled = true;
+    try {
+      const catalog = await readCatalog();
+      if (version !== generation) return;
+      if (!catalog) throw Error('กรุณานำเข้าตาราง BaseCost ก่อนตั้งฉบับราคา');
+      for (const period of priceSchedule(catalog)) addScheduleRow(period);
+      scheduleStatus.textContent = '';
+      for (const button of buttons) button.disabled = false;
+    } catch (error) {
+      if (version === generation) scheduleStatus.textContent = error.message;
+    }
+  };
+  $('profit-price-schedule-add').onclick = () => {
+    if (scheduleRows.children.length < 25) addScheduleRow();
+  };
+  scheduleForm.onsubmit = async event => {
+    event.preventDefault();
+    const version = generation;
+    const controls = [...scheduleForm.elements];
+    if (!scheduleRows.children.length || controls.some(control => control.disabled)) return;
+    for (const control of controls) control.disabled = true;
+    scheduleStatus.textContent = 'กำลังบันทึกฉบับราคา…';
+    try {
+      const periods = [...scheduleRows.children].map(row => {
+        const [revision, from, file] = row.querySelectorAll('input');
+        return {revision:revision.value.trim(), from:from.value, file:file.files[0]};
+      });
+      if (periods.some(period => !period.revision || !validPriceDate(period.from)) ||
+          ['revision', 'from'].some(key => new Set(periods.map(period => period[key])).size !== periods.length)) {
+        throw Error('กรุณาตั้งชื่อฉบับและวันเริ่มใช้ให้ครบและไม่ซ้ำกัน');
+      }
+      const latest = await getCatalog();
+      const priceSchedule = [];
+      let historicalPrices = [...(latest.historicalPrices ?? [])];
+      for (const {revision, from, file} of periods) {
+        let filename = latest.priceSchedule?.find(period => period.revision === revision)?.filename;
+        if (file) {
+          if (file.size > 500000) throw Error('ไฟล์ Excel ต้องมีขนาดไม่เกิน 500 KB');
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const products = await readBaseCostWorkbook(btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')), true);
+          historicalPrices = historicalPrices.filter(product => product.revision !== revision);
+          historicalPrices.push(...products.map(product => ({...product, revision})));
+          filename = file.name;
+        }
+        priceSchedule.push({revision, from, filename});
+      }
+      if (version !== generation) return;
+      const saved = await saveCatalog({...latest, priceSchedule, historicalPrices});
+      if (version !== generation) return;
+      catalogRequest = Promise.resolve(saved);
+      scheduleDialog.close();
+      render();
+    } catch (error) {
+      if (version === generation) scheduleStatus.textContent = error.message;
+    } finally {
+      for (const control of controls) control.disabled = false;
+    }
+  };
+
   catalogForm.onsubmit = async event => {
     event.preventDefault();
     const button = catalogForm.querySelector('button');
@@ -726,7 +826,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       if (historical && !current) throw Error('ต้องมีตารางราคา BaseCost ปัจจุบันก่อนนำเข้าราคาอ้างอิง Q3');
       const draft = historical ? {...current, historicalPrices: catalog.historicalPrices} :
         {...catalog, effectiveFrom: $('profit-catalog-date').value,
-          historicalPrices: catalog.historicalPrices ?? current?.historicalPrices};
+          historicalPrices: catalog.historicalPrices ?? current?.historicalPrices, priceSchedule: current?.priceSchedule};
       const saved = await saveCatalog(draft);
       if (version !== generation) return;
       catalogRequest = Promise.resolve(saved);
@@ -917,6 +1017,8 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       catalogRequest = expenseRequest = undefined;
       expenseLoadedAt = 0;
       catalogForm.reset();
+      if (scheduleDialog.open) scheduleDialog.close();
+      scheduleRows.replaceChildren();
       catalogStatus.textContent = '';
       baseCostEditor?.reset();
       issueList.reset();

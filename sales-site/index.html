@@ -118,6 +118,7 @@
       <button type="button" id="profit-issue-pending" aria-pressed="true">รอตรวจ</button>
       <button type="button" id="profit-issue-reviewed" aria-pressed="false">ตรวจแล้ว</button>
     </div>
+    <button type="button" id="profit-price-schedule-open">ตั้งค่าฉบับราคา</button>
     <button type="button" id="profit-issue-clear" hidden>แสดงรายการรอตรวจทั้งหมด</button>
     <span id="profit-issue-status" role="status"></span>
   </div>
@@ -130,6 +131,21 @@
  <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
 </section>
+<dialog id="profit-price-schedule-dialog" aria-labelledby="profit-price-schedule-title">
+ <header class="quote-dialog-header">
+  <h2 id="profit-price-schedule-title">ฉบับราคาสำหรับตรวจใบเสร็จ</h2>
+  <form method="dialog"><button>ปิด</button></form>
+ </header>
+ <p>CRM ใช้ฉบับที่มีผลในวันที่เปิด RE หากราคาเท่ากันให้ยึดคอลัมน์ขวาสุด แล้วใช้เรตคอมมิชชันที่มีผลในวันนั้น</p>
+ <form id="profit-price-schedule-form">
+  <div id="profit-price-schedule-rows"></div>
+  <div class="toolbar">
+   <button type="button" id="profit-price-schedule-add">+ เพิ่มฉบับราคา</button>
+   <button type="submit">บันทึกและตรวจใหม่</button>
+  </div>
+  <p id="profit-price-schedule-status" role="status"></p>
+ </form>
+</dialog>
 <div id="commission-cost-confirmation" role="status" hidden></div>
 <dialog id="commission-detail" aria-labelledby="commission-detail-title">
  <header class="quote-dialog-header"><h2 id="commission-detail-title">รายละเอียดค่าคอมมิชชัน</h2><form method="dialog"><button>ปิด</button></form></header>

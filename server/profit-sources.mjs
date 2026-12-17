@@ -1,8 +1,13 @@
+import {defaultPriceSchedule, validPriceDate} from '../sales-site/price-schedule.mjs';
 import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
+const validRevision = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 80;
+const validPriceCells = cells => cells === undefined || Array.isArray(cells) && cells.length <= 16 && cells.every(cell =>
+  /^(C1|C2|B1|A1|A2)$/.test(cell?.level) && /^[J-U]$/.test(cell.column) &&
+  Number.isSafeInteger(cell.cents) && cell.cents > 0 && typeof cell.label === 'string' && cell.label.length <= 160);
 const validPriceProduct = product => product && typeof product.model === 'string' && product.model.trim() &&
-  product.model.length <= 200 && ['Resi', 'Neo & Micro', 'C&I Utility'].includes(product.group) && product.prices &&
+  product.model.length <= 200 && ['Resi', 'Neo & Micro', 'C&I Utility'].includes(product.group) && product.prices && validPriceCells(product.priceCells) &&
   Object.entries(product.prices).every(([level, prices]) => /^(C1|C2|B1|A1|A2)$/.test(level) &&
     Array.isArray(prices) && prices.length <= 12 && prices.every(price => Number.isSafeInteger(price) && price > 0));
 
@@ -10,9 +15,18 @@ export function parseProfitCatalog(value) {
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(value?.effectiveFrom ?? '') || !/^\d{8}$/.test(value?.version ?? '') ||
     !Array.isArray(value.products) || !value.products.length || value.products.length > 1000) return null;
   if (value.historicalPrices !== undefined && (!Array.isArray(value.historicalPrices) ||
-    value.historicalPrices.length > 1000 || !value.historicalPrices.every(product =>
-      validPriceProduct(product) && ['Q3 (เก่า)', 'Q3 (ล่าสุด)'].includes(product.revision) &&
+    value.historicalPrices.length > 3500 || !value.historicalPrices.every(product =>
+      validPriceProduct(product) && validRevision(product.revision) &&
       (product.cost == null || Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000)))) return null;
+  if (value.priceSchedule !== undefined) {
+    const rows = value.priceSchedule;
+    if (!Array.isArray(rows) || !rows.length || rows.length > 25 || rows.some(row =>
+      !validRevision(row?.revision) || !validPriceDate(row.from) ||
+      (row.filename != null && (typeof row.filename !== 'string' || row.filename.length > 150)) ||
+      (!defaultPriceSchedule.some(period => period.revision === row.revision) && !value.historicalPrices?.some(item => item.revision === row.revision))) ||
+      new Set(rows.map(row => row.from)).size !== rows.length ||
+      new Set(rows.map(row => row.revision)).size !== rows.length) return null;
+  }
   return value.products.every(product => validPriceProduct(product) &&
     Number.isFinite(product.cost) && product.cost > 0 && product.cost <= 100_000_000) ? value : null;
 }

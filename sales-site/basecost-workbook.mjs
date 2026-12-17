@@ -1,3 +1,5 @@
+import {priceColumns} from './price-schedule.mjs';
+
 const layouts = {
   'C&I Utility': {},
   Resi: {
@@ -72,7 +74,7 @@ function zipReader(content) {
   };
 }
 
-export async function readBaseCostWorkbook(content) {
+export async function readBaseCostWorkbook(content, priceEdition = false) {
   const read = zipReader(content);
   const [workbook, relationships, shared] = await Promise.all([
     read('xl/workbook.xml'), read('xl/_rels/workbook.xml.rels'), read('xl/sharedStrings.xml'),
@@ -81,6 +83,7 @@ export async function readBaseCostWorkbook(content) {
   const strings = shared ? elements(shared, 'si').map(item => elements(item, 't').map(t => t.textContent).join('')) : [];
   const targets = new Map(elements(relationships, 'Relationship').map(node => [node.getAttribute('Id'), node.getAttribute('Target')]));
   const result = new Map();
+  const editionProducts = [];
   await Promise.all(elements(workbook, 'sheet').map(async sheet => {
     const group = sheet.getAttribute('name');
     const layout = layouts[group];
@@ -101,7 +104,29 @@ export async function readBaseCostWorkbook(content) {
     const ci = group === 'C&I Utility';
     const version = String((ci ? rows.get(2)?.B : rows.get(3)?.A) ?? '').match(/\bRef\.\s*(\d{8})\b/i)?.[1];
     const header = rows.get(ci ? 6 : 7);
-    if (!version || normalize(header?.B) !== (ci ? 'product model' : 'model') || normalize(header?.D) !== 'sku') return;
+    if ((!priceEdition && !version) || normalize(header?.B) !== (ci ? 'product model' : 'model') || normalize(header?.D) !== 'sku') return;
+    if (priceEdition) {
+      if (normalize(header.H) !== 'ddp thailand (thb)' || !/tier\s*2/i.test(header.J ?? '')) return;
+      for (const [rowNumber, row] of rows) {
+        if (rowNumber <= (ci ? 7 : 8)) continue;
+        if (normalize(row.B) === 'model' && normalize(row.D) === 'sku') break;
+        const model = String(row.B ?? '').trim();
+        if (!model || model.length > 200) continue;
+        const cells = Object.entries(priceColumns[group]).flatMap(([level, columns]) => [...columns].flatMap(column => {
+          const cents = Math.round(Number(row[column]) * 100);
+          const label = String(rows.get((group === 'Resi' && 'QRST'.includes(column)) || (ci && 'NO'.includes(column)) ?
+            (ci ? 7 : 8) : (ci ? 6 : 7))?.[column] ?? '').trim().replace(/\s+/g, ' ');
+          return label && Number.isSafeInteger(cents) && cents > 0 ? [{level, column, cents, label}] : [];
+        }));
+        if (!cells.length) continue;
+        const prices = {};
+        for (const cell of cells) (prices[cell.level] ??= []).push(cell.cents);
+        const cost = Number(row.H);
+        editionProducts.push({model, sku:String(row.D ?? ''), group, prices, priceCells:cells,
+          cost:Number.isFinite(cost) && cost > 0 ? cost : null});
+      }
+      return;
+    }
     const columns = Object.entries(layout).map(([level, definitions]) => [level,
       definitions.filter(([column, , pattern, row = 7]) => pattern.test(normalize(rows.get(row)?.[column]))),
     ]);
@@ -141,6 +166,10 @@ export async function readBaseCostWorkbook(content) {
     }
     result.set(group, {version, products, models, ddp});
   }));
+  if (priceEdition) {
+    if (!editionProducts.length) throw Error('ไม่พบตารางราคาที่รองรับ ตรวจชื่อชีตและหัวคอลัมน์ Excel');
+    return editionProducts.sort((a, b) => a.group.localeCompare(b.group) || a.model.localeCompare(b.model));
+  }
   if (!result.size) throw Error('ไม่พบหัวตาราง BaseCost ที่รองรับใน Excel');
   return result;
 }

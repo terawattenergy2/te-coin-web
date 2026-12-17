@@ -331,17 +331,17 @@ function companyFields(contact, detail) {
   code: String(detail.contactCode || contact.id),
  };
 }
-async function body(req){
+async function body(req, limit = 200000){
  let data = req.body;
  if (data == null) {
   data = '';
   for await (const part of req) {
    data += part;
-   if (data.length > 200000) throw Error('Request too large');
+   if (data.length > limit) throw Error('Request too large');
   }
  }
  const raw = typeof data === 'string' || Buffer.isBuffer(data) ? String(data) : JSON.stringify(data);
- if (raw.length > 200000) throw Error('Request too large');
+ if (raw.length > limit) throw Error('Request too large');
  return JSON.parse(raw || '{}');
 }
 export async function handler(req,res){
@@ -494,7 +494,7 @@ export async function handler(req,res){
     return reply(200, {decisions});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const {key, group, level, reference, choice} = await body(req) ?? {};
+   const {key, group, level, reference, choice, pricingContext} = await body(req) ?? {};
    const confirmsCost = choice !== undefined;
    let parts;
    if (typeof key === 'string' && key.length <= 1500) {
@@ -504,11 +504,12 @@ export async function handler(req,res){
      !/^\d{1,20}$/.test(String(parts[1])) ||
      (confirmsCost ? typeof choice !== 'string' || !choice || choice.length > 600 :
        !commissionGroups.includes(group) || !commissionLevels.includes(level)) ||
+     (pricingContext != null && (typeof pricingContext !== 'string' || pricingContext.length > 18000)) ||
      typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}$/.test(reference.trim())) {
     return reply(400, {message: confirmsCost ? 'กรุณาเลือกฉบับราคาและระบุเลขเอกสารอ้างอิง' :
       'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
    }
-   const decision = {...(confirmsCost ? {key:'B:' + key, choice} : {key, group, level}),
+   const decision = {...(confirmsCost ? {key:'B:' + key, choice} : {key, group, level, pricingContext}),
     reference:reference.trim(), updatedBy:user.id, updatedAt:new Date().toISOString()};
    await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(decision.key).digest('hex'), decision);
    return reply(200, {decision});
@@ -580,7 +581,7 @@ export async function handler(req,res){
     return reply(200, {catalog: data ? JSON.parse(data) : null});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const catalog = parseProfitCatalog(await body(req));
+   const catalog = parseProfitCatalog(await body(req, 1500000));
    if (!catalog) return reply(400, {message: 'ไฟล์ราคาไม่ถูกต้อง'});
    await hostedReview.saveSnapshot('profit-catalog', catalog);
    return reply(200, {catalog});

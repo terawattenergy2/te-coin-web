@@ -206,7 +206,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
         save.textContent = 'กำลังบันทึก…';
         try {
           const {decisions} = await read();
-          const saved = await saveDecision({key:item.lineKey, group:chosen.group, level:chosen.level, reference:reference.value});
+          const saved = await saveDecision({key:item.lineKey, group:chosen.group, level:chosen.level, reference:reference.value, pricingContext:item.pricingContext});
           if (version !== epoch) return;
           decisions.set(saved.key, saved);
           form.remove();

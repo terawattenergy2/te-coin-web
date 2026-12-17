@@ -259,6 +259,12 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         note.textContent = evidence;
         cell.append(note);
       }
+      if (item.priceEdition && !item.priceEvidence.length) {
+        const note = document.createElement('div');
+        note.className = 'table-secondary';
+        note.textContent = 'ฉบับราคา ณ วันที่เปิด RE · ' + item.priceEdition;
+        cell.append(note);
+      }
       if (products && item.model && (item.needsProductMapping || item.hasProductMapping)) {
         const match = document.createElement('button');
         match.type = 'button';

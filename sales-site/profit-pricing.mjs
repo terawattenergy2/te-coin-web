@@ -1,3 +1,4 @@
+import {priceColumns, priceSchedule} from './price-schedule.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 import {workbookDdp, workbookModel, workbookPrices} from './basecost-workbook.mjs';
 import {quoteUnitPriceCents} from './quote-price.mjs';
@@ -96,19 +97,17 @@ function quoteTier(quotes, options, candidates, lookup) {
     method:levels.length ? 'Tier บนใบเสนอราคา' : 'ราคาต่อหน่วยบนใบเสนอราคา'} : null;
 }
 
-// Original Excel columns, including gaps between customer groups.
-const tierColumns = {
-  Resi: {C1:'JK', C2:'L', B1:'NO', A1:'QRST', A2:'U'},
-  'Neo & Micro': {C1:'J', B1:'KM', A1:'O', A2:'P'},
-  'C&I Utility': {C1:'J', C2:'K', B1:'L', A1:'N', A2:'O'},
-};
+const unitKey = options => options.map(({model, group, prices, priceCells}) => [model, group, prices, priceCells]);
 
 function rightmostMatches(matches, price, catalog, workbook) {
   if (matches.length < 2) return matches;
   const columns = matches.map(({product, level}) => {
-    const layout = tierColumns[product.group]?.[level];
+    const exactCell = product.priceCells?.filter(cell => cell.level === level && cell.cents === price)
+      .map(cell => cell.column).sort().at(-1);
+    if (exactCell) return exactCell;
+    const layout = priceColumns[product.group]?.[level];
     if (!layout) return null;
-    const original = workbookPrices(workbook, catalog, product)?.[level];
+    const original = product.revision ? undefined : workbookPrices(workbook, catalog, product)?.[level];
     const saved = product.customerPrices?.[level];
     const names = Object.keys(original ?? {});
     if (names.length === layout.length) {
@@ -125,8 +124,17 @@ function rightmostMatches(matches, price, catalog, workbook) {
   return matches.filter((_, index) => columns[index] === last);
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, includeDdp = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, datedPricing = false, includeDdp = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog, workbook);
+  const schedule = report?.meta?.source === 'invoices' || !catalog ? null :
+    (datedPricing || catalog.priceSchedule ? priceSchedule(catalog) : null);
+  const editionLookups = new Map();
+  if (schedule) {
+    for (const {revision} of schedule) {
+      const products = (catalog.historicalPrices ?? []).filter(product => product.revision === revision);
+      editionLookups.set(revision, products.length ? buildModelLookup({products}) : revision === 'Q4' ? lookup : () => []);
+    }
+  }
   const historicalLookup = buildModelLookup({products: catalog?.historicalPrices ?? []});
   const mappedProduct = name => productMappings.get(String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '));
   const resolveModel = (name, description) => {
@@ -160,7 +168,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     if (excluded || (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
     if (Number.isFinite(net)) sales += Math.round(net * 100);
     else salesComplete = false;
-    const options = resolveModel(model, description);
+    const edition = schedule?.findLast(period => period.from <= date);
+    const options = schedule
+      ? (editionLookups.get(edition?.revision)?.(mapping?.model ?? model, description) ?? [])
+        .filter(product => !mapping || product.group === mapping.group && product.model === mapping.model)
+      : resolveModel(model, description);
+    const pricingContext = schedule ? JSON.stringify([edition?.revision, edition?.from, unitKey(options)]) : undefined;
     const currentName = options[0] && workbookModel(workbook, catalog, options[0]);
     const matchedModel = currentName && key(currentName) !== key(model) ? currentName : '';
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
@@ -183,22 +196,30 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
     const unitPrice = deposit ? depositPrice : hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
     const allMatches = options.flatMap(product => Object.entries(product.prices)
-      .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
-    const saved = decisions.get(lineKey);
-    const currentMatches = saved && options.some(p => p.group === saved.group)
+      .filter(([level, prices]) => {
+        if (!schedule || product.revision) return prices.includes(unitPrice);
+        const source = workbookPrices(workbook, catalog, product)?.[level];
+        const named = product.customerPrices?.[level] ?? source;
+        return named && Object.keys(named).length ? Object.values(named).some(values => values.includes(unitPrice)) : prices.includes(unitPrice);
+      }).map(([level]) => ({product, level})));
+    const prior = decisions.get(lineKey);
+    const saved = !schedule || prior?.pricingContext === pricingContext ? prior : undefined;
+    const currentMatches = !schedule && saved && options.some(p => p.group === saved.group)
       ? allMatches : rightmostMatches(allMatches, unitPrice, catalog, workbook);
-    const historicalOptions = unitPrice == null ? [] :
+    const historicalOptions = schedule || unitPrice == null ? [] :
       historicalLookup(mapping?.model ?? model, description).filter(product => !mapping || product.group === mapping.group);
     const historicalMatches = historicalOptions.flatMap(product => Object.entries(product.prices)
       .filter(([, prices]) => prices.includes(unitPrice)).map(([level]) => ({product, level})));
     const priceMatches = [...currentMatches, ...historicalMatches];
-    const historicalConflict = historicalMatches.length > 0 &&
+    const historicalConflict = (Boolean(schedule) || historicalMatches.length > 0) &&
       new Set(priceMatches.map(({product, level}) => product.group + ':' + level)).size > 1;
     const labelFor = ({product, level}) => {
+      const cells = product.priceCells?.filter(cell => cell.level === level && cell.cents === unitPrice);
+      if (cells?.length) return cells.sort((a, b) => a.column.localeCompare(b.column)).at(-1).label;
       if (product.revision === 'Q3 (ล่าสุด)' && product.group === 'Neo & Micro' && level === 'C1') return 'Tier 2';
       const groups = product.revision ? {} : product.customerPrices?.[level] ?? workbookPrices(workbook, catalog, product)?.[level] ?? {};
       const names = Object.keys(groups).filter(name => groups[name].includes(unitPrice));
-      return names.join(' / ') || priceTierLabels[product.group]?.[level] || level;
+      return (schedule ? names.at(-1) : names.join(' / ')) || priceTierLabels[product.group]?.[level] || level;
     };
     const listedCosts = new Set(options.map(product => product.cost));
     const costs = listedCosts.size > 1 && currentMatches.length
@@ -210,11 +231,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       .map(match => [match.group + ':' + match.level, match])).values()];
     const exactRates = rateOptions(priceMatches);
     const configuredRates = rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
-    const candidates = historicalMatches.length ? exactRates : costs.size > 1 || !priceMatches.length ? configuredRates : exactRates;
+    const candidates = historicalMatches.length ? exactRates : !priceMatches.length || !schedule && costs.size > 1 ? configuredRates : exactRates;
     const matchingRates = new Set(exactRates.map(match => match.rate));
     const canPrice = deposit ? depositPrice != null : hasUnits;
     const needsReview = canPrice && Number.isFinite(net) && candidates.length > 0 &&
-      (!priceMatches.length || historicalConflict || matchingRates.size > 1 || costs.size > 1);
+      (!priceMatches.length || historicalConflict || matchingRates.size > 1 || !schedule && costs.size > 1);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
       : !historicalMatches.length && quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
@@ -275,11 +296,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       baseComplete = false;
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
+        : schedule && !edition ? 'ยังไม่มีฉบับราคาที่มีผลในวันที่เปิดเอกสาร'
         : !options.length && !historicalMatches.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : salesCents == null ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : !hasSoldUnits ? 'ยังยืนยันจำนวนขายที่สอดคล้องกับยอดสุทธิไม่ได้'
-        : !priceMatches.length ? 'ราคาเทียบต่อหน่วยยังไม่ตรงกับตารางราคา Q3 หรือ Q4'
+        : !priceMatches.length ? (edition ? 'ราคาเทียบต่อหน่วยไม่ตรงกับ ' + edition.revision : 'ราคาเทียบต่อหน่วยยังไม่ตรงกับตารางราคา Q3 หรือ Q4')
         : 'ราคาเทียบตรง แต่ต้นทุน DDP ขาดหรือแตกต่างกันระหว่างฉบับ';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
@@ -292,15 +314,16 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     } else {
       commissionComplete = false;
       commissionIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
+        : schedule && !edition ? 'ยังไม่มีฉบับราคาที่มีผลในวันที่เปิดเอกสาร'
         : !options.length && !historicalMatches.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นใน Model แต่แถวนั้นไม่มี DDP ที่ใช้ได้' : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ไม่ได้'
         : deposit && !canPrice ? 'รับมัดจำก่อน · รอราคาต่อหน่วยจากใบเสนอราคา'
         : !hasUnits && !deposit ? 'ยังยืนยันจำนวนขายไม่ได้'
         : !rule ? 'ยังไม่มีเรตคอมมิชชันสำหรับวันที่ขาย'
-        : historicalConflict ? 'ราคาตรงกับหลายกลุ่มราคาใน Q3 หรือ Q4 กรุณายืนยันจากเอกสาร'
+        : historicalConflict ? 'ราคาตรงกับหลายกลุ่มราคา' + (edition ? ' ใน ' + edition.revision : ' ใน Q3 หรือ Q4') + ' กรุณายืนยันจากเอกสาร'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
-        : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา';
-      if ((options.length || historicalMatches.length) && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
+        : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา' + (edition ? ' · ' + edition.revision : '');
+      if ((schedule || options.length || historicalMatches.length) && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
@@ -308,7 +331,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = matchedCostFor(matches);
         return {...candidate, baseCents: costFor(cost)};
       }),
-      decision, savedTier: saved, unitCost, baseCents, baseIssue, depositQuote,
+      decision, pricingContext, priceEdition: edition?.revision, savedTier: saved, unitCost, baseCents, baseIssue, depositQuote,
       reviewNotes: [
         ...(savedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),

@@ -751,3 +751,9 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   .profit-cif-filters button { width: 100%; }
   .profit-cif-footer { justify-content: space-between; }
 }
+
+#profit-price-schedule-dialog { width: min(95vw, 60rem); max-height: 88dvh; overflow: auto; border: 1px solid var(--panel-line); border-radius: 14px; }
+#profit-price-schedule-dialog::backdrop { background: #142e4060; }
+.profit-price-period { display: grid; grid-template-columns: 1fr 1fr minmax(0, 2fr); align-items: end; gap: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--panel-line); border-radius: 10px; }
+.profit-price-period :is(input,label) { min-width: 0; width: 100%; }
+@media (max-width: 640px) { .profit-price-period { grid-template-columns: minmax(0, 1fr); } }
