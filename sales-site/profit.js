@@ -368,7 +368,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     const source = currentSource();
     const salesMonths = monthsInRange(from, to);
     const months = monthsInRange(cashFrom, cashTo);
-    const inputMonths = [...new Set([...salesMonths,
+    const inputMonths = [...new Set([...salesMonths.filter(key => containsFullMonth(key, from, to)),
       ...months])];
     async function loadInputs() {
       const inputs = new Map();
@@ -388,7 +388,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, ...review}));
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
-
+        bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
       };
       const referenceCostLines = selected.reduce((total, row) => total + row.referenceCostLines, 0);
       const partial = field => {
@@ -429,16 +429,16 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         const salaryPending = Boolean(scope && allSalaryDocs.some(doc => !doc.allocations?.length ||
           doc.allocations.some(part => !part.sellerId)));
         const salarySubtotal = costs ? sumKnown(salaryDocs.map(doc => doc.cents)) : null;
-        const flowDocs = salesMonths.flatMap(key => {
-          const excluded = new Set(inputs.get(key)?.excludedExpenseNumbers ?? []);
-          return (costs?.months[key]?.expenses ?? []).filter(doc =>
-            matchesDateRange(doc.date, from, to) && !excluded.has(doc.number?.toUpperCase()));
+        const cashMonths = cashPricing.map((priced, index) => {
+          const month = months[index];
+          const excluded = new Set(priced.excludedExpenseNumbers ?? []);
+          const expenses = (costs?.months[month]?.expenses ?? []).filter(doc =>
+            matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
+          const importCosts = !individual && containsFullMonth(month, cashFrom, cashTo) ? {} :
+            Object.fromEntries(importFields.map(field => [field, null]));
+          return {...priced, ...importCosts, expenses: costs && !individual ? expenses : null};
         });
-        const cashMonths = cashPricing.map((priced, index) =>
-          !individual && containsFullMonth(months[index], cashFrom, cashTo) ? priced :
-            {...priced, bu:null, ...Object.fromEntries(importFields.map(field => [field, null]))});
-        const flowExpenses = costs && !individual ? sumKnown(flowDocs.map(doc => doc.cents)) : null;
-        const result = calculateProfit({...monthly, flowExpenses, salary: salaryPending ? null : salarySubtotal}, cashMonths);
+        const result = calculateProfit({...monthly, salary: salaryPending ? null : salarySubtotal}, cashMonths);
         const operating = $('profit-operating');
         operating.replaceChildren();
         const matchedBase = partial('matchedBase');
@@ -446,7 +446,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, monthly.base ?? matchedBase],
           ['C · ค่าคอมมิชชัน', monthly.commission],
-          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่าย BU จาก FlowAccount', flowExpenses],
+          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', monthly.bu],
           ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
@@ -478,7 +478,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
         months.forEach((key, i) => cashRow(key, result.cash[i]));
         cashRow('รวมช่วงที่เลือก', result.cashTotals, true);
         $('profit-cash-net').textContent = showMoney(result.cashNet);
-        $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...flowDocs.map(doc => ({...doc, type: 'D'}))].map(doc => {
+        $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
           const item = document.createElement('li');
           item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
           return item;
