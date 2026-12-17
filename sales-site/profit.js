@@ -270,44 +270,65 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
   };
 
   const cifItems = $('profit-cif-items');
-  let cifModels = [];
+  let cifModelsRequest;
+  function loadCifModels() {
+    if (cifModelsRequest) return cifModelsRequest;
+    const version = generation;
+    const request = Promise.allSettled([readCatalog(), readReport('receipts'), readReport('invoices')]).then(([catalog, ...reports]) => {
+      if (version !== generation) return;
+      const names = [...(catalog.value?.products ?? []), ...(catalog.value?.historicalPrices ?? [])].map(item => item.model);
+      for (const report of reports) for (const row of report.value?.rows ?? []) {
+        if (!row[14] && !row[21] && typeof row[6] === 'string') names.push(row[6]);
+      }
+      const choices = [...new Set(names.map(name => name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+      $('profit-cif-models').replaceChildren(...choices.map(name => new Option(name)));
+      if (reports.some(report => report.status === 'rejected')) cifModelsRequest = undefined;
+    });
+    return cifModelsRequest = request;
+  }
   function addCifRow(saved = {}) {
-    const row = document.createElement('div');
-    row.className = 'toolbar';
-    const model = document.createElement('select');
-    model.setAttribute('aria-label', 'รุ่น Sigenergy');
-    model.append(new Option('เลือกรุ่น Sigenergy', ''), ...[...new Set([...cifModels, saved.model].filter(Boolean))].map(name => new Option(name)));
-    model.value = saved.model ?? '';
+    const row = cifItems.insertRow();
+    const model = document.createElement('input');
+    Object.assign(model, {type:'search', placeholder:'พิมพ์ชื่อสินค้าหรือรุ่น', value:saved.model ?? '', maxLength:300});
+    model.setAttribute('aria-label', 'ค้นหารุ่นสินค้า');
+    model.setAttribute('list', 'profit-cif-models');
+    row.insertCell().append(model);
     const legacy = Object.hasOwn(saved, 'cif') && !Object.hasOwn(saved, 'cost');
     row.dataset.legacy = String(legacy);
-    const fields = legacy ? [['cif', 'CIF เดิม (บาท)']] : [
-      ['cost', 'Cost (บาท)'], ['freight', 'Freight (%)'], ['insurance', 'Insurance (%)'],
-      ['tax', 'Tax (%)'], ['operations', 'ค่าดำเนินการ (บาท)'],
-    ];
-    row.append(model);
-    for (const [key, caption] of fields) {
-      const percentage = ['freight', 'insurance', 'tax'].includes(key);
+    for (const [key, caption, percentage] of [
+      ['cost', 'Cost (บาท)', false], ['freight', 'Freight (%)', true], ['insurance', 'Insurance (%)', true],
+      ['cif', 'CIF (บาท)', false], ['tax', 'Tax (%)', true], ['operations', 'ค่าดำเนินการ (บาท)', false],
+      ['total', 'F (บาท)', false],
+    ]) {
+      const cell = row.insertCell();
+      if (key === 'total' || (key === 'cif' && !legacy)) {
+        const output = document.createElement('output');
+        output.dataset.amount = key;
+        output.setAttribute('aria-label', caption);
+        cell.className = 'profit-cif-result';
+        cell.append(output);
+        continue;
+      }
+      if (legacy && key !== 'cif') {
+        cell.textContent = '—';
+        continue;
+      }
       const input = document.createElement('input');
       Object.assign(input, {type:'number', min:'0', max:percentage ? '100' : '10000000000', step:'.01'});
+      input.setAttribute('aria-label', caption);
       input.dataset.importField = key;
       input.value = saved[key] == null ? '' : String(percentage ? saved[key] : saved[key] / 100);
-      const label = document.createElement('label');
-      label.append(caption, input);
-      row.append(label);
+      cell.append(input);
     }
-    const totals = document.createElement('output');
-    totals.className = 'profit-cif-preview';
-    row.append(totals);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'ลบรายการ';
     remove.onclick = () => { row.remove(); renderImport(); };
-    row.append(remove);
-    cifItems.append(row);
+    row.insertCell().append(remove);
     renderImport();
   }
   function readCifRow(row) {
-    const model = row.querySelector('select').value;
+    const model = row.querySelector('input[type=search]').value.trim();
     const values = {model};
     for (const field of row.querySelectorAll('[data-import-field]')) {
       const key = field.dataset.importField;
@@ -326,6 +347,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     }
     importToggle.checked = false;
     addCifRow();
+    void loadCifModels();
+    cifItems.lastElementChild.querySelector('input[type=search]').focus();
   };
 
   function renderImport() {
@@ -334,12 +357,26 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     $('profit-import-conversion').hidden = !importToggle.checked;
     const calculated = Boolean(cifItems.querySelector('[data-legacy="false"]'));
     $('profit-import-legacy').hidden = importToggle.checked || calculated;
+    $('profit-cif-empty').hidden = cifItems.children.length > 0;
+    const totals = [];
     for (const row of cifItems.children) {
       const data = readCifRow(row);
       const amounts = data && row.dataset.legacy === 'false' ? calculateImportProduct(data) : null;
-      row.querySelector('output').textContent = amounts ?
-        'CIF ' + showMoney(amounts.cif) + ' บาท · F ' + showMoney(amounts.total) + ' บาท' : '';
+      const cif = row.querySelector('[data-amount="cif"]');
+      if (cif) cif.textContent = amounts ? showMoney(amounts.cif) : '—';
+      row.querySelector('[data-amount="total"]').textContent = amounts ? showMoney(amounts.total) : '—';
+      totals.push(data?.model ? (calculated ? amounts?.total : data.cif) : null);
     }
+    const legacyAmounts = importFields.map(field => {
+      const value = form.elements[field].value;
+      return value === '' ? null : Math.round(Number(value) * 100);
+    });
+    if (totals.length && !calculated) legacyAmounts[0] = sumKnown(totals);
+    const converted = importToggle.checked ? calculateImportEntry(importValues()) : null;
+    const total = calculated ? sumKnown(totals) : importToggle.checked
+      ? (converted ? sumKnown(Object.values(converted)) : null) : sumKnown(legacyAmounts);
+    $('profit-cif-grand-total').textContent = total == null ? '—' : showMoney(total) + ' บาท';
+    $('profit-cif-status').textContent = total == null ? 'กรอกข้อมูลให้ครบเพื่อดูยอดรวม' : '';
     for (const field of importNumbers) form.elements[field].disabled = !importToggle.checked;
     for (const field of importFields) form.elements[field].disabled = importToggle.checked || calculated;
     const amounts = calculateImportEntry(importValues());
@@ -564,9 +601,9 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
     if (!validMonth(month)) { saveStatus.textContent = 'กรุณาเลือกเดือนที่จะบันทึก'; return; }
     saveStatus.textContent = 'กำลังอ่านข้อมูลเดือนที่เลือก…';
     try {
-      const [data, catalog] = await Promise.all([get(month), readCatalog().catch(() => null)]);
+      const data = await get(month);
+      if (!importFieldsPanel.hidden) void loadCifModels();
       if (version !== editVersion) return;
-      cifModels = [...new Set([...(catalog?.products ?? []), ...(catalog?.historicalPrices ?? [])].map(item => item.model))].sort();
       cifItems.replaceChildren();
       for (const item of data?.importItems ?? []) addCifRow(item);
       const calculatedItems = data?.importItems?.some(item => Object.hasOwn(item, 'cost'));
@@ -807,7 +844,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       issueList.reset();
       form.reset();
       cifItems.replaceChildren();
-      cifModels = [];
+      cifModelsRequest = undefined;
+      $('profit-cif-models').replaceChildren();
       groupEditor.reset();
       renderExpenseGroups(defaultExpenseGroups);
       editorData = null;

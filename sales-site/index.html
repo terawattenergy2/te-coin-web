@@ -281,8 +281,19 @@
  <p id="company-expense-total"></p>
  </fieldset>
  <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอก Cost รวมต่อรุ่นเป็นบาท ระบบคำนวณ Freight และ Insurance จาก Cost และคำนวณ Tax จาก CIF ถ้าไม่มีให้กรอก 0 ค่าดำเนินการเว้นว่างได้</p>
- <div id="profit-cif-items"></div>
- <button type="button" id="profit-cif-add">เพิ่มรุ่น Sigenergy</button>
+ <p class="profit-cif-mobile">เลื่อนตารางไปด้านข้างเพื่อดูทุกคอลัมน์</p>
+ <div class="profit-cif-scroll" tabindex="0" role="region" aria-label="ตารางกรอกต้นทุนนำเข้ารายรุ่น">
+  <table class="profit-cif-table">
+   <thead><tr><th scope="col">รุ่นสินค้า</th><th scope="col">Cost (บาท)</th><th scope="col">Freight (%)</th><th scope="col">Insurance (%)</th><th scope="col">CIF (บาท)</th><th scope="col">Tax (%)</th><th scope="col">ค่าดำเนินการ (บาท)</th><th scope="col">F (บาท)</th><th scope="col">จัดการ</th></tr></thead>
+   <tbody id="profit-cif-items"></tbody>
+  </table>
+  <p id="profit-cif-empty">กดเพิ่มสินค้าเพื่อเริ่มกรอกต้นทุนรายรุ่น</p>
+ </div>
+ <datalist id="profit-cif-models"></datalist>
+ <div class="profit-cif-footer">
+  <button type="button" id="profit-cif-add">+ เพิ่มสินค้า</button>
+  <div><strong>ยอดรวม F ของเดือน</strong> <output id="profit-cif-grand-total">—</output><small id="profit-cif-status"></small></div>
+ </div>
  <label class="profit-confirm"><input type="checkbox" id="profit-import-convert">คำนวณจาก USD และอัตราภาษี</label>
  <div id="profit-import-conversion" hidden>
  <div class="profit-grid">

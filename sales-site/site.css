@@ -685,12 +685,18 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   border: 1px solid #d9b865; border-radius: 10px; background: #fff6df; color: #62430a;
 }
 
-#profit-cif-items .toolbar {
-  align-items: end; margin-top: 10px; padding: 12px;
-  border: 1px solid var(--panel-line); border-radius: 12px;
-}
-#profit-cif-items .toolbar > :is(label, select) { flex: 1 1 8rem; min-width: 0; }
-#profit-cif-items :is(select, input) { width: 100%; min-width: 0; }
-#profit-cif-items > .toolbar > select { flex-basis: 16rem; }
-.profit-cif-preview { flex-basis: 100%; color: #174981; font-weight: 700; }
-.profit-cif-preview:empty { display: none; }
+.profit-cif-scroll { overflow-x: auto; border: 1px solid var(--panel-line); border-radius: 12px; }
+.profit-cif-table { width: 100%; min-width: 980px; border-collapse: collapse; text-align: start; }
+.profit-cif-table :is(th,td) { padding: 8px; border-bottom: 1px solid var(--panel-line); }
+.profit-cif-table th { background: #e8f1fc; text-align: start; white-space: nowrap; }
+.profit-cif-table td:first-child { width: 22%; min-width: 210px; }
+.profit-cif-table input { width: 100%; min-width: 72px; }
+.profit-cif-table td:last-child button { background: #eef3fa; color: #174981; white-space: nowrap; }
+.profit-cif-result { background: #f2f7fe; color: #174981; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
+#profit-cif-empty { margin: 0; padding: 12px; color: #405872; }
+.profit-cif-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 14px 0; }
+.profit-cif-footer > div { padding: 10px 14px; background: #eaf2fc; color: #163f78; border-radius: 10px; }
+.profit-cif-footer output { margin-inline-start: 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.profit-cif-footer small { display: block; }
+.profit-cif-footer small:empty, .profit-cif-mobile { display: none; }
+@media (max-width: 1000px) { .profit-cif-mobile { display: block; font-size: .85rem; color: #405872; } }
