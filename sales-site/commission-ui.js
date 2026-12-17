@@ -261,10 +261,12 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         note.textContent = evidence;
         cell.append(note);
       }
-      if (item.priceEdition && !item.priceEvidence.length) {
+      if (item.priceEdition && (!item.priceEvidence.length || item.matchedPriceEdition !== item.priceEdition)) {
         const note = document.createElement('div');
         note.className = 'table-secondary';
-        note.textContent = 'ฉบับราคา ณ วันที่เปิด RE · ' + item.priceEdition;
+        note.textContent = 'ฉบับราคา ณ วันที่เปิด RE · ' + item.priceEdition +
+          (item.matchedPriceEdition && item.matchedPriceEdition !== item.priceEdition
+            ? ' · ราคาตรงใน ' + item.matchedPriceEdition : '');
         cell.append(note);
       }
       if (products && item.model && (item.needsProductMapping || item.hasProductMapping)) {
