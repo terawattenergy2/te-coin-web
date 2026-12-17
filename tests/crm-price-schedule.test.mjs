@@ -13,9 +13,9 @@ const old = {...model, revision:'Q3 (เก่า)', prices:{C1:[190000]}};
 const catalog = {version:'20261109', effectiveFrom:'2026-11-30', products:[current], historicalPrices:[old,q3]};
 const rule = {...defaultCommissionRule, effectiveFrom:'2026-08-07', specialFrom:'', specialTo:''};
 
-function price(date, value, currentCatalog = catalog) {
+function price(date, value, currentCatalog = catalog, decisions = new Map()) {
   const row = [1,'RE1',date,'Seller','','','Sensor','Sigenergy','',1,'pcs',value,value];
-  return priceSigSales({meta:{source:'receipts'},rows:[row]},date.slice(0,7),currentCatalog,{datedPricing:true,rules:[rule]}).commissionItems[0];
+  return priceSigSales({meta:{source:'receipts'},rows:[row]},date.slice(0,7),currentCatalog,{datedPricing:true,rules:[rule],decisions}).commissionItems[0];
 }
 
 test('receipt date selects exactly one price edition and the rightmost matching column', () => {
@@ -39,4 +39,24 @@ test('changing the start date or replacing prices changes the result on the same
   assert.ok(parseProfitCatalog(updated));
   assert.deepEqual(price('2026-12-01',2100,updated).groupsAndLevels,['Resi · Retail']);
   assert.equal(parseProfitCatalog({...updated,priceSchedule:[...schedule,{revision:'December',from:'2026-11-20'}]}),null);
+});
+
+test('a saved receipt Tier leaves unmatched B pending until its effective-edition DDP is confirmed', () => {
+  const decisions = new Map();
+  const calculate = () => price('2026-12-16', 2400, catalog, decisions);
+  const initial = calculate();
+  decisions.set(initial.lineKey, {
+    group:'Resi', level:'A2', reference:'QT123', pricingContext:initial.pricingContext,
+  });
+  const tierConfirmed = calculate();
+  assert.ok(tierConfirmed.commissionCents != null);
+  assert.equal(tierConfirmed.baseCents, null);
+  assert.equal(tierConfirmed.baseNeedsReview, true);
+  assert.deepEqual(tierConfirmed.costChoices.map(({revision}) => revision), ['Q4']);
+
+  decisions.set('B:' + initial.lineKey, {choice:tierConfirmed.costChoices[0].choice, reference:'QT123'});
+  const complete = calculate();
+  assert.equal(complete.baseCents, 90000);
+  assert.equal(complete.baseNeedsReview, false);
+  assert.equal(complete.commissionCents, tierConfirmed.commissionCents);
 });

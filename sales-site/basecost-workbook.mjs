@@ -189,7 +189,7 @@ export function workbookModel(workbook, catalog, product) {
 
 export function workbookPrices(workbook, catalog, product) {
   const sheet = workbook?.get(product.group);
-  return sheet?.version === catalog.version ? sheet.products.get(productKey(product.sku, workbookModel(workbook, catalog, product))) : null;
+  return sheet?.version === catalog.version ? sheet.products?.get(productKey(product.sku, workbookModel(workbook, catalog, product))) : null;
 }
 
 export function workbookDdp(workbook, catalog, product) {

@@ -11,17 +11,15 @@ const percentage = rate => money(rate) + '%';
 export function createCommissionUI({getRules, saveRule, sellerName, productOptions, showReceiptProducts, ...reviewOptions}) {
   const confirmation = $('commission-cost-confirmation');
   let confirmationTimer;
-  const review = createCommissionReview({...reviewOptions, onCostConfirmed(form) {
-    if (dialog.open && dialog.contains(form)) dialog.close();
-    clearTimeout(confirmationTimer);
-    confirmation.hidden = false;
-    confirmation.textContent = '✓ ยืนยัน DDP Thailand (บาท) แล้ว';
-    confirmationTimer = setTimeout(() => {
-      confirmation.hidden = true;
-      confirmation.textContent = '';
-    }, 5000);
+  let savedDocument;
+  const sameDocument = (a, b) => a.source === b.source && a.id === b.id && a.number === b.number;
+  const review = createCommissionReview({...reviewOptions, onItemSaved(item) {
+    if (dialog.open && selectedDocument && sameDocument(selectedDocument, item)) savedDocument = selectedDocument;
   }});
-  const products = productOptions && createCommissionProducts({...productOptions, onResolution: reviewOptions.onResolution});
+  const products = productOptions && createCommissionProducts({...productOptions, onResolution() {
+    if (dialog.open && selectedDocument) savedDocument = selectedDocument;
+    reviewOptions.onResolution();
+  }});
   const admin = $('commission-rules-form');
   const version = $('commission-rule-version');
   const effective = $('commission-effective');
@@ -215,7 +213,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   }
   function renderDetails() {
     const documentItems = selectedDocument
-      ? data.items.filter(item => item.source === selectedDocument.source && item.id === selectedDocument.id && item.number === selectedDocument.number)
+      ? data.items.filter(item => sameDocument(item, selectedDocument))
       : data.items;
     const deposit = documentItems.find(item => item.depositQuote);
     const depositNotice = $('commission-detail-deposit');
@@ -225,13 +223,16 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       ' · ฐานก่อน VAT ในตารางเป็นยอดมัดจำที่ปันให้แต่ละรายการ';
     $('commission-detail-quote-products').onclick = depositNotice.hidden ? null :
       () => showReceiptProducts(deposit.number, deposit.id);
-    const items = documentItems.filter(item => (!people.value || nameFor(item) === people.value) &&
-      (!filter.value || (filter.value === 'matched') === (item.commissionCents != null)));
+    const items = documentItems.filter(item => {
+      const complete = item.commissionCents != null && (!selectedDocument || !item.baseNeedsReview);
+      return (!people.value || nameFor(item) === people.value) &&
+        (!filter.value || (filter.value === 'matched') === complete);
+    });
     const matched = items.filter(item => item.commissionCents != null);
     const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
     $('commission-detail-summary').textContent = data.from + ' ถึง ' + data.to + ' · ' + items.length +
-      ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอตรวจ ' +
-      (items.length - matched.length) + ' รายการ';
+      ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอตรวจ B ' +
+      items.filter(item => item.baseNeedsReview).length + ' · รอตรวจ C ' + (items.length - matched.length);
     const pages = Math.max(1, Math.ceil(items.length / pageSize));
     page = Math.min(page, pages - 1);
     const body = $('commission-detail-rows');
@@ -241,6 +242,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       const values = [
         stacked(docLink(item), [item.date, item.depositQuote && 'เงินมัดจำ'].filter(Boolean).join(' · ')), stacked(nameFor(item), item.customer),
         stacked(item.model, [item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
+          item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · DDP สูงกว่าราคาเทียบต่อหน่วย',
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
         stacked(money(item.unitPrice), item.depositQuote && (item.unitPrice == null
@@ -289,11 +291,27 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     reports = next;
     if (dialog.open && mode) {
       data = reports[mode];
+      if (savedDocument && selectedDocument && sameDocument(savedDocument, selectedDocument)) {
+        const items = data.items.filter(item => sameDocument(item, savedDocument));
+        savedDocument = undefined;
+        if (items.length && items.every(item => !item.baseNeedsReview && item.commissionCents != null)) {
+          dialog.close();
+          clearTimeout(confirmationTimer);
+          confirmation.hidden = false;
+          confirmation.textContent = '✓ ตรวจครบทุกสินค้าใน ' + selectedDocument.number + ' แล้ว';
+          confirmationTimer = setTimeout(() => {
+            confirmation.hidden = true;
+            confirmation.textContent = '';
+          }, 5000);
+          return;
+        }
+      }
       if (!dialog.querySelector('[data-tier-editor]')) renderDetails();
     }
   }
+  dialog.addEventListener('close', () => { savedDocument = undefined; });
   $('commission-detail-show-all').onclick = () => {
-    selectedDocument = undefined;
+    selectedDocument = savedDocument = undefined;
     $('commission-detail-show-all').hidden = true;
     page = 0;
     renderDetails();
@@ -320,7 +338,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     confirmation.hidden = true;
     confirmation.textContent = '';
     products?.reset();
-    reports = mode = selectedDocument = undefined;
+    reports = mode = selectedDocument = savedDocument = undefined;
     rulesRequest = undefined;
     rules = [];
     editorReady = editorLoading = saving = false;

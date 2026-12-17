@@ -604,6 +604,14 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
           ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
+          if (label.startsWith('Gross Profit') && result.gross == null) {
+            const missing = [['A', monthly.sales], ['B', monthly.base], ['C', monthly.commission]]
+              .filter(([, amount]) => amount == null).map(([code]) => code);
+            const note = document.createElement('small');
+            note.className = 'profit-base-note';
+            note.textContent = 'รอยอด ' + missing.join(', ') + ' ให้ครบ';
+            row.cells[1].append(note);
+          }
           if (label !== baseLabel) continue;
           if (monthly.base == null) {
             const note = document.createElement('small');

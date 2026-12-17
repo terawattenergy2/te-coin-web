@@ -219,7 +219,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       if (product.revision === 'Q3 (ล่าสุด)' && product.group === 'Neo & Micro' && level === 'C1') return 'Tier 2';
       const groups = product.revision ? {} : product.customerPrices?.[level] ?? workbookPrices(workbook, catalog, product)?.[level] ?? {};
       const names = Object.keys(groups).filter(name => groups[name].includes(unitPrice));
-      return (schedule ? names.at(-1) : names.join(' / ')) || priceTierLabels[product.group]?.[level] || level;
+      return (schedule ? names.at(-1) : names.join(' / ')) || (schedule ? priceTierLabels[product.group]?.[level] : level) || level;
     };
     const listedCosts = new Set(options.map(product => product.cost));
     const costs = listedCosts.size > 1 && currentMatches.length
@@ -247,7 +247,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     };
     const relevantMatches = decision ? priceMatches.filter(match =>
       match.product.group === decision.group && match.level === decision.level) : priceMatches;
-    const costChoices = [...new Map(relevantMatches.flatMap(({product}) => {
+    const costProducts = relevantMatches.length ? relevantMatches.map(match => match.product) :
+      schedule && edition ? options.filter(product => !decision || product.group === decision.group) : [];
+    const costChoices = [...new Map(costProducts.flatMap(product => {
       const revision = product.revision || 'Q4';
       const cost = product.revision ? product.cost : workbookDdp(workbook, catalog, product) ?? product.cost;
       if (!Number.isFinite(cost) || cost <= 0) return [];
@@ -281,6 +283,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const costKnown = baseCents != null;
     const rateKnown = canPrice && (!historicalConflict && matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
+    let baseNeedsReview = false;
     if (excludeCost) {
       baseIssue = deposit ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
         charge ? 'รายการค่าบริการหรือค่าใช้จ่ายที่ปันให้สินค้า' : 'รายการนี้ไม่มียอดขายสุทธิ';
@@ -288,13 +291,15 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       base += baseCents;
       costLines++;
       if (date < catalog.effectiveFrom) referenceCostLines++;
-      if (salesCents > 0 && unitPrice != null && centsPerUnit(unitCost) > unitPrice) {
+      if (!confirmedCost && salesCents > 0 && unitPrice != null && centsPerUnit(unitCost) > unitPrice) {
+        baseNeedsReview = true;
         const amount = cents => (cents / 100).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B',
           reason: 'DDP ต่อหน่วย ' + amount(centsPerUnit(unitCost)) + ' บาท สูงกว่าราคาเทียบต่อหน่วย ' + amount(unitPrice) + ' บาท'});
       }
     } else {
       baseComplete = false;
+      baseNeedsReview = true;
       baseIssue = !catalog ? 'ยังไม่มีไฟล์ BaseCost'
         : schedule && !edition ? 'ยังไม่มีฉบับราคาที่มีผลในวันที่เปิดเอกสาร'
         : !options.length && !historicalMatches.length ? mapping ? 'รุ่นที่จับคู่ไว้ไม่อยู่ใน BaseCost ปัจจุบัน' : listedWithoutDdp ? 'พบรุ่นในคอลัมน์ Model แต่ DDP Thailand (THB) ไม่มีตัวเลข'
@@ -331,18 +336,20 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = matchedCostFor(matches);
         return {...candidate, baseCents: costFor(cost)};
       }),
-      decision, pricingContext, priceEdition: edition?.revision, savedTier: saved, unitCost, baseCents, baseIssue, depositQuote,
+      decision, pricingContext, priceEdition: edition?.revision, savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote,
       reviewNotes: [
-        ...(savedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
+        ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),
         ...(mapping ? [['product', 'จับคู่สินค้า · ' + mapping.model]] : []),
       ],
       hasProductMapping: Boolean(mapping),
-      costChoices: hasSoldUnits && !excludeCost && ((unitCost == null && costChoices.length > 0) || confirmedCost) ? costChoices : [],
+      costChoices: hasSoldUnits && !excludeCost && ((baseNeedsReview && costChoices.length > 0) || confirmedCost) ? costChoices : [],
       costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
-      groupsAndLevels: [...new Set(relevantMatches.map(match => match.product.group + ' · ' + labelFor(match)))],
+      groupsAndLevels: relevantMatches.length
+        ? [...new Set(relevantMatches.map(match => match.product.group + ' · ' + labelFor(match)))]
+        : decision ? [decision.group + ' · ' + (priceTierLabels[decision.group]?.[decision.level] ?? decision.level)] : [],
       rateKinds: rateKnown ? [...new Set((decision ? [decision] : candidates).map(match => match.special ? 'เรตพิเศษ' : 'เรตปกติ'))] : [],
       priceEvidence: [...new Set(relevantMatches.map(match =>
         (match.product.revision || 'Q4') + ' · ' + match.product.group + ' · ' + labelFor(match)))],
