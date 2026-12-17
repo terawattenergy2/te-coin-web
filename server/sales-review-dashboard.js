@@ -39,26 +39,7 @@
     return unit;
   };
 
-  const segments = buildModelSegments(reportProductSegments);
-  const taxonomy = new WeakMap();
-  reportProductTaxonomy = row => {
-    if (taxonomy.has(row)) return taxonomy.get(row);
-    const name = modelKey(row[6]);
-    const description = matchText(row[17]);
-    const segment = segments.get(name);
-    const sig = matchText(row[7]) === 'sigenergy';
-    const grouping = sig && /^(?:sigen pv (?:400h2|500h1))\b/.test(name) || /\butility\b/.test(segment?.group ?? '') ? 'Utility' :
-      segment?.main === 'Resi' ? 'Residential' : segment?.main === 'C&I' ? 'C&I' :
-      /\butility(?:[- ]scale)?\b/.test(description) ? 'Utility' : /\bc\s*&\s*i\b/.test(description) ? 'C&I' :
-      /\bresidential\b/.test(description) || sig && /\b(?:neo|hybrid|sigenstor|sigenmicro)\b/.test(name) ? 'Residential' : 'ยังไม่ระบุ';
-    const tag = sig && /\bneo\b/.test(name) ? 'Neo' :
-      sig && /\bhybrid\b/.test(name) ? 'Hybrid' :
-      sig && /\bsigenstor\b/.test(name) ? 'Stor' :
-      sig && /\bsigenmicro\b/.test(name) ? 'Micro' : segment?.group || row[8] || 'ยังไม่ระบุ';
-    const value = {grouping, tag};
-    taxonomy.set(row, value);
-    return value;
-  };
+  reportProductTaxonomy = createProductTaxonomy(reportProductSegments);
   useCascadingFilters = true;
 
   const tabs = document.querySelector('.tabs');

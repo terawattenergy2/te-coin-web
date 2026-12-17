@@ -281,6 +281,12 @@
  <p id="company-expense-total"></p>
  </fieldset>
  <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอก Cost รวมต่อรุ่นเป็นบาท ระบบคำนวณ Freight และ Insurance จาก Cost และคำนวณ Tax จาก CIF ถ้าไม่มีให้กรอก 0 ค่าดำเนินการเว้นว่างได้</p>
+ <div class="profit-cif-filters" role="group" aria-label="กรองสินค้าก่อนเพิ่ม">
+  <label>Brand<select id="profit-cif-brand"><option value="">ทั้งหมด</option></select></label>
+  <label>Group<select id="profit-cif-grouping"><option value="">ทั้งหมด</option></select></label>
+  <label>Tag<select id="profit-cif-tag"><option value="">ทั้งหมด</option></select></label>
+  <label>รุ่น<select id="profit-cif-model"><option value="">เลือกรุ่น</option></select></label>
+ </div>
  <p class="profit-cif-mobile">เลื่อนตารางไปด้านข้างเพื่อดูทุกคอลัมน์</p>
  <div class="profit-cif-scroll" tabindex="0" role="region" aria-label="ตารางกรอกต้นทุนนำเข้ารายรุ่น">
   <table class="profit-cif-table">

@@ -1,3 +1,4 @@
+import {createProductTaxonomy} from './product-taxonomy.mjs';
 import {workbookModel} from './basecost-workbook.mjs';
 import {createBaseCostEditor} from './basecost-editor.js';
 import {createProfitIssueList} from './profit-issue-list.js';
@@ -32,7 +33,7 @@ function reportMonth(report, month) {
   return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? []};
 }
 
-export function createProfit({getRecord, saveRecord, readReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
+export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
   const $ = id => document.getElementById(id);
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
@@ -271,17 +272,55 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
 
   const cifItems = $('profit-cif-items');
   let cifModelsRequest;
+  let cifProducts = [];
+  const cifFacets = ['brand', 'grouping', 'tag', 'model'].map(key => [key, $('profit-cif-' + key)]);
+  const productNames = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'th'));
+  function renderCifFilters() {
+    let matches = cifProducts;
+    for (const [key, select] of cifFacets) {
+      const selected = select.value;
+      const values = productNames(matches.map(product => product[key]));
+      select.replaceChildren(new Option(key === 'model' ? 'เลือกรุ่น' : 'ทั้งหมด', ''), ...values.map(value => new Option(value)));
+      select.value = values.includes(selected) ? selected : '';
+      if (select.value) matches = matches.filter(product => product[key] === select.value);
+    }
+    $('profit-cif-models').replaceChildren(...productNames(matches.map(product => product.model)).map(name => new Option(name)));
+  }
+  cifFacets.forEach(([, select], index) => {
+    select.onchange = () => {
+      for (const [, child] of cifFacets.slice(index + 1)) child.value = '';
+      renderCifFilters();
+    };
+  });
   function loadCifModels() {
     if (cifModelsRequest) return cifModelsRequest;
     const version = generation;
-    const request = Promise.allSettled([readCatalog(), readReport('receipts'), readReport('invoices')]).then(([catalog, ...reports]) => {
+    const request = Promise.allSettled([readCatalog(), readProductsReport('receipts'), readProductsReport('invoices')]).then(([catalog, ...reports]) => {
       if (version !== generation) return;
-      const names = [...(catalog.value?.products ?? []), ...(catalog.value?.historicalPrices ?? [])].map(item => item.model);
-      for (const report of reports) for (const row of report.value?.rows ?? []) {
-        if (!row[14] && !row[21] && typeof row[6] === 'string') names.push(row[6]);
+      const segments = reports.find(report => report.value?.segments.length)?.value.segments ?? [];
+      const taxonomy = createProductTaxonomy(segments);
+      const products = new Map();
+      function add(row) {
+        const model = row[6].trim();
+        if (!model) return;
+        const brand = row[7] || 'ยังไม่ระบุ';
+        const {grouping, tag} = taxonomy(row);
+        products.set(JSON.stringify([brand, grouping, tag, model]), {brand, grouping, tag, model});
       }
-      const choices = [...new Set(names.map(name => name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
-      $('profit-cif-models').replaceChildren(...choices.map(name => new Option(name)));
+      for (const report of reports) for (const row of report.value?.rows ?? []) {
+        if (!row[14] && !row[21] && typeof row[6] === 'string') add(row);
+      }
+      const known = new Set([...products.values()].map(product => product.model));
+      for (const {model, group} of [...(catalog.value?.products ?? []), ...(catalog.value?.historicalPrices ?? [])]) {
+        if (known.has(model)) continue;
+        const row = [];
+        row[6] = model;
+        row[7] = 'Sigenergy';
+        row[17] = group === 'C&I Utility' ? 'C&I' : 'Residential';
+        add(row);
+      }
+      cifProducts = [...products.values()];
+      renderCifFilters();
       if (reports.some(report => report.status === 'rejected')) cifModelsRequest = undefined;
     });
     return cifModelsRequest = request;
@@ -346,7 +385,7 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       return;
     }
     importToggle.checked = false;
-    addCifRow();
+    addCifRow({model: $('profit-cif-model').value});
     void loadCifModels();
     cifItems.lastElementChild.querySelector('input[type=search]').focus();
   };
@@ -845,7 +884,8 @@ export function createProfit({getRecord, saveRecord, readReport, currentSource, 
       form.reset();
       cifItems.replaceChildren();
       cifModelsRequest = undefined;
-      $('profit-cif-models').replaceChildren();
+      cifProducts = [];
+      renderCifFilters();
       groupEditor.reset();
       renderExpenseGroups(defaultExpenseGroups);
       editorData = null;

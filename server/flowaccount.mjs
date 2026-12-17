@@ -11,7 +11,7 @@ import {createProductGroupStore, parseProductGroup} from './product-groups.mjs';
 import {classify, depositPattern, receiptNetBeforeVat, reviewQuoteNumbers} from './sales-review-data.mjs';
 import {summarizeQuotePayments} from './quote-payments.mjs';
 import {loadSaleSuccess} from './sale-success.mjs';
-import {buildModelSegments, modelKey} from './sales-product-classifier.mjs';
+import {buildModelSegments, createProductTaxonomy, modelKey} from '../sales-site/product-taxonomy.mjs';
 import http from 'node:http';
 import { createGzip } from 'node:zlib';
 import { createHostedReview, validCron } from './sales-review-hosted.mjs';
@@ -839,6 +839,7 @@ export async function handler(req,res){
     .replace('</body>', () => `<script>${reportExport}</script><script>const reportProductSegments = ${productSegments.replace(/</g, '\\u003c')};
 const modelKey = ${modelKey.toString()};
 ${buildModelSegments.toString()}
+${createProductTaxonomy.toString()}
 ${reportAnalysis}</script><script>${reportDashboard}</script></body>`);
    if (invoiceMode) {
     const datasetTag = /(<script id="dataset" type="application\/json">)([\s\S]*?)(<\/script>)/;

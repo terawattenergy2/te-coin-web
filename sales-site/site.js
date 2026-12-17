@@ -197,6 +197,19 @@ const profit = createProfit({
   getExpenses: async () => json(await reportRequest('profit-expenses')),
   getRecord: async month => (await json(await reportRequest('profit-inputs', 'GET', month))).record,
   saveRecord: async (month, payload) => (await json(await reportRequest('save-profit-inputs', 'POST', month, payload))).record,
+  readProductsReport: async source => {
+    const [report] = await Promise.all([readSourceReport(source), readProductGroups().catch(() => {})]);
+    const segments = JSON.parse(report.html.match(/const reportProductSegments = ([^\n]+)\s*;/)?.[1] ?? '[]');
+    const rows = report.dataset.rows.map(row => {
+      const override = productGroups.get(row[5]);
+      if (!override) return row;
+      const classified = [...row];
+      classified[7] = override.brand;
+      classified[8] = override.category;
+      return classified;
+    });
+    return {rows, segments};
+  },
   currentSource: () => profitSource,
   canonicalSeller,
   readReport: async source => {
