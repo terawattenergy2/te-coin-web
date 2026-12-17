@@ -483,7 +483,8 @@ export async function handler(req,res){
    return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id)});
   }
   if (route === '/sales-review/commission-decisions') {
-   const folder = 'commission-decisions';
+   // Keep prior confirmations available for audit while this review round starts empty.
+   const folder = 'commission-decisions-re-qt';
    if (req.method === 'GET') {
     const keys = await hostedReview.listSnapshots(folder, /^[0-9a-f]{64}\.json\.gz$/);
     const decisions = [];
@@ -522,7 +523,7 @@ export async function handler(req,res){
    return reply(200, {decision});
   }
   if (route === '/sales-review/commission-products') {
-   const folder = 'commission-products';
+   const folder = 'commission-products-re-qt';
    if (req.method === 'GET') {
     const keys = await hostedReview.listSnapshots(folder, /^[0-9a-f]{64}\.json\.gz$/);
     const mappings = [];
