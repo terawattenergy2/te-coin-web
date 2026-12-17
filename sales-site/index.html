@@ -280,7 +280,7 @@
  <p>ยอดรวมทุกรายการเป็นยอด D ของเดือนที่เลือก</p>
  <p id="company-expense-total"></p>
  </fieldset>
- <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร กรอก Cost รวมต่อรุ่นเป็นบาท ระบบคำนวณ Freight และ Insurance จาก Cost และคำนวณ Tax จาก CIF ถ้าไม่มีให้กรอก 0 ค่าดำเนินการเว้นว่างได้</p>
+ <fieldset id="profit-import-fields"><legend>ต้นทุนนำเข้ารายเดือน</legend><p>ใช้คำนวณ F ในรายงานกำไร เลือกหน่วยของแต่ละช่อง หากใช้ USD ให้ระบุบาทต่อ USD ของแถวนั้น เมื่อเลือก % ระบบคิด Freight และ Insurance จาก Cost และคิด Tax กับค่าดำเนินการจาก CIF</p>
  <div class="profit-cif-filters" role="group" aria-label="กรองสินค้าก่อนเพิ่ม">
   <label>Brand<select id="profit-cif-brand"><option value="">ทั้งหมด</option></select></label>
   <label>Group<select id="profit-cif-grouping"><option value="">ทั้งหมด</option></select></label>
@@ -290,7 +290,7 @@
  <p class="profit-cif-mobile">เลื่อนตารางไปด้านข้างเพื่อดูทุกคอลัมน์</p>
  <div class="profit-cif-scroll" tabindex="0" role="region" aria-label="ตารางกรอกต้นทุนนำเข้ารายรุ่น">
   <table class="profit-cif-table">
-   <thead><tr><th scope="col">รุ่นสินค้า</th><th scope="col">Cost (บาท)</th><th scope="col">Freight (%)</th><th scope="col">Insurance (%)</th><th scope="col">CIF (บาท)</th><th scope="col">Tax (%)</th><th scope="col">ค่าดำเนินการ (บาท)</th><th scope="col">F (บาท)</th><th scope="col">จัดการ</th></tr></thead>
+   <thead><tr><th scope="col">รุ่นสินค้า</th><th scope="col">Cost</th><th scope="col">Freight</th><th scope="col">Insurance</th><th scope="col">CIF (บาท)</th><th scope="col">Tax</th><th scope="col">ค่าดำเนินการ</th><th scope="col">F (บาท)</th><th scope="col">จัดการ</th></tr></thead>
    <tbody id="profit-cif-items"></tbody>
   </table>
   <p id="profit-cif-empty">กดเพิ่มสินค้าเพื่อเริ่มกรอกต้นทุนรายรุ่น</p>

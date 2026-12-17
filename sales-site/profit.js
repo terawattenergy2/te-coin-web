@@ -4,7 +4,7 @@ import {createBaseCostEditor} from './basecost-editor.js';
 import {createProfitIssueList} from './profit-issue-list.js';
 import {createExpenseSummaryChart} from './expense-summary-chart.js';
 import {createExpenseGroupEditor} from './expense-group-editor.js';
-import {calculateImportEntry, calculateImportProduct, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
+import {calculateImportEntry, calculateImportProduct, importProductUnits, claimFields, defaultExpenseGroups, importTaxFields, resolveExpenseNames, parseExpenseItems} from './company-expenses.mjs';
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
@@ -331,7 +331,15 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     Object.assign(model, {type:'search', placeholder:'พิมพ์ชื่อสินค้าหรือรุ่น', value:saved.model ?? '', maxLength:300});
     model.setAttribute('aria-label', 'ค้นหารุ่นสินค้า');
     model.setAttribute('list', 'profit-cif-models');
-    row.insertCell().append(model);
+    const modelCell = row.insertCell();
+    modelCell.append(model);
+    const exchangeLabel = document.createElement('label');
+    exchangeLabel.hidden = true;
+    const exchange = document.createElement('input');
+    Object.assign(exchange, {type:'number', min:'.000001', max:'1000', step:'.000001', value:saved.exchangeRate ?? ''});
+    exchange.dataset.exchangeRate = '';
+    exchangeLabel.append('บาทต่อ USD', exchange);
+    modelCell.append(exchangeLabel);
     const legacy = Object.hasOwn(saved, 'cif') && !Object.hasOwn(saved, 'cost');
     row.dataset.legacy = String(legacy);
     for (const [key, caption, percentage] of [
@@ -356,8 +364,18 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       Object.assign(input, {type:'number', min:'0', max:percentage ? '100' : '10000000000', step:'.01'});
       input.setAttribute('aria-label', caption);
       input.dataset.importField = key;
-      input.value = saved[key] == null ? '' : String(percentage ? saved[key] : saved[key] / 100);
+      const currency = saved.units?.[key] ?? importProductUnits[key];
+      input.value = saved[key] == null ? '' : String(currency === '%' ? saved[key] : saved[key] / 100);
       cell.append(input);
+      if (legacy) continue;
+      const unit = document.createElement('select');
+      unit.dataset.importUnit = key;
+      unit.setAttribute('aria-label', 'หน่วย ' + caption);
+      const options = [new Option('บาท', 'THB'), new Option('USD', 'USD')];
+      if (key !== 'cost') options.push(new Option('%', '%'));
+      unit.append(...options);
+      unit.value = currency;
+      cell.append(unit);
     }
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -368,12 +386,16 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
   }
   function readCifRow(row) {
     const model = row.querySelector('input[type=search]').value.trim();
-    const values = {model};
+    const units = Object.fromEntries([...row.querySelectorAll('[data-import-unit]')].map(select => [select.dataset.importUnit, select.value]));
+    const exchange = row.querySelector('[data-exchange-rate]');
+    const hasUsd = Object.values(units).includes('USD');
+    if (hasUsd && (!exchange.value || !exchange.validity.valid)) return null;
+    const values = {model, units, exchangeRate:hasUsd ? Number(exchange.value) : null};
     for (const field of row.querySelectorAll('[data-import-field]')) {
       const key = field.dataset.importField;
       if (!field.validity.valid || (field.value === '' && key !== 'operations')) return null;
       const value = Number(field.value);
-      values[key] = ['freight', 'insurance', 'tax'].includes(key) ? value : Math.round(value * 100);
+      values[key] = units[key] === '%' ? value : Math.round(value * 100);
     }
     return values;
   }
@@ -399,6 +421,12 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     $('profit-cif-empty').hidden = cifItems.children.length > 0;
     const totals = [];
     for (const row of cifItems.children) {
+      const selectors = [...row.querySelectorAll('[data-import-unit]')];
+      for (const select of selectors) {
+        const input = row.querySelector('[data-import-field="' + select.dataset.importUnit + '"]');
+        input.max = select.value === '%' ? '100' : '10000000000';
+      }
+      row.querySelector('[data-exchange-rate]').parentElement.hidden = !selectors.some(select => select.value === 'USD');
       const data = readCifRow(row);
       const amounts = data && row.dataset.legacy === 'false' ? calculateImportProduct(data) : null;
       const cif = row.querySelector('[data-amount="cif"]');
@@ -734,7 +762,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       payload.excludedExpenseNumbers = form.elements.excludedExpenseNumbers.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
       payload.importItems = [...cifItems.children].map(readCifRow);
       if (payload.importItems.some(item => !item?.model || (Object.hasOwn(item, 'cost') && !calculateImportProduct(item)))) {
-        saveStatus.textContent = 'กรุณาเลือกรุ่นและกรอก Cost, Freight, Insurance และ Tax ให้ครบ';
+        saveStatus.textContent = 'กรุณากรอกสินค้าและต้นทุนให้ครบ รวมถึงอัตราแลกเปลี่ยนสำหรับแถวที่ใช้ USD';
         return;
       }
       payload.importEntry = importToggle.checked ? importValues() : null;

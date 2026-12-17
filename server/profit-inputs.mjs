@@ -1,4 +1,4 @@
-import {calculateImportEntry, calculateImportProduct, parseExpenseItems} from '../sales-site/company-expenses.mjs';
+import {calculateImportEntry, calculateImportProduct, importProductUnits, parseExpenseItems} from '../sales-site/company-expenses.mjs';
 import {inputFields, validMonth} from '../sales-site/profit-calculation.mjs';
 
 export function parseProfitInputs(input) {
@@ -30,9 +30,11 @@ export function parseProfitInputs(input) {
       continue;
     }
     const {cost, freight, insurance, tax, operations} = item;
-    const amounts = calculateImportProduct(item);
+    const units = Object.fromEntries(Object.keys(importProductUnits).map(key => [key, item.units?.[key] ?? importProductUnits[key]]));
+    const exchangeRate = Object.values(units).includes('USD') ? item.exchangeRate : null;
+    const amounts = calculateImportProduct({...item, units, exchangeRate});
     if (!amounts) return null;
-    importItems.push({model, cost, freight, insurance, tax, operations, cif:amounts.cif});
+    importItems.push({model, cost, freight, insurance, tax, operations, units, exchangeRate, cif:amounts.cif});
   }
   if (importItems.length) {
     values.cif = importItems.reduce((sum, item) => sum + item.cif, 0);
@@ -41,7 +43,7 @@ export function parseProfitInputs(input) {
       if (calculated.length !== importItems.length) return null;
       values.duty = calculated.reduce((sum, item) => sum + calculateImportProduct(item).taxCents, 0);
       values.excise = values.vat = 0;
-      values.operations = calculated.reduce((sum, item) => sum + item.operations, 0);
+      values.operations = calculated.reduce((sum, item) => sum + calculateImportProduct(item).operationsCents, 0);
     }
   }
   const numbers = input.expenseNumbers;

@@ -703,3 +703,6 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 
 .profit-cif-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 10px; margin-block: 12px; }
 .profit-cif-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid #9ab1c7; border-radius: 9px; background: white; font: inherit; color: inherit; }
+
+.profit-cif-table [data-import-unit] { margin-top: 5px; width: 100%; min-height: 36px; border: 1px solid #9ab1c7; border-radius: 8px; background: #f6f9fe; padding: 4px 8px; font: inherit; }
+.profit-cif-table td:first-child label { margin-top: 6px; }

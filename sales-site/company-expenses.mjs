@@ -15,13 +15,26 @@ export const importTaxFields = ['duty', 'excise', 'vat'];
 const nonnegative = (value, max) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
 
+export const importProductUnits = {cost:'THB', freight:'%', insurance:'%', tax:'%', operations:'THB'};
+
 export function calculateImportProduct(entry) {
-  const {cost, freight, insurance, tax, operations} = entry;
-  if (![cost, operations].every(value => Number.isSafeInteger(value) && nonnegative(value, 1e12)) ||
-      ![freight, insurance, tax].every(value => nonnegative(value, 100))) return null;
-  const cif = Math.round(cost * (100 + freight + insurance) / 100);
-  const taxCents = Math.round(cif * tax / 100);
-  return {cif, taxCents, total:cif + taxCents + operations};
+  const units = {...importProductUnits, ...entry.units};
+  const rate = entry.exchangeRate;
+  if (Object.values(units).includes('USD') && (!nonnegative(rate, 1000) || rate === 0)) return null;
+  for (const key of Object.keys(importProductUnits)) {
+    const value = entry[key];
+    const unit = units[key];
+    if (unit === '%') {
+      if (key === 'cost' || !nonnegative(value, 100)) return null;
+    } else if (!['THB', 'USD'].includes(unit) || !Number.isSafeInteger(value) || !nonnegative(value, 1e12)) return null;
+  }
+  const amount = (key, base = 0) => units[key] === '%' ? base * entry[key] / 100 :
+    units[key] === 'USD' ? entry[key] * rate : entry[key];
+  const cost = amount('cost');
+  const cif = Math.round(cost + amount('freight', cost) + amount('insurance', cost));
+  const taxCents = Math.round(amount('tax', cif));
+  const operationsCents = Math.round(amount('operations', cif));
+  return {cif, taxCents, operationsCents, total:cif + taxCents + operationsCents};
 }
 
 export function calculateImportEntry(entry) {
