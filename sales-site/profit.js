@@ -1,3 +1,4 @@
+import {commissionProblemText} from './commission-problems.mjs';
 import {createProductTaxonomy} from './product-taxonomy.mjs';
 import {readBaseCostWorkbook, workbookModel} from './basecost-workbook.mjs';
 import {createBaseCostEditor} from './basecost-editor.js';
@@ -565,7 +566,9 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       const reviewedRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {
         for (const item of periods.flatMap(row => row.commissionItems)) {
-          if (!item.reviewNotes.length || issueRows.has(item.lineKey) || reviewedRows.has(item.lineKey)) continue;
+          const pending = issueRows.get(item.lineKey);
+          if (pending && item.reviewProblem) pending.reasons.set('admin', commissionProblemText(item.reviewProblem));
+          if (!item.reviewNotes.length || pending || reviewedRows.has(item.lineKey)) continue;
           reviewedRows.set(item.lineKey, {...item, view, documentKey: item.source + ':' + item.id,
             reasons: new Map(item.reviewNotes)});
         }

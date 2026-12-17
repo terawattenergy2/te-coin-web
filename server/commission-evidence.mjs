@@ -22,7 +22,7 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id) {
   }
   for (const [type, doc, depth] of queue) {
     if (type === 'quotations') {
-      quotes.push({id:idOf(doc), number:doc.documentSerial, notes:[doc.internalNotes,doc.remarks].filter(Boolean).join('\n'),
+      quotes.push({id:idOf(doc), number:doc.documentSerial, date:String(doc.publishedOn || doc.documentDate || '').slice(0,10), notes:[doc.internalNotes,doc.remarks].filter(Boolean).join('\n'),
         vatInclusive:/^(true|1)$/i.test(String(doc.isVatInclusive)),
         items:(doc.items ?? []).map(({name,description,pricePerUnit,vatRate}) => ({name,description,pricePerUnit,vatRate}))});
       continue;
@@ -36,7 +36,7 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id) {
     for (const item of [...(doc.documentReference ?? []), ...(doc.items ?? [])]) {
       await add(types[item.documentType ?? item.referenceDocumentType], String(item.documentId ?? item.referenceId), depth + 1);
     }
-    const text = [doc.reference, doc.internalNotes, ...(doc.items ?? []).filter(item => /มัดจำ|แบ่งจ่าย|ชำระงวด/i.test([item.name,item.description].join(' ')))
+    const text = [doc.reference, doc.internalNotes, doc.remarks, ...(doc.items ?? [])
       .flatMap(item => [item.name,item.description])].join(' ');
     for (const number of new Set(text.toUpperCase().match(/\b(?:QT|INV|BL)[A-Z0-9-]{5,25}\b/g))) {
       if (searched.has(number) || queue.some(([,row]) => row.documentSerial === number)) continue;

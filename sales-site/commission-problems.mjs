@@ -1,0 +1,10 @@
+export const commissionProblems = {
+  'missing-cost': 'ไม่พบต้นทุน',
+  'missing-tier': 'ไม่พบช่องราคาที่นำมาคิดค่าคอมมิชชัน',
+  'no-price-match': 'ราคาขายไม่ตรงกับทุกไฟล์',
+  other: 'อื่น ๆ',
+};
+
+export function commissionProblemText(entry) {
+  return entry ? [commissionProblems[entry.problem], entry.details].filter(Boolean).join(' · ') : '';
+}

@@ -266,7 +266,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         note.className = 'table-secondary';
         note.textContent = 'ฉบับราคา ณ วันที่เปิด RE · ' + item.priceEdition +
           (item.matchedPriceEdition && item.matchedPriceEdition !== item.priceEdition
-            ? ' · ราคาตรงใน ' + item.matchedPriceEdition : '');
+            ? ' · ราคาตรงใน ' + item.matchedPriceEdition + ' ตาม ' + item.sourceQuote.number + ' (' + item.sourceQuote.date + ')' : '');
         cell.append(note);
       }
       if (products && item.model && (item.needsProductMapping || item.hasProductMapping)) {
@@ -291,6 +291,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   next.onclick = () => { page++; renderDetails(); };
   function setReports(next) {
     reports = next;
+    void review.checkPendingQuotes([...next.sales.items, ...next.cash.items]);
     if (dialog.open && mode) {
       data = reports[mode];
       if (savedDocument && selectedDocument && sameDocument(savedDocument, selectedDocument)) {

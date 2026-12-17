@@ -1,4 +1,4 @@
-import {priceColumns, priceSchedule} from './price-schedule.mjs';
+import {priceColumns, priceSchedule, validPriceDate} from './price-schedule.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 import {workbookDdp, workbookModel, workbookPrices} from './basecost-workbook.mjs';
 import {quoteUnitPriceCents} from './quote-price.mjs';
@@ -202,15 +202,24 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         return named && Object.keys(named).length ? Object.values(named).some(values => values.includes(unitPrice)) : prices.includes(unitPrice);
       }).map(([level]) => ({product, level})));
     const primaryMatches = findMatches(primaryOptions);
-    const alternatives = edition && unitPrice != null && !primaryMatches.length
-      ? schedule.slice().reverse().filter(period => period !== edition).map(period => {
-        const products = editionOptions(period.revision);
-        return {period, products, matches:findMatches(products)};
-      }) : [];
-    const fallback = alternatives.find(alternative => alternative.matches.length);
-    const allMatches = fallback?.matches ?? primaryMatches;
-    const options = fallback?.products ?? primaryOptions;
-    const matchedEdition = fallback?.period ?? (primaryMatches.length ? edition : undefined);
+    const needsQuote = Boolean(edition && !primaryMatches.length && (unitPrice != null || deposit));
+    const referencedQuotes = (quotes ?? []).filter(quote => !quoteNumber || quote.number === quoteNumber);
+    const manualOptions = edition && !primaryMatches.length
+      ? [edition, ...schedule.filter(period => period !== edition).reverse()].flatMap(period => editionOptions(period.revision))
+      : primaryOptions;
+    const productQuotes = needsQuote && referencedQuotes.length > 1
+      ? referencedQuotes.filter(quote => quote.items.some(item =>
+        key(item.name) === key(model) || [...lookup(item.name, item.description), ...historicalLookup(item.name, item.description)]
+          .some(product => product.sku && manualOptions.some(option => option.sku === product.sku && option.group === product.group))))
+      : referencedQuotes;
+    const sourceQuote = needsQuote && productQuotes.length === 1 ? productQuotes[0] : undefined;
+    const quoteEdition = validPriceDate(sourceQuote?.date) && sourceQuote.date <= date
+      ? schedule.findLast(period => period.from <= sourceQuote.date) : undefined;
+    const quoteOptions = quoteEdition ? editionOptions(quoteEdition.revision) : [];
+    const quoteMatches = findMatches(quoteOptions);
+    const allMatches = primaryMatches.length ? primaryMatches : quoteMatches;
+    const matchedEdition = primaryMatches.length ? edition : quoteMatches.length ? quoteEdition : undefined;
+    const options = quoteMatches.length ? quoteOptions : primaryOptions.length ? primaryOptions : manualOptions;
     const prior = decisions.get(lineKey);
     const saved = !schedule || prior?.pricingContext === pricingContext ? prior : undefined;
     const currentMatches = !schedule && saved && options.some(p => p.group === saved.group)
@@ -239,7 +248,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       .filter(match => Number.isInteger(match.rate)) : [])
       .map(match => [match.group + ':' + match.level, match])).values()];
     const exactRates = rateOptions(priceMatches);
-    const configuredRates = rateOptions(options.flatMap(product => commissionLevels.map(level => ({product, level}))));
+    const configuredRates = rateOptions(manualOptions.flatMap(product => commissionLevels.map(level => ({product, level}))));
     const candidates = historicalMatches.length ? exactRates : !priceMatches.length || !schedule && costs.size > 1 ? configuredRates : exactRates;
     const matchingRates = new Set(exactRates.map(match => match.rate));
     const canPrice = deposit ? depositPrice != null : hasUnits;
@@ -247,7 +256,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       (!priceMatches.length || historicalConflict || matchingRates.size > 1 || !schedule && costs.size > 1);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
-      : !historicalMatches.length && quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
+      : !schedule && !historicalMatches.length && quotes && quoteTier(deposit ? quotes.filter(quote => quote.number === depositQuote.number) : quotes, options, priceMatches.length ? exactRates : configuredRates, resolveModel));
     const matchedCostFor = matches => {
       const values = new Set(matches.map(({product}) => product.revision ? product.cost :
         workbookDdp(workbook, catalog, product) ?? product.cost));
@@ -258,9 +267,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       match.product.group === decision.group && match.level === decision.level) : priceMatches;
     const costProducts = relevantMatches.map(match => match.product);
     if (edition && !primaryMatches.length) {
-      const otherProducts = alternatives.flatMap(alternative => alternative.matches.map(match => match.product));
-      costProducts.push(...[...otherProducts, ...primaryOptions]
-        .filter(product => !decision || product.group === decision.group));
+      costProducts.push(...manualOptions);
     }
     const costChoices = [...new Map(costProducts.flatMap(product => {
       const revision = product.revision || 'Q4';
@@ -319,7 +326,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
           : 'ยังจับคู่ชื่อรุ่นกับคอลัมน์ Model ใน BaseCost ไม่ได้'
         : salesCents == null ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : !hasSoldUnits ? 'ยังยืนยันจำนวนขายที่สอดคล้องกับยอดสุทธิไม่ได้'
-        : !priceMatches.length ? (edition ? 'ราคาเทียบต่อหน่วยไม่ตรงกับฉบับราคาที่ตั้งไว้' : 'ราคาเทียบต่อหน่วยยังไม่ตรงกับตารางราคา Q3 หรือ Q4')
+        : !priceMatches.length ? (edition ? (quoteEdition ? 'ราคาเทียบต่อหน่วยไม่ตรงกับฉบับ RE และ QT' :
+          'ราคาเทียบไม่ตรงฉบับ RE และยังยืนยันฉบับราคาตามวันที่ QT ไม่ได้') : 'ราคาเทียบต่อหน่วยยังไม่ตรงกับตารางราคา Q3 หรือ Q4')
         : 'ราคาเทียบตรง แต่ต้นทุน DDP ขาดหรือแตกต่างกันระหว่างฉบับ';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
@@ -340,7 +348,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : historicalConflict ? 'ราคาตรงกับหลายกลุ่มราคา' + (matchedEdition ? ' ใน ' + matchedEdition.revision : ' ใน Q3 หรือ Q4') + ' กรุณายืนยันจากเอกสาร'
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
-        : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา' + (edition ? ' · ตรวจทุกฉบับที่ตั้งไว้แล้ว' : '');
+        : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา' + (edition ? ' · ตรวจฉบับตามวันที่ RE และ QT อ้างอิง' : '');
       if ((schedule || options.length || historicalMatches.length) && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
@@ -349,14 +357,15 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = matchedCostFor(matches);
         return {...candidate, baseCents: costFor(cost)};
       }),
-      decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote,
+      decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
+      reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote,
       reviewNotes: [
         ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),
         ...(mapping ? [['product', 'จับคู่สินค้า · ' + mapping.model]] : []),
       ],
       hasProductMapping: Boolean(mapping),
-      costChoices: hasSoldUnits && !excludeCost && ((baseNeedsReview && costChoices.length > 0) || confirmedCost || fallback) ? costChoices : [],
+      costChoices: hasSoldUnits && !excludeCost && ((baseNeedsReview && costChoices.length > 0) || confirmedCost || needsQuote) ? costChoices : [],
       costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,

@@ -1,3 +1,4 @@
+import {commissionProblems, commissionProblemText} from './commission-problems.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 
 const tierName = ({group, level}) => priceTierLabels[group]?.[level] ?? level;
@@ -21,26 +22,87 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     return decisionsRequest.then(decisions => ({decisions, quotesByDocument}));
   }
-  function check(item, button, status) {
+  async function loadQuotes(item) {
     const key = docKey(item);
-    if (checking.has(key) || quotesByDocument.has(key)) return;
+    if (checking.has(key) || quotesByDocument.has(key)) return false;
     const version = epoch;
     checking.set(key, version);
     errors.delete(key);
+    try {
+      const quotes = await checkQuotes(item.source, item.id);
+      if (version !== epoch) return false;
+      quotesByDocument.set(key, quotes);
+      return true;
+    } catch (error) {
+      if (version === epoch) errors.set(key, error.message);
+      return false;
+    } finally {
+      if (version === epoch) checking.delete(key);
+    }
+  }
+  async function check(item, button, status) {
     button.disabled = true;
     status.textContent = 'กำลังตรวจใบเสนอราคาต้นทาง…';
-    checkQuotes(item.source, item.id).then(quotes => {
-      if (version !== epoch) return;
-      checking.delete(key);
-      quotesByDocument.set(key, quotes);
-      onResolution();
-    }).catch(error => {
-      if (version !== epoch) return;
-      checking.delete(key);
-      errors.set(key, error.message);
-      button.disabled = false;
-      status.textContent = error.message;
-    });
+    if (await loadQuotes(item)) onResolution();
+    else {
+      button.disabled = checking.has(docKey(item));
+      status.textContent = errors.get(docKey(item)) ?? '';
+    }
+  }
+  async function checkPendingQuotes(items) {
+    const version = epoch;
+    const pending = [...new Map(items.filter(item => item.needsQuote && /^\d+$/.test(item.id) &&
+      !quotesByDocument.has(docKey(item)) && !checking.has(docKey(item)) && !errors.has(docKey(item)))
+      .map(item => [docKey(item), item])).values()];
+    for (let offset = 0; offset < pending.length && version === epoch; offset += 4) {
+      await Promise.all(pending.slice(offset, offset + 4).map(loadQuotes));
+    }
+    if (version === epoch && pending.length) onResolution();
+  }
+  function problemAction(item) {
+    const form = document.createElement('form');
+    form.className = 'cost-version-editor';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'ปัญหาที่ต้องตรวจ');
+    select.required = true;
+    select.replaceChildren(new Option('เลือกปัญหา', ''), ...Object.entries(commissionProblems)
+      .map(([value, label]) => new Option(label, value)));
+    select.value = item.reviewProblem?.problem ?? '';
+    const details = document.createElement('input');
+    details.setAttribute('aria-label', 'รายละเอียดปัญหา');
+    details.placeholder = 'โปรดระบุปัญหา';
+    details.maxLength = 500;
+    details.value = item.reviewProblem?.details ?? '';
+    function updateDetails() {
+      details.hidden = select.value !== 'other';
+      details.required = !details.hidden;
+    }
+    select.onchange = updateDetails;
+    updateDetails();
+    const save = document.createElement('button');
+    save.textContent = 'บันทึกปัญหา';
+    const status = document.createElement('small');
+    status.setAttribute('role', 'status');
+    status.textContent = commissionProblemText(item.reviewProblem);
+    form.append(select, details, save, status);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const version = epoch;
+      select.disabled = details.disabled = save.disabled = true;
+      try {
+        const {decisions} = await read();
+        const saved = await saveDecision({key:item.lineKey, problem:select.value, details:details.hidden ? '' : details.value.trim()});
+        if (version !== epoch) return;
+        decisions.set(saved.key, saved);
+        status.textContent = 'บันทึกแล้ว · ' + commissionProblemText(saved);
+        onResolution();
+      } catch (error) {
+        if (version === epoch) status.textContent = error.message;
+      } finally {
+        if (version === epoch) select.disabled = details.disabled = save.disabled = false;
+      }
+    };
+    return form;
   }
   function costAction(item) {
     const form = document.createElement('form');
@@ -118,7 +180,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     if (item.costChoices?.length) wrapper.append(costAction(item));
     const canEditTier = item.needsReview || Boolean(item.savedTier && item.candidates.length);
-    if (!canEditTier && !(deposit && item.unitPrice == null)) return wrapper;
+    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(problemAction(item));
+    if (!canEditTier && !item.needsQuote && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);
     const status = document.createElement('div');
@@ -126,7 +189,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     wrapper.append(status);
     const button = document.createElement('button');
     button.type = 'button';
-    if (!quotes && !item.decision && !item.savedTier) {
+    if (!quotes && (item.needsQuote || !item.decision && !item.savedTier)) {
       status.textContent = checking.has(key) ? 'กำลังตรวจใบเสนอราคาต้นทาง…' : errors.get(key) ?? '';
       button.textContent = 'ตรวจใบเสนอราคา';
       button.disabled = checking.has(key);
@@ -224,7 +287,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     };
     return wrapper;
   }
-  return {read, action, reset() {
+  return {read, action, checkPendingQuotes, reset() {
     epoch++;
     decisionsRequest = undefined;
     quotesByDocument.clear();
