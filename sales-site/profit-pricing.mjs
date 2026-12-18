@@ -179,7 +179,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       ].filter(Boolean).join(' · ');
       issues.push({lineKey, documentKey:source + ':' + id, number, model, kind:'payment', reason});
       commissionItems.push({id, number, date, seller, customer, model, source, lineKey,
-        basis:null, issue:reason, paymentPending:true, reviewProblem:decisions.get('R:' + lineKey)});
+        basis:null, issue:reason, paymentPending:true, reviewNotes:[], tierEvidence:[], candidates:[], reviewProblem:decisions.get('R:' + lineKey)});
       continue;
     }
     const edition = schedule?.findLast(period => period.from <= date);
