@@ -189,6 +189,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   let reports;
   let mode;
   let selectedDocument;
+  let detailMonth;
   let page = 0;
   const nameFor = item => sellerName(item.seller) || 'ไม่ระบุเซลส์';
   function stacked(value, secondary) {
@@ -303,7 +304,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   function renderDetails() {
     const documentItems = selectedDocument
       ? data.items.filter(item => sameDocument(item, selectedDocument))
-      : data.items;
+      : detailMonth ? data.items.filter(item => item.date.startsWith(detailMonth + '-')) : data.items;
     const suggestion = selectedDocument ? suggestDocumentTier(documentItems) : undefined;
     const notice = $('commission-tier-suggestion');
     notice.hidden = !selectedDocument;
@@ -323,11 +324,12 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     const items = documentItems.filter(item => {
       const complete = item.commissionCents != null && (!selectedDocument || !item.baseNeedsReview);
       return (!people.value || nameFor(item) === people.value) &&
-        (!filter.value || (filter.value === 'matched') === complete);
+        (!filter.value || (filter.value === 'pending-commission' ? item.commissionCents == null :
+          (filter.value === 'matched') === complete));
     });
     const matched = items.filter(item => item.commissionCents != null);
     const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
-    $('commission-detail-summary').textContent = data.from + ' ถึง ' + data.to + ' · ' + items.length +
+    $('commission-detail-summary').textContent = (detailMonth || data.from + ' ถึง ' + data.to) + ' · ' + items.length +
       ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอตรวจ B ' +
       items.filter(item => item.baseNeedsReview).length + ' · รอตรวจ C ' + (items.length - matched.length);
     const pages = Math.max(1, Math.ceil(items.length / pageSize));
@@ -386,7 +388,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     if (!items.length) {
       const cell = body.insertRow().insertCell();
       cell.colSpan = 9;
-      cell.textContent = 'ไม่พบรายการที่ตรงตัวกรอง';
+      cell.textContent = filter.value === 'pending-commission' ? 'ไม่มีค่าคอมมิชชันรอตรวจในช่วงนี้' : 'ไม่พบรายการที่ตรงตัวกรอง';
     }
     previous.disabled = page === 0;
     next.disabled = page + 1 >= pages;
@@ -420,21 +422,23 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   }
   dialog.addEventListener('close', () => { savedDocument = undefined; });
   $('commission-detail-show-all').onclick = () => {
-    selectedDocument = savedDocument = undefined;
+    selectedDocument = savedDocument = detailMonth = undefined;
+    filter.value = '';
     $('commission-detail-show-all').hidden = true;
     page = 0;
     renderDetails();
   };
-  function openDetails(nextMode, lineKey) {
+  function openDetails(nextMode, lineKey, {pendingCommission = false, month} = {}) {
     mode = nextMode;
     const report = reports[mode];
     data = report;
+    detailMonth = month;
     selectedDocument = lineKey ? report.items.find(item => item.lineKey === lineKey) : undefined;
-    $('commission-detail-show-all').hidden = !selectedDocument;
+    $('commission-detail-show-all').hidden = !selectedDocument && !pendingCommission && !month;
     people.value = '';
     const names = [...new Set(report.items.map(nameFor))].sort((a, b) => a.localeCompare(b, 'th'));
     people.replaceChildren(new Option('ทุกคนในรายงาน', ''), ...names.map(name => new Option(name, name)));
-    filter.value = '';
+    filter.value = pendingCommission ? 'pending-commission' : '';
     page = 0;
     $('commission-detail-title').textContent = selectedDocument ? 'ตรวจรายการขาย · ' + selectedDocument.number : 'ค่าคอมมิชชัน · ' + report.title;
     renderDetails();

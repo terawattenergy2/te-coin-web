@@ -602,11 +602,29 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         const operating = $('profit-operating');
         operating.replaceChildren();
         const matchedBase = partial('matchedBase');
+        const matchedCommission = partial('matchedCommission');
+        function commissionReview(valueCell, buttonCell, periods, mode, month) {
+          const pending = periods.reduce((sum, period) => sum +
+            period.commissionItems.filter(item => item.commissionCents == null).length, 0);
+          if (!pending) return;
+          const note = document.createElement('small');
+          note.className = 'profit-base-note';
+          const hasCalculated = periods.some(period => period.matchedCommission != null);
+          note.textContent = (hasCalculated ? 'ยอดคอมที่คำนวณได้ · ' : '') +
+            'รอตรวจ ' + pending.toLocaleString('th-TH') + ' รายการ';
+          valueCell.append(note);
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'profit-base-review';
+          button.textContent = 'ตรวจค่าคอม ' + pending.toLocaleString('th-TH') + ' รายการ';
+          button.onclick = () => commissionUI.openDetails(mode, undefined, {pendingCommission:true, month});
+          buttonCell.append(button);
+        }
         const pendingTotals = selected.reduce((sum, month) => sum + month.pendingTotals, 0);
         const baseLabel = referenceCostLines ? 'B · Base Cost (รวมต้นทุนอ้างอิง)' : 'B · Base Cost';
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, monthly.base ?? matchedBase],
-          ['C · ค่าคอมมิชชัน', monthly.commission],
+          ['C · ค่าคอมมิชชัน', monthly.commission ?? matchedCommission],
           [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', monthly.bu],
           ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
         ]) {
@@ -625,6 +643,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             note.textContent = 'พักยอดรอตรวจ ' + pendingTotals.toLocaleString('th-TH') + ' รายการ';
             row.cells[1].append(note);
           }
+          if (label === 'C · ค่าคอมมิชชัน') commissionReview(row.cells[1], row.cells[0], selected, 'sales');
           if (label !== baseLabel) continue;
           if (monthly.base == null) {
             const note = document.createElement('small');
@@ -642,16 +661,16 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             row.cells[0].append(button);
           }
         }
-        const matchedCommission = partial('matchedCommission');
-        if (monthly.commission == null && matchedCommission != null) {
-          appendRow(operating, ['C · คอมมิชชันเฉพาะรายการที่จับคู่ได้', showMoney(matchedCommission)]);
-        }
         const cash = $('profit-cash');
         cash.replaceChildren();
-        const cashRow = (label, row, total = false) =>
-          appendRow(cash, [label, ...[row.sales, row.commission, row.importCost, row.expenses].map(showMoney)], total);
-        months.forEach((key, i) => cashRow(key, result.cash[i]));
-        cashRow('รวมช่วงที่เลือก', result.cashTotals, true);
+        const cashRow = (label, row, periods, month, total = false) => {
+          const known = periods.map(period => period.matchedCommission).filter(Number.isSafeInteger);
+          const shownCommission = row.commission ?? (known.length ? sumKnown(known) : null);
+          const rendered = appendRow(cash, [label, ...[row.sales, shownCommission, row.importCost, row.expenses].map(showMoney)], total);
+          commissionReview(rendered.cells[2], rendered.cells[2], periods, 'cash', month);
+        };
+        months.forEach((key, i) => cashRow(key, result.cash[i], [cashPricing[i]], key));
+        cashRow('รวมช่วงที่เลือก', result.cashTotals, cashPricing, undefined, true);
         $('profit-cash-net').textContent = showMoney(result.cashNet);
         $('profit-expense-links').replaceChildren(...[...salaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
           const item = document.createElement('li');
