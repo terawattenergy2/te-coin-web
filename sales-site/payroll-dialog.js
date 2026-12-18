@@ -1,3 +1,4 @@
+import {buSigSellers} from './profit-sellers.mjs';
 export function createPayrollDialog(request) {
   const dialog = document.getElementById('payroll-detail');
   const form = document.getElementById('payroll-auth');
@@ -54,7 +55,7 @@ export function createPayrollDialog(request) {
       const numbers = new Set([...salary.keys(), ...audit.keys()]);
       const table = document.createElement('table');
       const header = table.createTHead().insertRow();
-      for (const label of ['เลขเอกสาร','วันที่','ยอดเงินเดือน (บาท)','ผลตรวจ']) {
+      for (const label of ['เลขเอกสาร / ผู้รับเงิน','วันที่','ยอด (บาท)','ผลตรวจและคำที่พบ']) {
         const cell = document.createElement('th');
         cell.scope = 'col';
         cell.textContent = label;
@@ -65,12 +66,34 @@ export function createPayrollDialog(request) {
         const entry = salary.get(number);
         const candidate = audit.get(number);
         const row = body.insertRow();
-        for (const value of [number, entry?.date || candidate?.paymentDate || candidate?.documentDate || '—',
-          entry?.cents != null ? money.format(entry.cents / 100) : '—',
-          entry ? (entry.dateSource === 'document' ? 'ใช้วันที่เอกสาร' : 'ใช้วันที่จ่าย') : candidate.reason || 'จ่ายคนละเดือน']) {
-          row.insertCell().textContent = value;
+        const recipient = entry?.recipients?.join(', ') || candidate?.recipient || 'ไม่พบชื่อผู้รับใน API';
+        const reason = entry ? (entry.dateSource === 'document' ? 'รวมใน E · ใช้วันที่เอกสาร' : 'รวมใน E · ใช้วันที่จ่าย') :
+          candidate.reason || 'วันที่ที่ใช้คำนวณอยู่คนละเดือน';
+        const date = entry?.date || candidate?.paymentDate || candidate?.documentDate || '—';
+        const amount = entry?.cents ?? candidate?.documentCents;
+        const evidence = candidate?.evidence?.length ? candidate.evidence : candidate?.context;
+        for (const [value, note] of [
+          [number, recipient],
+          [date, candidate?.documentDate && candidate.documentDate !== date ? 'วันเอกสาร ' + candidate.documentDate : ''],
+          [amount != null ? money.format(amount / 100) : '—', entry ? 'ยอดรวมใน E' : 'ยอดเอกสาร'],
+          [reason, evidence?.join(' / ')],
+        ]) {
+          const cell = row.insertCell();
+          cell.textContent = value;
+          if (note) {
+            const detail = document.createElement('small');
+            detail.className = 'table-secondary';
+            detail.textContent = note;
+            cell.append(detail);
+          }
         }
       }
+      const checked = new Set(data.salary.flatMap(entry => entry.allocations.map(part => part.sellerId).filter(Boolean)));
+      const missing = buSigSellers.filter(([id]) => !checked.has(id)).map(([,name]) => name);
+      const coverage = document.createElement('p');
+      coverage.textContent = 'พบบัญชีเงินเดือนของทีม BU SIG ' + checked.size + ' จาก ' + buSigSellers.length +
+        ' คน' + (missing.length ? ' · ยังไม่พบในยอด E เดือนนี้: ' + missing.join(', ') : '');
+      result.append(coverage);
       if (numbers.size) result.append(table);
       status.textContent = numbers.size ? 'พบ ' + numbers.size + ' เอกสาร' : 'ไม่พบเอกสารที่เกี่ยวข้องในผลจาก API สำหรับเดือนนี้';
     } catch (error) {

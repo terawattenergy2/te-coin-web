@@ -1,5 +1,5 @@
 import {defaultPriceSchedule, validPriceDate} from '../sales-site/price-schedule.mjs';
-import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
+import {buSigSellers, payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const validRevision = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 80;
@@ -35,13 +35,28 @@ const isSig = value => /\bBU[\s_-]*SIG\b/i.test(String(value ?? '').replace(/[\u
 const isPaid = doc => ['paid', 'paidByPaymentSlip'].includes(doc.statusString) &&
   ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag)));
 
-function isSalary(item, project) {
-  if (String(item.debitCode).trim() === '53011.01') return true;
-  const account = String(item.nameLocal ?? '').trim().replace(/\s+/g, '');
-  if (/^(?:เงินเดือน(?:\/ค่าจ้าง)?|ค่าจ้าง(?:\/เงินเดือน)?)$/.test(account)) return true;
-  const description = String(item.description ?? '').replace(/[ัิ-ฺ็-๎]/g, '');
-  const wages = /^(?:เงนเดอน|คาจาง)/.test(description.trim());
-  return wages && (isSig(description) || isSig(project) || /^sig$/i.test(String(project ?? '').trim()));
+const payrollTextKey = value => String(value ?? '').normalize('NFKC').replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, '');
+const wageWords = /เงนเดอน|คาจาง|คาแรง|payroll|salary/i;
+const payrollWords = /เงนพเศษ|คาดแล\s*BU/i;
+
+function salaryEvidence(item, project, onlyLine) {
+  if (String(item.debitCode).trim() === '53011.01') return 'รหัสบัญชี 53011.01';
+  const account = payrollTextKey(item.nameLocal).trim().replace(/\s+/g, '');
+  if (/^(?:เงนเดอน|คาจาง|คาแรง)(?:[\/+-](?:เงนเดอน|คาจาง|คาแรง))*$/.test(account)) {
+    return 'ชื่อบัญชี: ' + item.nameLocal;
+  }
+  const description = payrollTextKey(item.description);
+  const payrollProject = isSig(project) && wageWords.test(payrollTextKey(project));
+  const sigContext = isSig(description) || isSig(project) || /^sig$/i.test(String(project ?? '').trim());
+  if (sigContext && (wageWords.test(description) || payrollProject && payrollWords.test(description))) {
+    return 'รายละเอียด: ' + item.description;
+  }
+  // Some imported wage documents label the project, while the line describes
+  // the recipient or payroll period. Preserve unrelated charges on mixed bills.
+  if (payrollProject && onlyLine && !/คาวสด|เดนทาง|ขนสง|อปกรณ|เชา|เบกคน|reimburse|shipping|material/i.test(description)) {
+    return 'โครงการ: ' + project;
+  }
+  return '';
 }
 
 export async function readProfitExpenses(flow) {
@@ -71,14 +86,20 @@ export async function readProfitExpenses(flow) {
       const paymentDate = String(doc.payments?.paymentDate ?? '').slice(0, 10);
       const salaryDate = validPriceDate(paymentDate) ? paymentDate : String(doc.publishedOn ?? '').slice(0, 10);
       const items = doc.items ?? [];
-      const salary = items.filter(item => isSalary(item, doc.projectName));
+      const evidence = items.map(item => salaryEvidence(item, doc.projectName, items.length === 1));
+      const salary = items.filter((item, index) => evidence[index]);
       const paid = isPaid(doc);
       const documentDate = String(doc.publishedOn ?? '').slice(0, 10);
       const payrollText = [doc.projectName, ...items.flatMap(item => [item.description, item.nameLocal])]
         .map(value => String(value ?? '')).join(' ');
-      if (salary.length || /เงินเดือน|ค่าจ้าง|เงินพิเศษ|ค่าดูแล\s*BU|payroll|salary/i.test(payrollText)) {
+      if (salary.length || wageWords.test(payrollTextKey(payrollText)) || payrollWords.test(payrollTextKey(payrollText))) {
         const candidate = {
-          number:doc.documentSerial, documentDate, paymentDate, status:doc.statusString,
+          number:doc.documentSerial, recipient:String(doc.contactName ?? '').trim(), documentDate, paymentDate, status:doc.statusString,
+          evidence:[...new Set(evidence.filter(Boolean))],
+          context:[doc.projectName, ...items.filter(item => {
+            const text = payrollTextKey([item.description,item.nameLocal].join(' '));
+            return wageWords.test(text) || payrollWords.test(text);
+          }).map(item => [item.nameLocal,item.description].filter(Boolean).join(' · '))].filter(Boolean),
           documentCents:doc.grandTotal != null && Number.isFinite(Number(doc.grandTotal)) ? Math.round(Number(doc.grandTotal) * 100) : null,
           matched: Boolean(paid && salary.length && validPriceDate(salaryDate)),
           reason: !paid ? 'ยังไม่อยู่ในสถานะจ่ายแล้ว' : !salary.length ? 'มีคำเกี่ยวกับค่าจ้าง แต่รายการไม่เข้าหลักเกณฑ์บัญชีเงินเดือน' :
@@ -108,6 +129,8 @@ export async function readProfitExpenses(flow) {
           bySeller.set(sellerId, lines);
         }
         monthOf(salaryDate).salary.push({number, date:salaryDate,
+          recipients:[...new Set([...bySeller.keys()].map(id => buSigSellers.find(([sellerId]) => sellerId === id)?.[1] ||
+            String(doc.contactName ?? '').trim()).filter(Boolean))],
           dateSource: validPriceDate(paymentDate) ? 'payment' : 'document', cents: amount(salary),
           allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, cents: amount(lines)}))});
       }

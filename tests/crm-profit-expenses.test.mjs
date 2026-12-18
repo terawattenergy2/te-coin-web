@@ -49,3 +49,21 @@ test('only the verified payroll owner can set or rotate the password', async () 
     {number:'EXP2',date:'2026-12-01',cents:200,allocations:[{sellerId:'s',cents:200}]},
   ]), [{date:'2026-12-01',cents:300,allocations:[{sellerId:'s',cents:300}]}]);
 });
+
+test('payroll project names recover recipient and evidence for generic single-line expenses', async () => {
+  const list = [
+    {documentId:10, documentSerial:'EXP10', publishedOn:'2026-12-03', statusString:'paid',
+      contactName:'นาย ชวนันท์ ทองผา', projectName:'ค่าจ้าง -ฺBU SIG',
+      items:[{description:'ประจำเดือนธันวาคม', total:30000}]},
+    {documentId:11, documentSerial:'EXP11', publishedOn:'2026-12-03', statusString:'paid',
+      projectName:'BU SIG', payments:{paymentDate:'2026-12-03'},
+      items:[{description:'ซื้อวัสดุ', total:400}]},
+  ];
+  const report = await readProfitExpenses(async () => ({data:{list, totalDocument:list.length}}));
+  const {salary, expenses} = report.months['2026-12'];
+  assert.deepEqual(salary[0].recipients, ['ชวนันท์ ทองผา']);
+  assert.equal(salary[0].allocations[0].sellerId, 'chawanun');
+  assert.equal(salary[0].cents, 3000000);
+  assert.equal(expenses[0].number, 'EXP11');
+  assert.deepEqual(report.payrollAudit['2026-12'][0].evidence, ['โครงการ: ค่าจ้าง -ฺBU SIG']);
+});
