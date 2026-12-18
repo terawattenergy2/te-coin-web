@@ -648,7 +648,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
           if (label.startsWith('Gross Profit') && result.gross == null) {
-            addNote(row.cells[1], 'กำไรขั้นต้นเบื้องต้นจากข้อมูลที่มี อาจเปลี่ยนเมื่อรายการรอตรวจได้รับการยืนยันครบ');
+            addNote(row.cells[1], 'เบื้องต้น · รอตรวจให้ครบ');
           }
           if (label.startsWith('D ·') && adminExpenses) {
             if (adminExpenses.missingMonths) addNote(row.cells[1], adminExpenses.subtotal == null

@@ -364,6 +364,11 @@ body.dashboard-detail-open #report::after {
 #profit .profit-report-card h2 { margin: 0; font-size: 1.15rem; }
 .profit-report-card > p { margin: 4px 0 12px; color: #405872; font-size: .875rem; }
 .profit-report-card td:not(:first-child), .profit-report-card th:not(:first-child) { white-space: nowrap; }
+#profit .profit-operating-table table { width: 100%; min-width: 0; table-layout: fixed; }
+#profit .profit-operating-table :is(th, td) { padding: 8px clamp(6px, 1vw, 12px); white-space: normal; overflow-wrap: anywhere; }
+#profit .profit-operating-table th:first-child { width: 53%; }
+#profit .profit-operating-table :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#profit .profit-operating-table .profit-review-action { max-width: 100%; white-space: normal; }
 .profit-report-card .profit-net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 10px; margin: 10px 0 0; background: #eaf2fb; color: #182c41; border-radius: 6px; }
 .profit-net output { font-weight: 700; font-variant-numeric: tabular-nums; }
 #profit-results > details { padding: 6px 0; }
