@@ -819,3 +819,28 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 #payroll-detail { width: min(94vw, 760px); max-height: 88dvh; }
 .payroll-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
 .payroll-toolbar label { display: grid; gap: 4px; min-width: 0; }
+
+#payroll-detail { width: min(96vw, 1070px); max-height: 90dvh; color: #172b40; border: 1px solid #c7d9ec; border-radius: 12px; }
+#payroll-detail .quote-dialog-header { margin-bottom: 12px; }
+.payroll-toolbar, .payroll-month-card { padding: 12px; border: 1px solid #d6e1ed; border-radius: 10px; }
+.payroll-toolbar { background: #f4f8fc; }
+.payroll-toolbar :is(select,input) { min-height: 40px; }
+.payroll-toolbar #payroll-change { color: #174d86; background: #edf4fc; }
+.payroll-search { display: grid; gap: 4px; max-width: 22rem; margin-bottom: 12px; }
+.payroll-search[hidden] { display: none; }
+.payroll-month-card { margin-top: 10px; }
+.payroll-month-card h3 { margin: 0 0 4px; }
+.payroll-month-card p { margin: 0 0 10px; color: #405872; }
+.payroll-table { max-height: none; }
+.payroll-table td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.payroll-table .table-secondary { display: block; margin-top: 3px; }
+@media (max-width: 640px) {
+  .payroll-toolbar label { flex: 1 1 100%; }
+  .payroll-table table { display: block; min-width: 0; }
+  .payroll-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .payroll-table tbody, .payroll-table tr { display: block; }
+  .payroll-table tr { margin: 6px; border: 1px solid #d6e1ed; border-radius: 8px; }
+  .payroll-table tbody td { display: block; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+  .payroll-table td::before { content: attr(data-label); display: block; color: #405872; font-size: .82em; }
+  .payroll-table td:last-child { border: 0; }
+}

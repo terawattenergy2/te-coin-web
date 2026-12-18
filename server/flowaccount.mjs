@@ -634,13 +634,18 @@ export async function handler(req,res){
     status === 403 ? 'เจ้าของบัญชีเท่านั้นที่ตั้งหรือเปลี่ยนรหัสผ่านได้' : 'ตั้งรหัสผ่าน 12–128 ตัวอักษร'});
   }
   if (route === '/sales-review/payroll-details' && req.method === 'POST') {
-   const {password, month} = await body(req) ?? {};
-   if (!validMonth(month)) return reply(400, {message:'กรุณาเลือกเดือน'});
+   const {password, month, months} = await body(req) ?? {};
+   const selected = months ?? [month];
+   if (!Array.isArray(selected) || selected.length < 1 || selected.length > 12 || !selected.every(validMonth)) {
+    return reply(400, {message:'เลือกได้ครั้งละ 1–12 เดือน'});
+   }
    const status = await payrollAccess.unlock(user, password);
    if (status !== 200) return reply(status, {message:status === 409 ? 'เจ้าของบัญชียังไม่ได้ตั้งรหัสผ่าน' :
     status === 429 ? 'ลองรหัสผ่านหลายครั้ง กรุณารอ 10 นาที' : 'รหัสผ่านไม่ถูกต้อง'});
    const data = await profitExpenseData();
-   return reply(200, {salary:data.months[month]?.salary ?? [], audit:data.payrollAudit?.[month] ?? []});
+   const detail = key => ({salary:data.months[key]?.salary ?? [], audit:data.payrollAudit?.[key] ?? []});
+   return reply(200, months ? {months:Object.fromEntries([...new Set(selected)].map(key => [key, detail(key)]))} : detail(month));
+
   }
   if (route === '/sales-review/expense-groups') {
    const name = 'company-expense-groups';

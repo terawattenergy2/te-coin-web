@@ -642,14 +642,19 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         const shownBase = monthly.base ?? matchedBase;
         const shownCommission = monthly.commission ?? matchedCommission;
         const provisionalGross = estimateGrossProfit(monthly.sales, shownBase, shownCommission);
+        const shownD = adminExpenses ? adminExpenses.subtotal ?? 0 : null;
+        const provisionalNet = estimateGrossProfit(result.gross ?? provisionalGross, shownD, salarySubtotal);
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, shownBase],
           ['C · ค่าคอมมิชชัน', shownCommission],
-          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', adminExpenses ? adminExpenses.subtotal ?? 0 : null],
-          ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
+          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', shownD],
+          ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet ?? provisionalNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
           if (label.startsWith('Gross Profit') && result.gross == null) {
+            addNote(row.cells[1], 'เบื้องต้น · รอตรวจให้ครบ');
+          }
+          if (label.startsWith('Net Profit') && result.operatingNet == null && provisionalNet != null) {
             addNote(row.cells[1], 'เบื้องต้น · รอตรวจให้ครบ');
           }
           if (label.startsWith('D ·') && adminExpenses) {
@@ -699,15 +704,26 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         }
         const cash = $('profit-cash');
         cash.replaceChildren();
+        const knownSubtotal = values => {
+          const known = values.filter(Number.isSafeInteger);
+          return known.length ? sumKnown(known) : null;
+        };
+        const cashCommission = (row, periods) => row.commission ?? knownSubtotal(periods.map(period => period.matchedCommission));
         const cashRow = (label, row, periods, month, total = false) => {
-          const known = periods.map(period => period.matchedCommission).filter(Number.isSafeInteger);
-          const shownCommission = row.commission ?? (known.length ? sumKnown(known) : null);
+          const shownCommission = cashCommission(row, periods);
           const rendered = appendRow(cash, [label, ...[row.sales, shownCommission, row.importCost, row.expenses].map(showMoney)], total);
           commissionReview(rendered.cells[2], periods, 'cash', month);
         };
         months.forEach((key, i) => cashRow(key, result.cash[i], [cashPricing[i]], key));
         cashRow('รวมช่วงที่เลือก', result.cashTotals, cashPricing, undefined, true);
-        $('profit-cash-net').textContent = showMoney(result.cashNet);
+        const cashNet = $('profit-cash-net');
+        const cashSales = result.cashTotals.sales ?? knownSubtotal(result.cash.map(row => row.sales));
+        const cashCosts = result.cashTotals.importCost ?? knownSubtotal(result.cash.map(row => row.importCost));
+        const cashExpenses = result.cashTotals.expenses ?? knownSubtotal(result.cash.map(row => row.expenses));
+        const preliminaryCashNet = estimateGrossProfit(cashSales,
+          (cashCommission(result.cashTotals, cashPricing) ?? 0) + (cashCosts ?? 0), cashExpenses);
+        cashNet.textContent = showMoney(result.cashNet ?? preliminaryCashNet);
+        if (result.cashNet == null && preliminaryCashNet != null) addNote(cashNet, 'เบื้องต้น · รอตรวจให้ครบ');
         $('profit-expense-links').replaceChildren(...[...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
           const item = document.createElement('li');
           item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date +
@@ -725,7 +741,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             months.some(key => !containsFullMonth(key, cashFrom, cashTo))) {
           notes.push('ยอดรายเดือนที่ไม่ระบุวันจะแสดงเป็นยอดอ้างอิงเมื่อเลือกไม่เต็มเดือน');
         }
-        if (costs && (result.operatingNet == null || result.cashNet == null)) notes.push('ยังสรุปกำไรสุทธิไม่ได้จนกว่าข้อมูลจะครบ');
+        if (costs && (result.operatingNet == null || result.cashNet == null)) notes.push('กำไรสุทธิเป็นยอดเบื้องต้นระหว่างรอตรวจ');
         status.textContent = notes.join(' · ');
       }
       const sortedItems = periods => periods.flatMap(period => period.commissionItems)
