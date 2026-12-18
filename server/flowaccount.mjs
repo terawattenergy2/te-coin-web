@@ -598,7 +598,7 @@ export async function handler(req,res){
    const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
    if (!profitExpensesPending && !fresh(profitExpensesCache)) {
     profitExpensesPending = (async () => {
-     const name = 'profit-expenses-v1';
+     const name = 'profit-expenses-v2';
      if (hosted) {
       const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
       if (snapshot?.months && fresh(snapshot)) return snapshot;

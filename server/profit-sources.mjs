@@ -35,6 +35,15 @@ const isSig = value => /\bBU[\s_-]*SIG\b/i.test(String(value ?? '').replace(/[\u
 const isPaid = doc => ['paid', 'paidByPaymentSlip'].includes(doc.statusString) &&
   ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag)));
 
+function isSalary(item, project) {
+  if (String(item.debitCode).trim() === '53011.01') return true;
+  const account = String(item.nameLocal ?? '').trim().replace(/\s+/g, '');
+  if (/^(?:เงินเดือน(?:\/ค่าจ้าง)?|ค่าจ้าง(?:\/เงินเดือน)?)$/.test(account)) return true;
+  const description = String(item.description ?? '').replace(/[ัิ-ฺ็-๎]/g, '');
+  const wages = /^(?:เงนเดอน|คาจาง)/.test(description.trim());
+  return wages && (isSig(description) || isSig(project) || /^sig$/i.test(String(project ?? '').trim()));
+}
+
 export async function readProfitExpenses(flow) {
   const seen = new Set();
   const months = {};
@@ -59,21 +68,21 @@ export async function readProfitExpenses(flow) {
       if (!id || seen.has(id)) throw Error('พบเอกสารค่าใช้จ่ายซ้ำหรือไม่มีรหัส');
       seen.add(id);
       if (!isPaid(doc)) continue;
-      const date = String(doc.payments?.paymentDate ?? '').slice(0, 10);
+      const paymentDate = String(doc.payments?.paymentDate ?? '').slice(0, 10);
+      const salaryDate = validPriceDate(paymentDate) ? paymentDate : String(doc.publishedOn ?? '').slice(0, 10);
       const items = doc.items ?? [];
-      const salary = items.filter(item => String(item.debitCode) === '53011.01');
+      const salary = items.filter(item => isSalary(item, doc.projectName));
       const wholeSig = isSig(doc.projectName);
-      const sig = wholeSig ? items : items.filter(item => isSig(item.description));
-      if (!/^20\d{2}-\d{2}-\d{2}$/.test(date) || !salary.length && !sig.length && !wholeSig) continue;
-      const month = (months[date.slice(0, 7)] ??= {salary: [], expenses: []});
+      const sig = items.filter(item => !salary.includes(item) && (wholeSig || isSig(item.description)));
+      const monthOf = date => months[date.slice(0, 7)] ??= {salary: [], expenses: []};
       const amount = lines => {
         const collected = Number(doc.payments?.collected);
         if (lines.length === items.length && collected > 0) return Math.round(collected * 100);
         if (!lines.length || lines.some(line => line.total == null || line.total === '' || !Number.isFinite(Number(line.total)))) return null;
         return lines.reduce((sum, item) => sum + Math.round(Number(item.total) * 100), 0);
       };
-      const link = {number: doc.documentSerial, date};
-      if (salary.length) {
+      const number = doc.documentSerial;
+      if (salary.length && validPriceDate(salaryDate)) {
         const bySeller = new Map();
         for (const item of salary) {
           const sellerId = payrollSellerId(doc.contactName, item.description);
@@ -81,10 +90,13 @@ export async function readProfitExpenses(flow) {
           lines.push(item);
           bySeller.set(sellerId, lines);
         }
-        month.salary.push({...link, cents: amount(salary),
+        monthOf(salaryDate).salary.push({number, date:salaryDate,
+          dateSource: validPriceDate(paymentDate) ? 'payment' : 'document', cents: amount(salary),
           allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, cents: amount(lines)}))});
       }
-      if (sig.length || wholeSig) month.expenses.push({...link, cents: amount(sig)});
+      if (sig.length && validPriceDate(paymentDate)) {
+        monthOf(paymentDate).expenses.push({number, date:paymentDate, cents:amount(sig)});
+      }
     }
     if (seen.size === total) return {months, loadedAt: new Date().toISOString()};
     if (!list.length) break;

@@ -657,6 +657,8 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
               'ค่าใช้จ่ายรายเดือนที่ไม่ระบุวัน ' + showMoney(adminExpenses.undated) + ' บาท');
           }
           if (label.startsWith('E ·') && costs) {
+            if (salaryDocs.some(doc => doc.dateSource === 'document')) addNote(row.cells[1],
+              'ใช้วันที่เอกสารสำหรับใบที่ API ไม่มีวันที่จ่าย');
             if (!salaryDocs.length) addNote(row.cells[1], 'ไม่พบเอกสารจ่ายเงินเดือนในช่วงวันที่เลือก');
             if (salaryOutsideRange > 0) addNote(row.cells[1],
               'เงินเดือนในเดือนเดียวกันที่จ่ายนอกช่วง ' + showMoney(salaryOutsideRange) + ' บาท');
@@ -691,7 +693,8 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         $('profit-cash-net').textContent = showMoney(result.cashNet);
         $('profit-expense-links').replaceChildren(...[...scopedSalaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
           const item = document.createElement('li');
-          item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date + ' · ' + showMoney(doc.cents) + ' บาท';
+          item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date +
+            (doc.dateSource === 'document' ? ' (วันที่เอกสาร)' : '') + ' · ' + showMoney(doc.cents) + ' บาท';
           return item;
         }));
         const notes = [];
