@@ -1,3 +1,6 @@
+import {randomUUID} from 'node:crypto';
+import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
+import {validPriceDate} from '../sales-site/price-schedule.mjs';
 import {createPayrollAccess, summarizePayrollByDate} from './payroll-access.mjs';
 import {commissionProblems} from '../sales-site/commission-problems.mjs';
 import {defaultExpenseGroups, parseExpenseGroups} from '../sales-site/company-expenses.mjs';
@@ -112,12 +115,12 @@ async function profitExpenseData() {
    const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
    if (!profitExpensesPending && !fresh(profitExpensesCache)) {
     profitExpensesPending = (async () => {
-     const name = 'profit-expenses-v7';
+     const name = 'profit-expenses-no-payroll-v1';
      if (hosted) {
       const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
       if (snapshot?.months && fresh(snapshot)) return snapshot;
      }
-     const data = await readProfitExpenses(flow);
+     const data = await readProfitExpenses(flow, {includePayroll:false});
      if (hosted) await hostedReview.saveSnapshot(name, data).catch(() => {});
      return data;
     })().then(data => (profitExpensesCache = data)).finally(() => { profitExpensesPending = undefined; });
@@ -617,13 +620,7 @@ export async function handler(req,res){
   }
   if (req.method === 'GET' && route === '/sales-review/profit-expenses') {
    const data = await profitExpenseData();
-   const months = Object.fromEntries(Object.entries(data.months).map(([key, month]) => [key, {
-    expenses:month.expenses,
-    salary:summarizePayrollByDate(month.salary),
-   }]));
-   const payrollAuditCounts = Object.fromEntries(Object.entries(data.payrollAudit ?? {}).map(([month, rows]) =>
-    [month, {candidates:rows.length, matched:rows.filter(row => row.matched).length}]));
-   return reply(200, {months, payrollAuditCounts, documentsChecked:data.documentsChecked, loadedAt:data.loadedAt});
+   return reply(200, data);
   }
   if (route === '/sales-review/payroll-access') {
    if (req.method === 'GET') return reply(200, await payrollAccess.status(user));
@@ -634,18 +631,28 @@ export async function handler(req,res){
     status === 403 ? 'เจ้าของบัญชีเท่านั้นที่ตั้งหรือเปลี่ยนรหัสผ่านได้' : 'ตั้งรหัสผ่าน 12–128 ตัวอักษร'});
   }
   if (route === '/sales-review/payroll-details' && req.method === 'POST') {
-   const {password, month, months} = await body(req) ?? {};
-   const selected = months ?? [month];
-   if (!Array.isArray(selected) || selected.length < 1 || selected.length > 12 || !selected.every(validMonth)) {
-    return reply(400, {message:'เลือกได้ครั้งละ 1–12 เดือน'});
-   }
+   const {password, month, rows, revision} = await body(req) ?? {};
+   if (!validMonth(month)) return reply(400, {message:'กรุณาเลือกเดือน'});
    const status = await payrollAccess.unlock(user, password);
    if (status !== 200) return reply(status, {message:status === 409 ? 'เจ้าของบัญชียังไม่ได้ตั้งรหัสผ่าน' :
     status === 429 ? 'ลองรหัสผ่านหลายครั้ง กรุณารอ 10 นาที' : 'รหัสผ่านไม่ถูกต้อง'});
-   const data = await profitExpenseData();
-   const detail = key => ({salary:data.months[key]?.salary ?? [], audit:data.payrollAudit?.[key] ?? []});
-   return reply(200, months ? {months:Object.fromEntries([...new Set(selected)].map(key => [key, detail(key)]))} : detail(month));
-
+   const name = 'manual-payroll-' + month;
+   const raw = await hostedReview.data(name);
+   const record = raw ? JSON.parse(raw) : {rows:[], revision:null};
+   if (rows === undefined) return reply(200, record);
+   if (revision !== record.revision) return reply(409, {message:'ข้อมูลเดือนนี้ถูกแก้ไขแล้ว กรุณาเปิดใหม่ก่อนบันทึก'});
+   if (!Array.isArray(rows) || rows.length > 250 || rows.some(row =>
+    typeof row?.recipient !== 'string' || !row.recipient.trim() || row.recipient.length > 150 ||
+    !validPriceDate(row.date) || !row.date.startsWith(month + '-') ||
+    !Number.isSafeInteger(row.cents) || row.cents < 0 || row.cents > 1e11 ||
+    typeof row.bu !== 'boolean')) {
+    return reply(400, {message:'ตรวจชื่อ วันที่จ่าย และยอดเงินแต่ละรายการ'});
+   }
+   const next = {rows:rows.map(({recipient,date,cents,bu}) => ({
+    recipient:recipient.trim(), date, cents, bu:bu || Boolean(payrollSellerId(recipient)),
+   })), revision:randomUUID()};
+   await hostedReview.saveSnapshot(name, next);
+   return reply(200, next);
   }
   if (route === '/sales-review/expense-groups') {
    const name = 'company-expense-groups';
@@ -664,8 +671,13 @@ export async function handler(req,res){
    if (!validMonth(month)) return reply(400, {message: 'กรุณาระบุเดือนที่ถูกต้อง'});
    const name = 'profit-inputs-' + month;
    if (req.method === 'GET') {
-    const data = await hostedReview.data(name);
-    return reply(200, {record: data ? JSON.parse(data) : null});
+    const [data, payroll] = await Promise.all([hostedReview.data(name), hostedReview.data('manual-payroll-' + month)]);
+    const record = data ? JSON.parse(data) : null;
+    if (!payroll) return reply(200, {record});
+    const salary = summarizePayrollByDate(JSON.parse(payroll).rows.map(({date,cents,recipient,bu}) => ({
+     date, cents, allocations:[{sellerId:payrollSellerId(recipient) ?? (bu ? 'bu-other' : null), cents}],
+    })));
+    return reply(200, {record:{...record, manualSalary:salary}});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    const input = parseProfitInputs(await body(req));

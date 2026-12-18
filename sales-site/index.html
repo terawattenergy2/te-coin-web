@@ -132,18 +132,19 @@
  </div>
 </section>
 <dialog id="payroll-detail" aria-labelledby="payroll-title">
- <header class="quote-dialog-header"><h2 id="payroll-title">รายละเอียดเงินเดือน</h2><form method="dialog"><button>ปิด</button></form></header>
+ <header class="quote-dialog-header"><h2 id="payroll-title">บันทึกเงินเดือน</h2><form method="dialog"><button>ปิด</button></form></header>
  <form id="payroll-auth" class="payroll-toolbar">
-  <label>เดือน <select name="month" required></select></label>
+  <label>เดือนที่จ่าย <input type="month" name="month" required></label>
   <label>รหัสผ่าน <input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
-  <button type="submit">เปิดรายละเอียด</button>
+  <button type="submit">เปิดรายการ</button>
   <button id="payroll-change" type="button" hidden>ตั้งหรือเปลี่ยนรหัสผ่าน</button>
  </form>
  <p id="payroll-status" role="status"></p>
- <label id="payroll-search-label" class="payroll-search" hidden>ค้นหาในรายละเอียด
-  <input type="search" id="payroll-search" placeholder="ชื่อผู้รับ เลข EXP หรือคำอธิบาย">
- </label>
- <div id="payroll-results"></div>
+ <section id="payroll-results" hidden>
+  <p>เพิ่มชื่อได้ทุกคน วันที่จ่ายใช้กำหนดช่วงที่ยอดจะเข้า E</p>
+  <div id="manual-payroll-rows"></div>
+  <button id="manual-payroll-add" type="button">เพิ่มผู้รับเงิน</button>
+ </section>
 </dialog>
 <dialog id="profit-price-schedule-dialog" aria-labelledby="profit-price-schedule-title">
  <header class="quote-dialog-header">
@@ -268,6 +269,11 @@
   <p id="profit-catalog-status" role="status"></p>
  </form>
  </details>
+ <section class="payroll-month-card" aria-labelledby="manual-payroll-title">
+  <h2 id="manual-payroll-title">เงินเดือน (E)</h2>
+  <p>บันทึกยอดเงินเดือนรายคนตามวันที่จ่าย</p>
+  <button id="manual-payroll-open" type="button">เปิดแบบบันทึกเงินเดือน</button>
+ </section>
  <div id="profit-input-host"></div>
 </section>
 <section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท">

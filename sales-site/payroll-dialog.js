@@ -1,180 +1,140 @@
-import {buSigSellers} from './profit-sellers.mjs';
-export function createPayrollDialog(request) {
-  const dialog = document.getElementById('payroll-detail');
-  const form = document.getElementById('payroll-auth');
-  const change = document.getElementById('payroll-change');
-  const result = document.getElementById('payroll-results');
-  const status = document.getElementById('payroll-status');
-  const search = document.getElementById('payroll-search');
-  const searchLabel = document.getElementById('payroll-search-label');
+import {buSigSellers, payrollSellerId} from './profit-sellers.mjs';
+
+export function createPayrollDialog(request, onSaved) {
+  const $ = id => document.getElementById(id);
+  const dialog = $('payroll-detail');
+  const form = $('payroll-auth');
+  const status = $('payroll-status');
+  const results = $('payroll-results');
+  const rows = $('manual-payroll-rows');
+  const add = $('manual-payroll-add');
+  const change = $('payroll-change');
   const submit = form.querySelector('[type=submit]');
   const {month, password} = form.elements;
-  const money = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const names = document.createElement('datalist');
+  names.id = 'manual-payroll-names';
+  names.append(...buSigSellers.map(([, name]) => new Option(name)));
+  results.append(names);
+  let record;
   let version = 0;
-  let editing = false;
-  let loaded;
-  let availableMonths = [];
-  const formatMonth = value => new Intl.DateTimeFormat('th-TH', {month:'long', year:'numeric', timeZone:'UTC'})
-    .format(new Date(value + '-01T00:00:00Z'));
 
-  function configure(value) {
-    editing = value;
-    password.value = '';
-    password.autocomplete = value ? 'new-password' : 'current-password';
-    password.minLength = value ? 12 : 0;
-    submit.textContent = value ? 'บันทึกรหัสผ่านใหม่' : 'เปิดรายละเอียด';
-    month.disabled = value;
-    result.replaceChildren();
-    searchLabel.hidden = true;
-    search.value = '';
-    loaded = undefined;
-  }
-  change.onclick = () => {
-    configure(!editing);
-    status.textContent = editing ? 'ตั้งรหัสผ่านรายงานอย่างน้อย 12 ตัวอักษร' : '';
-    password.focus();
-  };
   function reset() {
     version++;
+    password.value = '';
+    record = undefined;
+    results.hidden = true;
+    rows.replaceChildren();
+    submit.textContent = 'เปิดรายการ';
     status.textContent = '';
-    configure(false);
-    change.hidden = true;
-    submit.disabled = false;
   }
+
+  function addRow(data = {}) {
+    const row = document.createElement('div');
+    row.className = 'manual-payroll-row';
+    const input = (caption, type, value) => {
+      const label = document.createElement('label');
+      label.textContent = caption;
+      const field = document.createElement('input');
+      field.type = type;
+      field.value = value ?? '';
+      label.append(field);
+      row.append(label);
+      return field;
+    };
+    const recipient = input('ชื่อผู้รับ', 'text', data.recipient);
+    recipient.setAttribute('list', names.id);
+    recipient.maxLength = 150;
+    const date = input('วันที่จ่าย', 'date', data.date || month.value + '-01');
+    date.min = month.value + '-01';
+    date.max = month.value + '-' + new Date(Number(month.value.slice(0, 4)), Number(month.value.slice(5)), 0).getDate();
+    const amount = input('ยอด (บาท)', 'number', data.cents == null ? '' : (data.cents / 100).toFixed(2));
+    amount.min = '0';
+    amount.max = '1000000000';
+    amount.step = '0.01';
+    const bu = input('BU SIG', 'checkbox');
+    bu.checked = Boolean(data.bu);
+    recipient.addEventListener('change', () => {
+      if (payrollSellerId(recipient.value)) bu.checked = true;
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'เอาแถวออก';
+    remove.onclick = () => row.remove();
+    row.append(remove);
+    rows.append(row);
+  }
+
+  add.onclick = () => addRow();
+  month.onchange = reset;
   dialog.addEventListener('close', reset);
-  function render() {
-    if (!loaded) return;
-    const months = month.value === 'all' ? Object.keys(loaded) : [month.value];
-    let total = 0;
-    let visible = 0;
-    result.replaceChildren();
-    for (const key of months) {
-      const data = loaded[key];
-      if (!data) continue;
-      const salary = new Map(data.salary.map(row => [row.number, row]));
-      const audit = new Map(data.audit.map(row => [row.number, row]));
-      const recipientFor = number => salary.get(number)?.recipients?.join(', ') ||
-        audit.get(number)?.recipient || 'ไม่พบชื่อผู้รับใน API';
-      const query = search.value.normalize('NFKC').trim().toLowerCase();
-      const numbers = [...new Set([...salary.keys(), ...audit.keys()])]
-        .sort((a,b) => recipientFor(a).localeCompare(recipientFor(b), 'th') || a.localeCompare(b));
-      const shownNumbers = numbers.filter(number => {
-        const candidate = audit.get(number);
-        return [recipientFor(number), candidate?.recipient, number, ...(candidate?.evidence ?? []),
-          ...(candidate?.context ?? [])].join(' ').normalize('NFKC').toLowerCase().includes(query);
-      });
-      total += numbers.length;
-      visible += shownNumbers.length;
-      const section = document.createElement('section');
-      section.className = 'payroll-month-card';
-      const title = document.createElement('h3');
-      title.textContent = formatMonth(key);
-      section.append(title);
-      const table = document.createElement('table');
-      const header = table.createTHead().insertRow();
-      for (const label of ['ผู้รับเงิน / เลขเอกสาร','วันที่','ยอด (บาท)','ผลตรวจและคำที่พบ']) {
-        const cell = document.createElement('th');
-        cell.scope = 'col';
-        cell.textContent = label;
-        header.append(cell);
-      }
-      const body = table.createTBody();
-      for (const number of shownNumbers) {
-        const entry = salary.get(number);
-        const candidate = audit.get(number);
-        const row = body.insertRow();
-        const recipient = recipientFor(number);
-        const reason = entry ? (entry.dateSource === 'document' ? 'รวมใน E · ใช้วันที่เอกสาร' : 'รวมใน E · ใช้วันที่จ่าย') :
-          candidate.reason || 'วันที่ที่ใช้คำนวณอยู่คนละเดือน';
-        const date = entry?.date || candidate?.paymentDate || candidate?.documentDate || '—';
-        const amount = entry?.cents ?? candidate?.documentCents;
-        const breakdown = entry?.allocations?.length > 1
-          ? entry.allocations.map(part => (part.recipient || 'ไม่พบชื่อผู้รับใน API') +
-            ' · ' + (part.cents == null ? 'ไม่พบยอด' : money.format(part.cents / 100) + ' บาท'))
-          : [];
-        const evidence = candidate?.evidence?.length ? candidate.evidence : candidate?.context;
-        for (const [value, note] of [
-          [recipient, [number, ...breakdown]],
-          [date, candidate?.documentDate && candidate.documentDate !== date ? 'วันเอกสาร ' + candidate.documentDate : ''],
-          [amount != null ? money.format(amount / 100) : '—', entry ? 'ยอดรวมใน E' : 'ยอดเอกสาร'],
-          [reason, evidence?.join(' / ')],
-        ]) {
-          const cell = row.insertCell();
-          cell.dataset.label = header.cells[cell.cellIndex].textContent;
-          cell.textContent = value;
-          for (const line of (Array.isArray(note) ? note : [note]).filter(Boolean)) {
-            const detail = document.createElement('small');
-            detail.className = 'table-secondary';
-            detail.textContent = line;
-            cell.append(detail);
-          }
-        }
-      }
-      const checked = new Set(data.salary.flatMap(entry => entry.allocations.map(part => part.sellerId).filter(Boolean)));
-      const missing = buSigSellers.filter(([id]) => !checked.has(id)).map(([,name]) => name);
-      const coverage = document.createElement('p');
-      coverage.textContent = 'พบบัญชีเงินเดือนของทีม BU SIG ' + checked.size + ' จาก ' + buSigSellers.length +
-        ' คน' + (missing.length ? ' · ยังไม่พบในยอด E เดือนนี้: ' + missing.join(', ') : '');
-      section.append(coverage);
-      if (shownNumbers.length) {
-        const scroll = document.createElement('div');
-        scroll.className = 'success-table payroll-table';
-        scroll.append(table);
-        section.append(scroll);
-      }
-      result.append(section);
+  change.onclick = async () => {
+    if (!password.reportValidity()) return;
+    const value = password.value;
+    password.value = '';
+    const current = version;
+    try {
+      await request('save-payroll-access', {password:value});
+      if (current === version) status.textContent = 'บันทึกรหัสผ่านแล้ว';
+    } catch (error) {
+      if (current === version) status.textContent = error.message;
     }
-    status.textContent = !total ? 'ไม่พบเอกสารที่เกี่ยวข้องในผลจาก API' :
-      search.value.trim() ? 'แสดง ' + visible + ' จาก ' + total + ' เอกสาร' : 'พบ ' + total + ' เอกสาร';
-  }
-  month.onchange = search.oninput = render;
+  };
+
   form.onsubmit = async event => {
     event.preventDefault();
-    const current = ++version;
-    status.textContent = 'กำลังตรวจสอบ…';
-    submit.disabled = change.disabled = month.disabled = true;
-    result.replaceChildren();
-    try {
-      const payload = editing ? {password:password.value} : {password:password.value, months:availableMonths};
-      password.value = '';
-      const data = await request(editing ? 'save-payroll-access' : 'payroll-details', payload);
-      if (current !== version) return;
-      if (editing) {
-        configure(false);
-        status.textContent = 'บันทึกรหัสผ่านแล้ว';
-        return;
+    const payload = {month:month.value, password:password.value};
+    const editing = Boolean(record);
+    if (editing) {
+      payload.revision = record.revision;
+      payload.rows = [];
+      for (const row of rows.children) {
+        const [recipient, date, amount, bu] = row.querySelectorAll('input');
+        if (!recipient.value.trim() && !amount.value) continue;
+        if (!recipient.value.trim() || !date.value || !date.checkValidity() ||
+            !amount.value || !amount.checkValidity()) {
+          status.textContent = 'กรอกชื่อ วันที่จ่าย และยอดเงินให้ครบ';
+          return;
+        }
+        payload.rows.push({recipient:recipient.value, date:date.value,
+          cents:Math.round(Number(amount.value) * 100), bu:bu.checked});
       }
-      loaded = data.months;
-      searchLabel.hidden = false;
-      render();
+    }
+    password.value = '';
+    submit.disabled = month.disabled = change.disabled = true;
+    results.inert = true;
+    status.textContent = editing ? 'กำลังบันทึก…' : 'กำลังเปิดรายการ…';
+    const current = version;
+    try {
+      const next = await request('payroll-details', payload);
+      if (editing) onSaved(payload.month);
+      if (current !== version) return;
+      record = next;
+      rows.replaceChildren();
+      next.rows.forEach(addRow);
+      if (!next.rows.length) addRow();
+      results.hidden = false;
+      submit.textContent = 'บันทึกเงินเดือน';
+      status.textContent = editing ? 'บันทึกเงินเดือนแล้ว' : 'กรอกรหัสผ่านอีกครั้งเมื่อพร้อมบันทึก';
     } catch (error) {
       if (current === version) status.textContent = error.message;
     } finally {
-      if (current === version) {
-        submit.disabled = change.disabled = false;
-        month.disabled = editing;
-      }
+      submit.disabled = month.disabled = change.disabled = results.inert = false;
     }
   };
+
   return {
     reset() { reset(); if (dialog.open) dialog.close(); },
-    async open(months) {
+    async open(selected) {
       reset();
-      const current = version;
-      availableMonths = months.slice(-12);
-      month.replaceChildren(...(availableMonths.length > 1 ? [new Option('ทุกเดือนในช่วงที่เปิด', 'all')] : []),
-        ...availableMonths.map(value => new Option(formatMonth(value), value)));
-      submit.disabled = true;
+      month.value = selected;
       dialog.showModal();
+      const current = version;
+      change.hidden = true;
       try {
-        const data = await request('payroll-access');
+        const access = await request('payroll-access');
         if (current !== version) return;
-        change.hidden = !data.canManage;
-        if (!data.configured && data.canManage) {
-          configure(true);
-          status.textContent = 'ตั้งรหัสผ่านรายงานเพื่อเปิดดูรายละเอียดเงินเดือน';
-        } else if (!data.configured) status.textContent = 'เจ้าของบัญชียังไม่ได้ตั้งรหัสผ่าน';
-        submit.disabled = !data.configured && !data.canManage;
+        change.hidden = !access.canManage;
+        if (!access.configured) status.textContent = 'ให้เจ้าของบัญชีตั้งรหัสผ่านก่อนเปิดรายการ';
       } catch (error) {
         if (current === version) status.textContent = error.message;
       }

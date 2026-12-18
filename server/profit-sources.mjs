@@ -70,7 +70,7 @@ function salaryEvidence(item, project, onlyLine, sellerId) {
   return '';
 }
 
-export async function readProfitExpenses(flow) {
+export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
   const seen = new Set();
   const months = {};
   const payrollAudit = {};
@@ -105,7 +105,7 @@ export async function readProfitExpenses(flow) {
       const documentDate = String(doc.publishedOn ?? '').slice(0, 10);
       const payrollText = [doc.projectName, ...items.flatMap(item => [item.description, item.nameLocal, item.debitNameLocal, item.creditNameLocal])]
         .map(value => String(value ?? '')).join(' ');
-      if (salary.length || wageWords.test(payrollTextKey(payrollText)) || payrollWords.test(payrollTextKey(payrollText))) {
+      if (includePayroll && (salary.length || wageWords.test(payrollTextKey(payrollText)) || payrollWords.test(payrollTextKey(payrollText)))) {
         const candidate = {
           number:doc.documentSerial, recipient:String(doc.contactName ?? '').trim(), documentDate, paymentDate, status:doc.statusString,
           evidence:[...new Set(evidence.filter(Boolean))],
@@ -133,7 +133,7 @@ export async function readProfitExpenses(flow) {
         return lines.reduce((sum, item) => sum + Math.round(Number(item.total) * 100), 0);
       };
       const number = doc.documentSerial;
-      if (salary.length && validPriceDate(salaryDate)) {
+      if (includePayroll && salary.length && validPriceDate(salaryDate)) {
         const bySeller = new Map();
         for (const item of salary) {
           const sellerId = payrollSellerId(doc.contactName, item.description);
@@ -152,7 +152,7 @@ export async function readProfitExpenses(flow) {
         monthOf(paymentDate).expenses.push({number, date:paymentDate, cents:amount(sig)});
       }
     }
-    if (seen.size === total) return {months, payrollAudit, documentsChecked:seen.size, loadedAt: new Date().toISOString()};
+    if (seen.size === total) return {months, ...(includePayroll ? {payrollAudit} : {}), documentsChecked:seen.size, loadedAt: new Date().toISOString()};
     if (!list.length) break;
   }
   throw Error('จำนวนเอกสารค่าใช้จ่ายไม่ตรงกับ FlowAccount');

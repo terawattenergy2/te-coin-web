@@ -41,7 +41,8 @@ function reportMonth(report, month) {
 
 export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI, payrollRequest}) {
   const $ = id => document.getElementById(id);
-  const payrollDialog = createPayrollDialog(payrollRequest);
+  const payrollDialog = createPayrollDialog(payrollRequest, month => records.delete(month));
+  $('manual-payroll-open').onclick = () => payrollDialog.open(editMonth.value || currentMonth());
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
     searchLabel: $('profit-issue-search-label'), pendingButton: $('profit-issue-pending'), reviewedButton: $('profit-issue-reviewed'),
@@ -583,17 +584,12 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
         : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
       function renderTotals(costs, expenseError) {
-        const monthlySalaryDocs = salesMonths.flatMap(key => costs?.months[key]?.salary ?? []);
-        const allSalaryDocs = monthlySalaryDocs.filter(doc => matchesDateRange(doc.date, from, to));
-        const scopedSalaryDocs = scope ? monthlySalaryDocs.flatMap(doc => (doc.allocations ?? [])
-          .filter(part => part.sellerId && (scope === 'bu' || part.sellerId === scope))
-          .map(part => ({...doc, cents: part.cents}))) : monthlySalaryDocs;
-        const salaryDocs = scopedSalaryDocs.filter(doc => matchesDateRange(doc.date, from, to));
-        const salaryOutsideRange = sumKnown(scopedSalaryDocs.filter(doc => !matchesDateRange(doc.date, from, to))
-          .map(doc => doc.cents));
-        const salaryPending = Boolean(scope && allSalaryDocs.some(doc => !doc.allocations?.length ||
-          doc.allocations.some(part => !part.sellerId)));
-        const salarySubtotal = costs ? sumKnown(salaryDocs.map(doc => doc.cents)) : null;
+        const recordedSalaryMonths = salesMonths.filter(key => Array.isArray(inputs.get(key)?.manualSalary)).length;
+        const salaryDocs = salesMonths.flatMap(key => inputs.get(key)?.manualSalary ?? [])
+          .filter(doc => matchesDateRange(doc.date, from, to));
+        const salarySubtotal = recordedSalaryMonths ? sumKnown(salaryDocs.flatMap(doc => scope
+          ? doc.allocations.filter(part => part.sellerId && (scope === 'bu' || part.sellerId === scope)).map(part => part.cents)
+          : [doc.cents])) : null;
         const cashMonths = cashPricing.map((priced, index) => {
           const month = months[index];
           const excluded = new Set(priced.excludedExpenseNumbers ?? []);
@@ -603,7 +599,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             Object.fromEntries(importFields.map(field => [field, null]));
           return {...priced, ...importCosts, expenses: costs && !individual ? expenses : null};
         });
-        const result = calculateProfit({...monthly, salary: salaryPending ? null : salarySubtotal}, cashMonths);
+        const result = calculateProfit({...monthly, salary: recordedSalaryMonths === salesMonths.length ? salarySubtotal : null}, cashMonths);
         const operating = $('profit-operating');
         operating.replaceChildren();
         const matchedBase = partial('matchedBase');
@@ -648,7 +644,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
           ['A · ยอดขาย', monthly.sales], [baseLabel, shownBase],
           ['C · ค่าคอมมิชชัน', shownCommission],
           [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', shownD],
-          ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet ?? provisionalNet, true],
+          ['E · เงินเดือน', salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet ?? provisionalNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
           if (label.startsWith('Gross Profit') && result.gross == null) {
@@ -663,28 +659,9 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             if (adminExpenses.undated) addNote(row.cells[1],
               'ค่าใช้จ่ายรายเดือนที่ไม่ระบุวัน ' + showMoney(adminExpenses.undated) + ' บาท');
           }
-          if (label.startsWith('E ·')) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'profit-review-action';
-            button.textContent = 'ดูรายละเอียดเงินเดือน';
-            button.onclick = () => payrollDialog.open(salesMonths);
-            const actions = document.createElement('div');
-            actions.className = 'profit-review-actions';
-            actions.append(button);
-            row.cells[1].append(actions);
-          }
-          if (label.startsWith('E ·') && costs) {
-            const candidates = salesMonths.reduce((sum, key) => sum + (costs.payrollAuditCounts?.[key]?.candidates ?? 0), 0);
-            if (costs.documentsChecked != null) addNote(row.cells[1], candidates
-              ? 'API พบเอกสารที่เกี่ยวข้อง ' + candidates.toLocaleString('th-TH') + ' รายการในเดือนที่เลือก'
-              : 'API ไม่พบเอกสารที่เกี่ยวข้องในเดือนที่เลือก');
-            if (salaryDocs.some(doc => doc.dateSource === 'document')) addNote(row.cells[1],
-              'ใช้วันที่เอกสารสำหรับใบที่ API ไม่มีวันที่จ่าย');
-            if (!salaryDocs.length) addNote(row.cells[1], 'ไม่พบเอกสารจ่ายเงินเดือนในช่วงวันที่เลือก');
-            if (salaryOutsideRange > 0) addNote(row.cells[1],
-              'เงินเดือนในเดือนเดียวกันที่จ่ายนอกช่วง ' + showMoney(salaryOutsideRange) + ' บาท');
-          }
+          if (label.startsWith('E ·')) addNote(row.cells[1], recordedSalaryMonths === salesMonths.length
+            ? 'ยอดที่แอดมินบันทึกตามวันที่จ่าย' : recordedSalaryMonths
+              ? 'ยอดบางส่วน · ยังบันทึกไม่ครบทุกเดือน' : 'ยังไม่มีเงินเดือนที่แอดมินบันทึก');
           if (label === 'A · ยอดขาย' && pendingTotals) {
             const note = document.createElement('small');
             note.className = 'profit-base-note';
@@ -731,12 +708,11 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
           return item;
         }));
         const notes = [];
-        if (expenseError) notes.push('อ่านเงินเดือนและค่าใช้จ่ายจาก FlowAccount ไม่สำเร็จ · ' + expenseError.message);
-        else if (!costs) notes.push('แสดงยอดขายและต้นทุนแล้ว · กำลังอ่านเงินเดือนและค่าใช้จ่ายจาก FlowAccount…');
+        if (expenseError) notes.push('อ่านค่าใช้จ่ายจาก FlowAccount ไม่สำเร็จ · ' + expenseError.message);
+        else if (!costs) notes.push('แสดงยอดขายและต้นทุนแล้ว · กำลังอ่านค่าใช้จ่ายจาก FlowAccount…');
         if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
           referenceCostLines.toLocaleString('th-TH') + ' รายการที่ขายก่อนวันที่ตารางมีผล');
         if (individual) notes.push('D, F และ G เป็นยอดรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');
-        if (salaryPending) notes.push('มีเอกสารเงินเดือนที่ยังระบุผู้รับไม่ได้');
         if (salesMonths.some(key => !containsFullMonth(key, from, to)) ||
             months.some(key => !containsFullMonth(key, cashFrom, cashTo))) {
           notes.push('ยอดรายเดือนที่ไม่ระบุวันจะแสดงเป็นยอดอ้างอิงเมื่อเลือกไม่เต็มเดือน');
@@ -987,7 +963,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
     try {
       const data = await saveRecord(month, payload);
       if (version !== editVersion) return;
-      records.set(month, data);
+      records.delete(month);
       editorData = data;
       if (company && data.expenseItems.length) form.elements.bu.value = '';
       if (!company) {
