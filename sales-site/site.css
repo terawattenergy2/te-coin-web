@@ -815,3 +815,7 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   background: #d8e9fa; min-width: 1.6em; padding: 0 4px; border-radius: 5px;
   text-align: center; font-variant-numeric: tabular-nums;
 }
+
+#payroll-detail { width: min(94vw, 760px); max-height: 88dvh; }
+.payroll-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.payroll-toolbar label { display: grid; gap: 4px; min-width: 0; }

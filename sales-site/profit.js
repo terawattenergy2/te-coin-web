@@ -1,3 +1,4 @@
+import {createPayrollDialog} from './payroll-dialog.js';
 import {commissionProblemText} from './commission-problems.mjs';
 import {createProductTaxonomy} from './product-taxonomy.mjs';
 import {readBaseCostWorkbook, workbookModel} from './basecost-workbook.mjs';
@@ -38,8 +39,9 @@ function reportMonth(report, month) {
   return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], costDeposits: depositsByReport.get(report)};
 }
 
-export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI}) {
+export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI, payrollRequest}) {
   const $ = id => document.getElementById(id);
+  const payrollDialog = createPayrollDialog(payrollRequest);
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
     searchLabel: $('profit-issue-search-label'), pendingButton: $('profit-issue-pending'), reviewedButton: $('profit-issue-reviewed'),
@@ -546,7 +548,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       const adminExpenses = individual ? null : adminExpensesForRange(salesMonths, inputs, from, to);
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
-        bu: adminExpenses && !adminExpenses.missingMonths && !adminExpenses.undated ? adminExpenses.subtotal : null,
+        bu: adminExpenses && !adminExpenses.undated ? adminExpenses.subtotal ?? 0 : null,
       };
       const referenceCostLines = selected.reduce((total, row) => total + row.referenceCostLines, 0);
       const partial = field => {
@@ -643,7 +645,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, shownBase],
           ['C · ค่าคอมมิชชัน', shownCommission],
-          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', adminExpenses?.subtotal],
+          [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', adminExpenses ? adminExpenses.subtotal ?? 0 : null],
           ['E · เงินเดือน' + (salaryPending ? ' ที่ระบุผู้รับได้' : ''), salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet, true],
         ]) {
           const row = appendRow(operating, [label, showMoney(value)], total);
@@ -656,7 +658,22 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             if (adminExpenses.undated) addNote(row.cells[1],
               'ค่าใช้จ่ายรายเดือนที่ไม่ระบุวัน ' + showMoney(adminExpenses.undated) + ' บาท');
           }
+          if (label.startsWith('E ·')) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'profit-review-action';
+            button.textContent = 'ดูรายละเอียดเงินเดือน';
+            button.onclick = () => payrollDialog.open(salesMonths);
+            const actions = document.createElement('div');
+            actions.className = 'profit-review-actions';
+            actions.append(button);
+            row.cells[1].append(actions);
+          }
           if (label.startsWith('E ·') && costs) {
+            const candidates = salesMonths.reduce((sum, key) => sum + (costs.payrollAuditCounts?.[key]?.candidates ?? 0), 0);
+            if (costs.documentsChecked != null) addNote(row.cells[1], candidates
+              ? 'API พบเอกสารที่เกี่ยวข้อง ' + candidates.toLocaleString('th-TH') + ' รายการในเดือนที่เลือก'
+              : 'API ไม่พบเอกสารที่เกี่ยวข้องในเดือนที่เลือก');
             if (salaryDocs.some(doc => doc.dateSource === 'document')) addNote(row.cells[1],
               'ใช้วันที่เอกสารสำหรับใบที่ API ไม่มีวันที่จ่าย');
             if (!salaryDocs.length) addNote(row.cells[1], 'ไม่พบเอกสารจ่ายเงินเดือนในช่วงวันที่เลือก');
@@ -691,7 +708,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         months.forEach((key, i) => cashRow(key, result.cash[i], [cashPricing[i]], key));
         cashRow('รวมช่วงที่เลือก', result.cashTotals, cashPricing, undefined, true);
         $('profit-cash-net').textContent = showMoney(result.cashNet);
-        $('profit-expense-links').replaceChildren(...[...scopedSalaryDocs.map(doc => ({...doc, type: 'E'})), ...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
+        $('profit-expense-links').replaceChildren(...[...cashMonths.flatMap(row => (row.expenses ?? []).map(doc => ({...doc, type: 'G'})))].map(doc => {
           const item = document.createElement('li');
           item.textContent = doc.type + ' · ' + doc.number + ' · ' + doc.date +
             (doc.dateSource === 'document' ? ' (วันที่เอกสาร)' : '') + ' · ' + showMoney(doc.cents) + ' บาท';
@@ -1082,6 +1099,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       catalogStatus.textContent = '';
       baseCostEditor?.reset();
       issueList.reset();
+      payrollDialog.reset();
       form.reset();
       cifItems.replaceChildren();
       cifModelsRequest = undefined;

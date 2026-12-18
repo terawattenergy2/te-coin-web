@@ -26,3 +26,26 @@ test('expense API recognizes payroll account names and BU SIG wages without coun
   assert.equal(result.months['2026-06'].expenses[0].cents,100000);
   assert.deepEqual(result.months['2026-05'].expenses,[]);
 });
+
+test('only the verified payroll owner can set or rotate the password', async () => {
+  const {createPayrollAccess, summarizePayrollByDate} = await import('../server/payroll-access.mjs');
+  let saved;
+  const storage = {data: async () => saved && JSON.stringify(saved), saveSnapshot: async (_, value) => { saved = value; }};
+  const access = createPayrollAccess(storage, 'owner@example.com');
+  const owner = {id:'owner',email:'owner@example.com',email_confirmed_at:'2026-01-01'};
+  const admin = {id:'admin',email:'other@example.com',email_confirmed_at:'2026-01-01'};
+  assert.equal(await access.unlock(admin, 'valid payroll password'), 409);
+  assert.equal(await access.change(admin, 'valid payroll password'), 403);
+  assert.equal(await access.change(owner, 'valid payroll password'), 200);
+  assert.equal(await access.change({...owner,id:'other'}, 'replacement password'), 403);
+  assert.equal(await access.unlock(admin, 'incorrect password'), 403);
+  assert.equal(await access.unlock(admin, 'valid payroll password'), 200);
+  assert.equal(await access.change(owner, 'replacement password'), 200);
+  assert.equal(await access.unlock(admin, 'valid payroll password'), 403);
+  assert.equal(await access.unlock(admin, 'replacement password'), 200);
+  assert.ok(!JSON.stringify(saved).includes('replacement password'));
+  assert.deepEqual(summarizePayrollByDate([
+    {number:'EXP1',date:'2026-12-01',cents:100,allocations:[{sellerId:'s',cents:100}]},
+    {number:'EXP2',date:'2026-12-01',cents:200,allocations:[{sellerId:'s',cents:200}]},
+  ]), [{date:'2026-12-01',cents:300,allocations:[{sellerId:'s',cents:300}]}]);
+});

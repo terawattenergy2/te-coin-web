@@ -128,9 +128,20 @@
     <button type="button" id="profit-issue-next">ถัดไป</button>
   </div>
  </details>
- <details><summary>เอกสารเงินเดือนและค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
+ <details><summary>เอกสารค่าใช้จ่าย BU Sig</summary><ul id="profit-expense-links"></ul></details>
  </div>
 </section>
+<dialog id="payroll-detail" aria-labelledby="payroll-title">
+ <header class="quote-dialog-header"><h2 id="payroll-title">รายละเอียดเงินเดือน</h2><form method="dialog"><button>ปิด</button></form></header>
+ <form id="payroll-auth" class="payroll-toolbar">
+  <label>เดือน <select name="month" required></select></label>
+  <label>รหัสผ่าน <input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
+  <button type="submit">เปิดรายละเอียด</button>
+  <button id="payroll-change" type="button" hidden>ตั้งหรือเปลี่ยนรหัสผ่าน</button>
+ </form>
+ <p id="payroll-status" role="status"></p>
+ <div id="payroll-results" class="success-table"></div>
+</dialog>
 <dialog id="profit-price-schedule-dialog" aria-labelledby="profit-price-schedule-title">
  <header class="quote-dialog-header">
   <h2 id="profit-price-schedule-title">ฉบับราคาสำหรับตรวจใบเสร็จ</h2>

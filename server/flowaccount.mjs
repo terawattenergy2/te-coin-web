@@ -1,3 +1,4 @@
+import {createPayrollAccess, summarizePayrollByDate} from './payroll-access.mjs';
 import {commissionProblems} from '../sales-site/commission-problems.mjs';
 import {defaultExpenseGroups, parseExpenseGroups} from '../sales-site/company-expenses.mjs';
 import {findCommissionQuotes} from './commission-evidence.mjs';
@@ -102,6 +103,26 @@ async function saleSuccessData(refresh = false) {
   })().then(data => (saleSuccessCache = data)).finally(() => { saleSuccessPending = undefined; });
  }
  return saleSuccessPending;
+}
+const payrollAccess = createPayrollAccess({
+  data: name => hostedReview.data(name),
+  saveSnapshot: (name, value) => hostedReview.saveSnapshot(name, value),
+}, (config.CRM_PAYROLL_OWNER_EMAIL || 'titawan.udh@gmail.com').toLowerCase());
+async function profitExpenseData() {
+   const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
+   if (!profitExpensesPending && !fresh(profitExpensesCache)) {
+    profitExpensesPending = (async () => {
+     const name = 'profit-expenses-v3';
+     if (hosted) {
+      const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
+      if (snapshot?.months && fresh(snapshot)) return snapshot;
+     }
+     const data = await readProfitExpenses(flow);
+     if (hosted) await hostedReview.saveSnapshot(name, data).catch(() => {});
+     return data;
+    })().then(data => (profitExpensesCache = data)).finally(() => { profitExpensesPending = undefined; });
+   }
+   return profitExpensesPending ? await profitExpensesPending : profitExpensesCache;
 }
 const reportPath = config.FLOWACCOUNT_SALES_REVIEW_PATH || new URL('./sales-review-paid-receipts-private.html', import.meta.url);
 const hostedReview = createHostedReview({
@@ -595,20 +616,31 @@ export async function handler(req,res){
    return reply(200, {catalog});
   }
   if (req.method === 'GET' && route === '/sales-review/profit-expenses') {
-   const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
-   if (!profitExpensesPending && !fresh(profitExpensesCache)) {
-    profitExpensesPending = (async () => {
-     const name = 'profit-expenses-v2';
-     if (hosted) {
-      const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
-      if (snapshot?.months && fresh(snapshot)) return snapshot;
-     }
-     const data = await readProfitExpenses(flow);
-     if (hosted) await hostedReview.saveSnapshot(name, data).catch(() => {});
-     return data;
-    })().then(data => (profitExpensesCache = data)).finally(() => { profitExpensesPending = undefined; });
-   }
-   return reply(200, profitExpensesPending ? await profitExpensesPending : profitExpensesCache);
+   const data = await profitExpenseData();
+   const months = Object.fromEntries(Object.entries(data.months).map(([key, month]) => [key, {
+    expenses:month.expenses,
+    salary:summarizePayrollByDate(month.salary),
+   }]));
+   const payrollAuditCounts = Object.fromEntries(Object.entries(data.payrollAudit ?? {}).map(([month, rows]) =>
+    [month, {candidates:rows.length, matched:rows.filter(row => row.matched).length}]));
+   return reply(200, {months, payrollAuditCounts, documentsChecked:data.documentsChecked, loadedAt:data.loadedAt});
+  }
+  if (route === '/sales-review/payroll-access') {
+   if (req.method === 'GET') return reply(200, await payrollAccess.status(user));
+   if (req.method !== 'POST') return reply(405, {message:'วิธีเรียก API ไม่ถูกต้อง'});
+   const {password} = await body(req) ?? {};
+   const status = await payrollAccess.change(user, password);
+   return reply(status, {message:status === 200 ? 'บันทึกรหัสผ่านแล้ว' :
+    status === 403 ? 'เจ้าของบัญชีเท่านั้นที่ตั้งหรือเปลี่ยนรหัสผ่านได้' : 'ตั้งรหัสผ่าน 12–128 ตัวอักษร'});
+  }
+  if (route === '/sales-review/payroll-details' && req.method === 'POST') {
+   const {password, month} = await body(req) ?? {};
+   if (!validMonth(month)) return reply(400, {message:'กรุณาเลือกเดือน'});
+   const status = await payrollAccess.unlock(user, password);
+   if (status !== 200) return reply(status, {message:status === 409 ? 'เจ้าของบัญชียังไม่ได้ตั้งรหัสผ่าน' :
+    status === 429 ? 'ลองรหัสผ่านหลายครั้ง กรุณารอ 10 นาที' : 'รหัสผ่านไม่ถูกต้อง'});
+   const data = await profitExpenseData();
+   return reply(200, {salary:data.months[month]?.salary ?? [], audit:data.payrollAudit?.[month] ?? []});
   }
   if (route === '/sales-review/expense-groups') {
    const name = 'company-expense-groups';

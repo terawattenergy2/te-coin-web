@@ -195,6 +195,7 @@ const profit = createProfit({
   getExpenseGroups: async () => (await json(await reportRequest('expense-groups'))).groups,
   saveExpenseGroups: async groups => (await json(await reportRequest('save-expense-groups', 'POST', undefined, {groups}))).groups,
   getExpenses: async () => json(await reportRequest('profit-expenses')),
+  payrollRequest: async (route, payload) => json(await reportRequest(route, payload ? 'POST' : 'GET', undefined, payload)),
   getRecord: async month => (await json(await reportRequest('profit-inputs', 'GET', month))).record,
   saveRecord: async (month, payload) => (await json(await reportRequest('save-profit-inputs', 'POST', month, payload))).record,
   readProductsReport: async source => {

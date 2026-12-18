@@ -47,6 +47,7 @@ function isSalary(item, project) {
 export async function readProfitExpenses(flow) {
   const seen = new Set();
   const months = {};
+  const payrollAudit = {};
   let expected;
   for (let page = 1; page <= 100; page++) {
     if (page > 1) await delay(300);
@@ -67,11 +68,27 @@ export async function readProfitExpenses(flow) {
       const id = String(doc.documentId ?? doc.recordId ?? '');
       if (!id || seen.has(id)) throw Error('พบเอกสารค่าใช้จ่ายซ้ำหรือไม่มีรหัส');
       seen.add(id);
-      if (!isPaid(doc)) continue;
       const paymentDate = String(doc.payments?.paymentDate ?? '').slice(0, 10);
       const salaryDate = validPriceDate(paymentDate) ? paymentDate : String(doc.publishedOn ?? '').slice(0, 10);
       const items = doc.items ?? [];
       const salary = items.filter(item => isSalary(item, doc.projectName));
+      const paid = isPaid(doc);
+      const documentDate = String(doc.publishedOn ?? '').slice(0, 10);
+      const payrollText = [doc.projectName, ...items.flatMap(item => [item.description, item.nameLocal])]
+        .map(value => String(value ?? '')).join(' ');
+      if (salary.length || /เงินเดือน|ค่าจ้าง|เงินพิเศษ|ค่าดูแล\s*BU|payroll|salary/i.test(payrollText)) {
+        const candidate = {
+          number:doc.documentSerial, documentDate, paymentDate, status:doc.statusString,
+          documentCents:doc.grandTotal != null && Number.isFinite(Number(doc.grandTotal)) ? Math.round(Number(doc.grandTotal) * 100) : null,
+          matched: Boolean(paid && salary.length && validPriceDate(salaryDate)),
+          reason: !paid ? 'ยังไม่อยู่ในสถานะจ่ายแล้ว' : !salary.length ? 'มีคำเกี่ยวกับค่าจ้าง แต่รายการไม่เข้าหลักเกณฑ์บัญชีเงินเดือน' :
+            !validPriceDate(salaryDate) ? 'API ไม่มีวันที่ที่ใช้ได้' : '',
+        };
+        for (const month of new Set([documentDate, paymentDate].filter(validPriceDate).map(date => date.slice(0, 7)))) {
+          (payrollAudit[month] ??= []).push(candidate);
+        }
+      }
+      if (!paid) continue;
       const wholeSig = isSig(doc.projectName);
       const sig = items.filter(item => !salary.includes(item) && (wholeSig || isSig(item.description)));
       const monthOf = date => months[date.slice(0, 7)] ??= {salary: [], expenses: []};
@@ -98,7 +115,7 @@ export async function readProfitExpenses(flow) {
         monthOf(paymentDate).expenses.push({number, date:paymentDate, cents:amount(sig)});
       }
     }
-    if (seen.size === total) return {months, loadedAt: new Date().toISOString()};
+    if (seen.size === total) return {months, payrollAudit, documentsChecked:seen.size, loadedAt: new Date().toISOString()};
     if (!list.length) break;
   }
   throw Error('จำนวนเอกสารค่าใช้จ่ายไม่ตรงกับ FlowAccount');
