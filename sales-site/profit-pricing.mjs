@@ -1,3 +1,4 @@
+import {catalogPriceSlots} from './commission-price-evidence.mjs';
 import {priceColumns, priceSchedule, validPriceDate} from './price-schedule.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 import {workbookDdp, workbookModel, workbookPrices} from './basecost-workbook.mjs';
@@ -367,7 +368,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา' + (edition ? ' · ตรวจฉบับตามวันที่ RE และ QT อ้างอิง' : '');
       if (commissionNeedsReview) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
-    commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
+    const tierEvidence = [...new Map(priceMatches.map(({product, level}) =>
+      [JSON.stringify([product.group, level]), {group:product.group, level}])).values()];
+    const readPriceSlots = () => catalogPriceSlots(schedule
+      ? schedule.flatMap(period => editionOptions(period.revision)) : [...primaryOptions, ...historicalOptions],
+    catalog, workbook);
+    commissionItems.push({readPriceSlots, tierEvidence, id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
         const matches = priceMatches.filter(match => match.product.group === candidate.group && match.level === candidate.level);
         const cost = matchedCostFor(matches);

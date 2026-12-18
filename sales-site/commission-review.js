@@ -161,7 +161,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     };
     return form;
   }
-  function action(item) {
+  function action(item, suggestion) {
     const wrapper = document.createElement('div');
     if (item.decision) {
       const confirmed = document.createElement('div');
@@ -213,7 +213,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     if (!canEditTier) return wrapper;
     const existing = item.savedTier ?? item.decision;
-    button.textContent = existing ? 'แก้ชีตและ Tier' : 'เลือกชีตและ Tier';
+    const suggested = !existing && suggestion && item.candidates.find(candidate =>
+      candidate.group === suggestion.group && candidate.level === suggestion.level);
+    button.textContent = existing ? 'แก้ชีตและ Tier' : suggested ? 'เลือก Tier ที่เสนอ' : 'เลือกชีตและ Tier';
     wrapper.append(button);
     button.onclick = () => {
       const form = document.createElement('form');
@@ -241,9 +243,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
           .map(row => new Option(tierName(row) + ' · ' + percent(row.rate), row.level)));
         updatePreview();
       }
-      sheet.value = existing?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
+      sheet.value = (existing || suggested)?.group ?? (sheet.options.length === 2 ? sheet.options[1].value : '');
       updateTiers();
-      if (existing) select.value = existing.level;
+      if (existing || suggested) select.value = (existing || suggested).level;
       updatePreview();
       sheet.onchange = updateTiers;
       select.onchange = updatePreview;

@@ -1,3 +1,4 @@
+import {suggestDocumentTier} from './commission-price-evidence.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 import {createCommissionProducts} from './commission-products.js';
 import {createCommissionReview} from './commission-review.js';
@@ -250,10 +251,52 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       cards.append(card);
     }
   }
+  function priceComparison(item, suggestion) {
+    const cell = stacked(money(item.unitPrice), item.depositQuote && (item.unitPrice == null
+      ? 'รอราคาจากใบเสนอราคา' : 'ราคาก่อน VAT จาก ' + (item.depositQuote.number || 'ใบเสนอราคา')));
+    if (item.unitPrice == null) return cell;
+    const slots = item.readPriceSlots?.() ?? [];
+    const exact = slots.filter(slot => slot.cents === item.unitPrice);
+    const mismatch = !item.tierEvidence.length || suggestion && !item.tierEvidence.some(tier =>
+      tier.group === suggestion.group && tier.level === suggestion.level);
+    const details = document.createElement('details');
+    details.className = 'commission-price-slots';
+    const title = document.createElement('summary');
+    title.textContent = mismatch ? 'ราคาไม่แมตช์' : 'ดูช่องราคาที่ตรง';
+    details.append(title);
+    function appendSlots(choices, heading) {
+      if (!choices.length) return;
+      const label = document.createElement('strong');
+      label.textContent = heading;
+      const list = document.createElement('ul');
+      const labels = new Set(choices.map(slot => [
+        slot.revision, slot.group, slot.label, slot.column && 'คอลัมน์ ' + slot.column,
+        money(slot.cents) + ' บาท',
+      ].filter(Boolean).join(' · ')));
+      for (const value of labels) {
+        const entry = document.createElement('li');
+        entry.textContent = value;
+        list.append(entry);
+      }
+      details.append(label, list);
+    }
+    appendSlots(exact, 'ช่องที่ราคาตรง');
+    if (mismatch) appendSlots(slots.filter(slot => slot.cents !== item.unitPrice), 'ช่องราคาอื่นของรุ่นนี้');
+    if (!slots.length) details.append('ไม่พบรุ่นในฉบับราคาที่ตรวจ');
+    cell.append(details);
+    return cell;
+  }
   function renderDetails() {
     const documentItems = selectedDocument
       ? data.items.filter(item => sameDocument(item, selectedDocument))
       : data.items;
+    const suggestion = selectedDocument ? suggestDocumentTier(documentItems) : undefined;
+    const notice = $('commission-tier-suggestion');
+    notice.hidden = !selectedDocument;
+    notice.textContent = suggestion
+      ? 'Tier ที่เสนอ · ' + suggestion.group + ' · ' + (priceTierLabels[suggestion.group]?.[suggestion.level] ?? suggestion.level) +
+        ' · ตรง ' + suggestion.count + ' จาก ' + suggestion.total + ' รายการที่มีราคาเทียบ'
+      : 'ยังไม่มี Tier ที่ตรงกับรายการส่วนใหญ่ในใบนี้';
     renderCostDeposits(documentItems.filter(item => !people.value || nameFor(item) === people.value));
     const deposit = documentItems.find(item => item.depositQuote);
     const depositNotice = $('commission-detail-deposit');
@@ -287,8 +330,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
           item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · ' + item.baseIssue,
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
-        stacked(money(item.unitPrice), item.depositQuote && (item.unitPrice == null
-          ? 'รอราคาจากใบเสนอราคา' : 'ราคาก่อน VAT จาก ' + (item.depositQuote.number || 'ใบเสนอราคา'))),
+        priceComparison(item, suggestion),
         stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
@@ -296,7 +338,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       ];
       for (const value of values) row.insertCell().append(value);
       const cell = row.insertCell();
-      cell.append(review.action(item));
+      cell.append(review.action(item, suggestion));
       for (const evidence of item.priceEvidence ?? []) {
         const note = document.createElement('div');
         note.className = 'table-secondary';

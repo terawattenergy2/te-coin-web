@@ -764,3 +764,7 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 .profit-price-period { display: grid; grid-template-columns: 1fr 1fr minmax(0, 2fr); align-items: end; gap: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--panel-line); border-radius: 10px; }
 .profit-price-period :is(input,label) { min-width: 0; width: 100%; }
 @media (max-width: 640px) { .profit-price-period { grid-template-columns: minmax(0, 1fr); } }
+
+#commission-detail .commission-price-slots { margin-top: 6px; max-width: 17rem; white-space: normal; text-align: start; }
+.commission-price-slots summary { cursor: pointer; color: #174d86; }
+.commission-price-slots ul { padding-inline-start: 1.25rem; margin-block: 6px; }

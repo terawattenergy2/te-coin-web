@@ -102,3 +102,15 @@ test('linked quotation lookup returns the opening date for a regular receipt ite
   }, async path => path === 'receipts/1' ? receipt : quote, 'receipts', '1');
   assert.equal(result[0].date, '2026-12-10');
 });
+
+test('price evidence shows matching columns across editions while the suggestion uses the applicable tier', async () => {
+  const {suggestDocumentTier} = await import('../sales-site/commission-price-evidence.mjs');
+  const currentWithSamePrice = {...current, prices:{A2:[200000]}};
+  const data = {...catalog, products:[currentWithSamePrice]};
+  const matched = price('2026-10-09', 2000, data);
+  assert.deepEqual(matched.readPriceSlots().filter(slot => slot.cents === 200000)
+    .map(slot => [slot.revision, slot.column]), [['Q3 (ล่าสุด)', 'J'], ['Q3 (ล่าสุด)', 'L'], ['Q4', 'U']]);
+  const unmatched = price('2026-10-09', 9999, data);
+  assert.deepEqual(suggestDocumentTier([matched, matched, unmatched]), {group:'Resi',level:'C2',count:2,total:3});
+  assert.equal(suggestDocumentTier([matched, unmatched]), undefined);
+});
