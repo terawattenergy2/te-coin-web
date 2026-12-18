@@ -768,3 +768,33 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 #commission-detail .commission-price-slots { margin-top: 6px; max-width: 17rem; white-space: normal; text-align: start; }
 .commission-price-slots summary { cursor: pointer; color: #174d86; }
 .commission-price-slots ul { padding-inline-start: 1.25rem; margin-block: 6px; }
+
+#commission-detail { width: min(96vw, 1450px); }
+#commission-detail .success-table table { min-width: 1000px; }
+#commission-detail td:nth-child(2) { min-width: 8rem; overflow-wrap: anywhere; }
+#commission-detail td:nth-child(4) { min-width: 11rem; }
+#commission-detail td:last-child { min-width: 15rem; }
+.commission-price-highlight, .commission-cost-preview {
+  margin-top: 6px; padding: 6px 8px; border-radius: 6px;
+  background: #eaf3fb; color: #22476c; font-size: .88em; white-space: normal;
+}
+.commission-price-warning {
+  display: block; margin-top: 6px; color: #794200; font-size: .88em;
+}
+.commission-review-section { margin: 8px 0; padding: 8px; border: 1px solid #cadcee; border-radius: 8px; }
+.commission-review-section summary { cursor: pointer; font-weight: 650; color: #174d86; }
+.commission-review-section p { margin: 6px 0 0; }
+#commission-detail form :is(input, select, textarea, button) { max-width: 100%; min-width: 0; }
+#commission-detail textarea { resize: vertical; font: inherit; }
+
+@media (max-width: 760px) {
+  #commission-detail .success-table table { display: block; min-width: 0; }
+  #commission-detail .success-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #commission-detail .success-table tbody { display: grid; gap: 10px; padding: 8px; }
+  #commission-detail .success-table tr { display: block; border: 1px solid #d6e1ed; border-radius: 8px; padding: 6px; }
+  #commission-detail .success-table td { display: block; min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+  #commission-detail .success-table td:last-child { border-bottom: 0; }
+  #commission-detail .success-table td[data-label]::before {
+    content: attr(data-label); display: block; color: #405c78; font-size: .82em; font-weight: 650; margin-bottom: 3px;
+  }
+}

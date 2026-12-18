@@ -59,6 +59,17 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     if (version === epoch && pending.length) onResolution();
   }
+  function reviewSection(title, description, content) {
+    const section = document.createElement('details');
+    section.className = 'commission-review-section';
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    const hint = document.createElement('p');
+    hint.className = 'table-secondary';
+    hint.textContent = description;
+    section.append(summary, hint, content);
+    return section;
+  }
   function problemAction(item) {
     const form = document.createElement('form');
     form.className = 'cost-version-editor';
@@ -68,7 +79,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     select.replaceChildren(new Option('เลือกปัญหา', ''), ...Object.entries(commissionProblems)
       .map(([value, label]) => new Option(label, value)));
     select.value = item.reviewProblem?.problem ?? '';
-    const details = document.createElement('input');
+    const details = document.createElement('textarea');
+    details.rows = 3;
     details.setAttribute('aria-label', 'รายละเอียดปัญหา');
     details.placeholder = 'โปรดระบุปัญหา';
     details.maxLength = 500;
@@ -107,21 +119,23 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   function costAction(item) {
     const form = document.createElement('form');
     form.className = 'cost-version-editor';
-    const title = document.createElement('strong');
-    title.textContent = 'ยืนยัน DDP Thailand (บาท)';
     const select = document.createElement('select');
     select.required = true;
     select.setAttribute('aria-label', 'ฉบับราคาสำหรับ DDP Thailand (บาท)');
     select.append(new Option('เลือกฉบับราคา', ''));
-    form.append(title);
     for (const candidate of item.costChoices) {
-      const note = document.createElement('div');
-      note.className = 'table-secondary';
-      note.textContent = candidate.revision + ' · ' + candidate.group + ' · ' +
-        amount(Math.round(candidate.cost * 100)) + ' บาท/หน่วย';
-      form.append(note);
-      select.add(new Option(note.textContent, candidate.choice));
+      select.add(new Option(candidate.revision + ' · ' + candidate.group + ' · ' +
+        amount(Math.round(candidate.cost * 100)) + ' บาท/หน่วย', candidate.choice));
     }
+    const preview = document.createElement('div');
+    preview.className = 'commission-cost-preview';
+    function previewCost() {
+      const choice = item.costChoices.find(candidate => candidate.choice === select.value);
+      const unit = value => amount(Math.round(value * 100)) + ' บาท/หน่วย';
+      const current = item.unitCost == null ? 'ยังไม่มีต้นทุนที่ใช้คำนวณ' : unit(item.unitCost);
+      preview.textContent = 'ต้นทุนปัจจุบัน · ' + current + (choice ? ' → ต้นทุนที่เลือก · ' + unit(choice.cost) : '');
+    }
+    select.onchange = previewCost;
     const reference = document.createElement('input');
     reference.placeholder = 'เลขเอกสารอ้างอิง';
     reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิง DDP Thailand (บาท)');
@@ -134,9 +148,10 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     select.value = confirmed?.choice ?? '';
     reference.value = confirmed?.reference ?? item.decision?.reference ?? '';
     if (confirmed) status.textContent = '✓ ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
-    const buttonLabel = confirmed ? 'บันทึกการแก้ไข DDP Thailand (บาท)' : 'ยืนยัน DDP Thailand (บาท)';
+    previewCost();
+    const buttonLabel = 'บันทึกต้นทุน B';
     save.textContent = buttonLabel;
-    form.append(select, reference, save, status);
+    form.append(select, preview, reference, save, status);
     form.onsubmit = async event => {
       event.preventDefault();
       if (!select.value || !reference.value.trim()) return;
@@ -178,9 +193,11 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = deposit.number;
       wrapper.append(link);
     }
-    if (item.costChoices?.length) wrapper.append(costAction(item));
+    if (item.costChoices?.length) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
+      'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
     const canEditTier = item.needsReview || Boolean(item.savedTier && item.candidates.length);
-    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(problemAction(item));
+    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection('บันทึกเหตุผลที่รอตรวจ',
+      'เก็บหมายเหตุให้แอดมินตรวจต่อ รายการจะอยู่ในคิวจนกว่าข้อมูลครบ', problemAction(item)));
     if (!canEditTier && !item.needsQuote && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);
@@ -215,7 +232,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     const existing = item.savedTier ?? item.decision;
     const suggested = !existing && suggestion && item.candidates.find(candidate =>
       candidate.group === suggestion.group && candidate.level === suggestion.level);
-    button.textContent = existing ? 'แก้ชีตและ Tier' : suggested ? 'เลือก Tier ที่เสนอ' : 'เลือกชีตและ Tier';
+    button.textContent = existing ? 'แก้ Tier คอมมิชชัน C' : suggested ? 'เลือก Tier ที่เสนอสำหรับ C' : 'เลือก Tier คอมมิชชัน C';
     wrapper.append(button);
     button.onclick = () => {
       const form = document.createElement('form');
@@ -256,10 +273,13 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       reference.maxLength = 80;
       reference.value = existing?.reference ?? (references.length === 1 ? references[0].number : '');
       const save = document.createElement('button');
-      save.textContent = 'บันทึกชีตและ Tier';
+      save.textContent = 'บันทึก Tier คอมมิชชัน C';
       const message = document.createElement('small');
       message.setAttribute('role', 'status');
-      form.append(sheet, select, reference, preview, save, message);
+      const hint = document.createElement('p');
+      hint.className = 'table-secondary';
+      hint.textContent = 'เลือกกลุ่มราคาเพื่อคำนวณเรตและค่าคอมมิชชัน C ของบรรทัดนี้ ดูยอดก่อนบันทึกด้านล่าง';
+      form.append(hint, sheet, select, reference, preview, save, message);
       button.replaceWith(form);
       sheet.focus();
       form.onsubmit = async event => {
@@ -282,7 +302,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
         } finally {
           if (version === epoch) {
             sheet.disabled = select.disabled = reference.disabled = save.disabled = false;
-            save.textContent = 'บันทึกชีตและ Tier';
+            save.textContent = 'บันทึก Tier คอมมิชชัน C';
           }
         }
       };

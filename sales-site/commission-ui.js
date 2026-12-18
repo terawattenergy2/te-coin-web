@@ -261,8 +261,22 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       tier.group === suggestion.group && tier.level === suggestion.level);
     const details = document.createElement('details');
     details.className = 'commission-price-slots';
+    if (mismatch) {
+      const state = document.createElement('span');
+      state.className = 'commission-price-warning';
+      state.textContent = exact.length ? 'พบราคาในช่องอื่น' : 'ราคาไม่แมตช์';
+      cell.append(state);
+    }
+    const highlights = [...new Set(exact.map(slot =>
+      slot.revision + (slot.column ? ' · คอลัมน์ ' + slot.column : '') + ' · ' + slot.label))];
+    for (const value of highlights.slice(0, 2)) {
+      const highlight = document.createElement('div');
+      highlight.className = 'commission-price-highlight';
+      highlight.textContent = value;
+      cell.append(highlight);
+    }
     const title = document.createElement('summary');
-    title.textContent = mismatch ? 'ราคาไม่แมตช์' : 'ดูช่องราคาที่ตรง';
+    title.textContent = mismatch ? 'เทียบทุกฉบับ' : 'ดูหลักฐานราคา' + (highlights.length > 2 ? ' (' + highlights.length + ' ช่อง)' : '');
     details.append(title);
     function appendSlots(choices, heading) {
       if (!choices.length) return;
@@ -336,8 +350,16 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
           item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
-      for (const value of values) row.insertCell().append(value);
+      const headings = body.closest('table').tHead.rows[0].cells;
+      for (const [index, value] of values.entries()) {
+        const cell = row.insertCell();
+        cell.dataset.label = headings[index].textContent;
+        const content = document.createElement('div');
+        content.append(value);
+        cell.append(content);
+      }
       const cell = row.insertCell();
+      cell.dataset.label = 'การตรวจและเอกสารอ้างอิง';
       cell.append(review.action(item, suggestion));
       for (const evidence of item.priceEvidence ?? []) {
         const note = document.createElement('div');
