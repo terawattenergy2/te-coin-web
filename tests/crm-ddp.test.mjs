@@ -94,3 +94,21 @@ test('sales report holds both A and B for pending lines and flags unit cost abov
  assert.equal(result.base, null);
  assert.match(result.commissionItems[2].baseIssue, /ต้นทุนต่อหน่วย/);
 });
+
+test('provisional gross uses the displayed amounts without finalizing operating net', async () => {
+ const {estimateGrossProfit} = await import('../sales-site/profit-calculation.mjs');
+ assert.equal(estimateGrossProfit(25330000, 20173350, 2445764), 2710886);
+ assert.equal(estimateGrossProfit(null, 20173350, 2445764), null);
+ assert.equal(calculateProfit({sales:25330000, base:null, commission:null}, []).operatingNet, null);
+});
+
+test('admin expenses include dated items in partial months and keep undated totals separate', async () => {
+ const {adminExpensesForRange} = await import('../sales-site/profit-calculation.mjs');
+ const inputs = new Map([['2026-12',{bu:600,expenseItems:[
+   {date:'2026-12-10',cents:100}, {date:'2026-12-16',cents:200}, {cents:300},
+ ]}]]);
+ assert.deepEqual(adminExpensesForRange(['2026-12'],inputs,'2026-12-16','2026-12-31'),
+   {subtotal:200,undated:300,missingMonths:0});
+ assert.deepEqual(adminExpensesForRange(['2026-12'],inputs,'2026-12-01','2026-12-31'),
+   {subtotal:600,undated:0,missingMonths:0});
+});

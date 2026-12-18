@@ -1,3 +1,4 @@
+import {containsFullMonth, matchesDateRange} from './date-range.mjs';
 export const importFields = ['cif', 'duty', 'excise', 'vat', 'operations'];
 export const inputFields = ['base', 'commission', 'bu', 'salary', ...importFields];
 export const validMonth = month => typeof month === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
@@ -9,6 +10,37 @@ export function quarterMonths(month) {
 
 export function sumKnown(values) {
   return values.every(Number.isSafeInteger) ? values.reduce((sum, value) => sum + value, 0) : null;
+}
+
+export function adminExpensesForRange(months, inputs, from, to) {
+  const dated = [];
+  const undated = [];
+  let missingMonths = 0;
+  for (const month of months) {
+    const record = inputs.get(month);
+    if (!Number.isSafeInteger(record?.bu) && !record?.expenseItems?.length) {
+      missingMonths++;
+      continue;
+    }
+    const items = record.expenseItems?.length ? record.expenseItems : [{cents:record.bu}];
+    for (const item of items) {
+      if (item.date ? matchesDateRange(item.date, from, to) : containsFullMonth(month, from, to) || item.cents === 0) {
+        dated.push(item.cents);
+      } else if (!item.date) {
+        undated.push(item.cents);
+      }
+    }
+  }
+  return {
+    subtotal: missingMonths === months.length ? null : sumKnown(dated),
+    undated: sumKnown(undated),
+    missingMonths,
+  };
+}
+
+export function estimateGrossProfit(sales, base, commission) {
+  if (!Number.isSafeInteger(sales)) return null;
+  return sales - (base ?? 0) - (commission ?? 0);
 }
 
 export function salesForMonth(report, month) {
