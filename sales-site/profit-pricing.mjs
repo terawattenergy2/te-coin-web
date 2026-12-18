@@ -123,7 +123,7 @@ function rightmostMatches(matches, price, catalog, workbook) {
   return matches.filter((_, index) => columns[index] === last);
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, datedPricing = false, includeDdp = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, datedPricing = false, includeDdp = false, excludePendingTotals = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog, workbook);
   const schedule = report?.meta?.source === 'invoices' || !catalog ? null :
     (datedPricing || catalog.priceSchedule ? priceSchedule(catalog) : null);
@@ -146,6 +146,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   const lineCounts = new Map();
   const source = report?.meta?.source === 'invoices' ? 'invoices' : 'receipts';
   let sales = 0;
+  let pendingTotals = 0;
   let base = 0;
   let ddpTotal = 0, ddpLines = 0, ddpMissing = 0;
   let commission = 0;
@@ -165,8 +166,6 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const lineKey = JSON.stringify([...signature, occurrence]);
     const mapping = mappedProduct(model);
     if (excluded || (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
-    if (Number.isFinite(net)) sales += Math.round(net * 100);
-    else salesComplete = false;
     const edition = schedule?.findLast(period => period.from <= date);
     const editionOptions = revision => (editionLookups.get(revision)?.(mapping?.model ?? model, description) ?? [])
       .filter(product => !mapping || product.group === mapping.group && product.model === mapping.model);
@@ -309,13 +308,13 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       baseIssue = deposit ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
         charge ? 'รายการค่าบริการหรือค่าใช้จ่ายที่ปันให้สินค้า' : 'รายการนี้ไม่มียอดขายสุทธิ';
     } else if (costKnown) {
-      base += baseCents;
-      costLines++;
-      if (date < catalog.effectiveFrom) referenceCostLines++;
-      if (costBasis > 0 && baseCents > costBasis) {
+      const unitOverCost = unitPrice > 0 && salesCents > 0 && Math.round(unitCost * 100) > unitPrice;
+      if (unitOverCost || costBasis > 0 && baseCents > costBasis) {
         baseNeedsReview = true;
         const amount = cents => (cents / 100).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        baseIssue = 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิก่อน VAT' +
+        baseIssue = unitOverCost
+          ? 'ต้นทุนต่อหน่วย ' + amount(Math.round(unitCost * 100)) + ' บาท สูงกว่าราคาเทียบต่อหน่วย ' + amount(unitPrice) + ' บาท'
+          : 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิก่อน VAT' +
           (costDeposit ? ' รวมมัดจำจาก ' + costDeposit.receipts.join(', ') : ' หลังส่วนลด') +
           ' ' + amount(costBasis) + ' บาท · ส่วนต่าง ' + amount(baseCents - costBasis) + ' บาท';
         issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
@@ -336,6 +335,20 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     }
     const appliedRate = rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
     const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
+    const commissionNeedsReview = commissionCents == null &&
+      Boolean((schedule || options.length || historicalMatches.length) && (hasUnits || deposit));
+    if (excludePendingTotals && (baseNeedsReview || commissionNeedsReview)) {
+      pendingTotals++;
+      baseComplete = false;
+    } else {
+      if (salesCents != null) sales += salesCents;
+      else salesComplete = false;
+      if (costKnown) {
+        base += baseCents;
+        costLines++;
+        if (date < catalog.effectiveFrom) referenceCostLines++;
+      }
+    }
     let commissionIssue = '';
     if (commissionCents != null) {
       commission += commissionCents;
@@ -352,7 +365,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : matchingRates.size > 1 ? 'ราคาขายตรงกับหลายเรตคอมมิชชัน'
         : !Number.isFinite(net) ? 'ยังยืนยันยอดขายสุทธิก่อน VAT ไม่ได้'
         : 'ราคาขายต่อหน่วยไม่ตรงคอลัมน์ราคา' + (edition ? ' · ตรวจฉบับตามวันที่ RE และ QT อ้างอิง' : '');
-      if ((schedule || options.length || historicalMatches.length) && (hasUnits || deposit)) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
+      if (commissionNeedsReview) issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'C', reason: commissionIssue});
     }
     commissionItems.push({id, number, date, seller, customer, model, matchedModel, source, lineKey, needsReview,
       candidates: candidates.map(candidate => {
@@ -385,5 +398,5 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     matchedDdp: ddpLines ? ddpTotal : null, ddpMissing,
     sales: salesComplete ? sales : null, base: baseComplete ? base : null,
     commission: commissionComplete ? commission : null,
-    matchedBase: costLines ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
+    pendingTotals, matchedBase: costLines || pendingTotals ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
 }

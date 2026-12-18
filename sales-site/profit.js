@@ -543,7 +543,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         readReport('receipts'), readReport(source), loadInputs(), readCatalog(), commissionUI.readRules(), commissionUI.readReview(), baseCostEditor?.loadSource(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, ...review}));
+      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, excludePendingTotals:true, ...review}));
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
         bu: individual ? null : sumKnown(salesMonths.map(key => containsFullMonth(key, from, to) ? inputs.get(key)?.bu : null)),
@@ -602,6 +602,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         const operating = $('profit-operating');
         operating.replaceChildren();
         const matchedBase = partial('matchedBase');
+        const pendingTotals = selected.reduce((sum, month) => sum + month.pendingTotals, 0);
         const baseLabel = referenceCostLines ? 'B · Base Cost (รวมต้นทุนอ้างอิง)' : 'B · Base Cost';
         for (const [label, value, total] of [
           ['A · ยอดขาย', monthly.sales], [baseLabel, monthly.base ?? matchedBase],
@@ -618,11 +619,17 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
             note.textContent = 'รอยอด ' + missing.join(', ') + ' ให้ครบ';
             row.cells[1].append(note);
           }
+          if (label === 'A · ยอดขาย' && pendingTotals) {
+            const note = document.createElement('small');
+            note.className = 'profit-base-note';
+            note.textContent = 'พักยอดรอตรวจ ' + pendingTotals.toLocaleString('th-TH') + ' รายการ';
+            row.cells[1].append(note);
+          }
           if (label !== baseLabel) continue;
           if (monthly.base == null) {
             const note = document.createElement('small');
             note.className = 'profit-base-note';
-            note.textContent = matchedBase != null ? 'ยอดเฉพาะรายการที่จับคู่ได้' :
+            note.textContent = matchedBase != null ? 'ยอดเฉพาะรายการที่ผ่านตรวจ' :
               catalog ? 'ยังไม่มีรายการที่คำนวณต้นทุนได้' : 'ยังไม่มีตาราง BaseCost ที่ใช้คำนวณ';
             row.cells[1].append(note);
           }

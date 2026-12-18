@@ -71,3 +71,26 @@ test('a reconciled prior deposit changes the cost comparison once without increa
  assert.equal(reconcileCostDeposits({...report, installments:[{...payment, net:500}]}).size, 0);
  assert.equal(reconcileCostDeposits({...report, rows:[balance]}).size, 0);
 });
+
+test('sales report holds both A and B for pending lines and flags unit cost above the comparison price', async () => {
+ const {defaultCommissionRule} = await import('../sales-site/commission-rules.mjs');
+ const regular = row();
+ const discounted = row();
+ discounted[0] = 2;
+ discounted[12] = 200;
+ const tooExpensive = {...product, model:'Expensive', sku:'124', cost:210};
+ const flagged = row(2, '2026-11-14', 'A', 'Expensive');
+ flagged[0] = 3;
+ flagged[12] = 440;
+ const unmatched = row(1, '2026-11-14', 'A', 'Unknown');
+ unmatched[0] = 4;
+ const result = priceSigSales({rows:[regular, discounted, flagged, unmatched]}, '2026-11',
+  {...catalog, products:[product, tooExpensive]}, {
+   workbook, excludePendingTotals:true, rules:[{...defaultCommissionRule,effectiveFrom:'2026-10-01'}],
+  });
+ assert.equal(result.pendingTotals, 3);
+ assert.equal(result.sales, 40000);
+ assert.equal(result.matchedBase, 24069);
+ assert.equal(result.base, null);
+ assert.match(result.commissionItems[2].baseIssue, /ต้นทุนต่อหน่วย/);
+});
