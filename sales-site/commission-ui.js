@@ -307,7 +307,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       : detailMonth ? data.items.filter(item => item.date.startsWith(detailMonth + '-')) : data.items;
     const suggestion = selectedDocument ? suggestDocumentTier(documentItems) : undefined;
     const notice = $('commission-tier-suggestion');
-    notice.hidden = !selectedDocument;
+    notice.hidden = !selectedDocument || documentItems.every(item => item.paymentPending);
     notice.textContent = suggestion
       ? 'Tier ที่เสนอ · ' + suggestion.group + ' · ' + (priceTierLabels[suggestion.group]?.[suggestion.level] ?? suggestion.level) +
         ' · ตรง ' + suggestion.count + ' จาก ' + suggestion.total + ' รายการที่มีราคาเทียบ'
@@ -324,14 +324,14 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     const items = documentItems.filter(item => {
       const complete = item.commissionCents != null && (!selectedDocument || !item.baseNeedsReview);
       return (!people.value || nameFor(item) === people.value) &&
-        (!filter.value || (filter.value === 'pending-commission' ? item.commissionCents == null :
+        (!filter.value || (filter.value === 'pending-commission' ? !item.paymentPending && item.commissionCents == null :
           (filter.value === 'matched') === complete));
     });
     const matched = items.filter(item => item.commissionCents != null);
     const sum = matched.reduce((total, item) => total + item.commissionCents, 0);
     $('commission-detail-summary').textContent = (detailMonth || data.from + ' ถึง ' + data.to) + ' · ' + items.length +
-      ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอตรวจ B ' +
-      items.filter(item => item.baseNeedsReview).length + ' · รอตรวจ C ' + (items.length - matched.length);
+      ' รายการ · ค่าคอมที่คำนวณได้ ' + money(sum) + ' บาท (' + matched.length + ' รายการ) · รอชำระครบ ' + items.filter(item => item.paymentPending).length + ' · รอตรวจ B ' +
+      items.filter(item => item.baseNeedsReview).length + ' · รอตรวจ C ' + items.filter(item => !item.paymentPending && item.commissionCents == null).length;
     const pages = Math.max(1, Math.ceil(items.length / pageSize));
     page = Math.min(page, pages - 1);
     const body = $('commission-detail-rows');
@@ -340,14 +340,14 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       const row = body.insertRow();
       const values = [
         stacked(docLink(item), [item.date, item.depositQuote && 'เงินมัดจำ'].filter(Boolean).join(' · ')), stacked(nameFor(item), item.customer),
-        stacked(item.model, [item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
+        stacked(item.model, item.paymentPending ? 'พักยอดขาย ต้นทุน และค่าคอมมิชชัน' : [item.payment?.complete && 'รับครบ 100% · ' + item.payment.numbers.join(', '), item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
           item.costDeposit && 'ฐานเทียบต้นทุน ' + money(item.costBasis) + ' บาท · รวมมัดจำ ' +
             money(item.costDeposit.amount) + ' บาท จาก ' + item.costDeposit.receipts.join(', ') + ' · ' + item.costDeposit.quote,
           item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · ' + item.baseIssue,
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
-        priceComparison(item, suggestion),
-        stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels.join(' / ') || '—',
+        item.paymentPending ? '—' : priceComparison(item, suggestion),
+        stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels?.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
           item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),

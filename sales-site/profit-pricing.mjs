@@ -158,15 +158,30 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   let baseComplete = Boolean(report && catalog);
   let commissionComplete = baseComplete;
   for (const row of report?.rows ?? []) {
-    const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, net, , excluded, , , description] = row;
+    const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, originalNet, , excluded, , , description] = row;
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to)) continue;
-    const signature = [source, id, number, date, model, quantity, raw, net, unit];
+    const signature = [source, id, number, date, model, quantity, raw, originalNet, unit];
     const baseKey = JSON.stringify(signature);
     const occurrence = (lineCounts.get(baseKey) ?? 0) + 1;
     lineCounts.set(baseKey, occurrence);
     const lineKey = JSON.stringify([...signature, occurrence]);
     const mapping = mappedProduct(model);
     if (excluded || (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
+    if (report.suppressed?.has(row)) continue;
+    const payment = report.payments?.get(row);
+    const net = payment?.net != null ? payment.net / 100 : originalNet;
+    if (payment && (!payment.complete || payment.date && to && payment.date > to)) {
+      const money = amount => (amount / 100).toLocaleString('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
+      const reason = ['รอยืนยันชำระครบ 100%',
+        payment.received != null && 'ยืนยันรับก่อน VAT ' + money(payment.received) + ' บาท',
+        payment.expected != null && 'ยอดเต็ม ' + money(payment.expected) + ' บาท',
+        payment.numbers.length && 'ใบที่พบ ' + payment.numbers.join(', '),
+      ].filter(Boolean).join(' · ');
+      issues.push({lineKey, documentKey:source + ':' + id, number, model, kind:'payment', reason});
+      commissionItems.push({id, number, date, seller, customer, model, source, lineKey,
+        basis:null, issue:reason, paymentPending:true, reviewProblem:decisions.get('R:' + lineKey)});
+      continue;
+    }
     const edition = schedule?.findLast(period => period.from <= date);
     const editionOptions = revision => (editionLookups.get(revision)?.(mapping?.model ?? model, description) ?? [])
       .filter(product => !mapping || product.group === mapping.group && product.model === mapping.model);
@@ -379,7 +394,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         const cost = matchedCostFor(matches);
         return {...candidate, baseCents: costFor(cost)};
       }),
-      decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
+      payment, decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
       reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote, costDeposit, costBasis,
       reviewNotes: [
         ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),

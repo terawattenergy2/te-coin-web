@@ -81,6 +81,23 @@ export function flowDocumentTotal(doc, base = receiptNetBeforeVat(doc)) {
  return base == null || vat == null ? null : (Math.round(base * 100) + Math.round(vat * 100)) / 100;
 }
 
+export function splitReceiptExpected(doc) {
+ const base = receiptNetBeforeVat(doc);
+ const subtotal = doc.items.reduce((sum, item) => sum + (amount(item.total) ?? 0), 0);
+ if (!(base > 0 && subtotal > 0) || doc.items.some(item => !hasProductName(item) ||
+   depositPattern.test(String(item.name ?? '')))) return null;
+ const discount = amount(doc.discountAmount) ?? 0;
+ const deduction = amount(doc.documentDeductionAmount) ?? 0;
+ const total = subtotal - discount - deduction;
+ const vat = amount(doc.vatAmount) ?? 0;
+ if (String(doc.isVatInclusive).toLowerCase() === 'true') {
+  const rate = (amount(doc.vatRate) ?? (vat > 0 ? vat * 100 / base : 0)) / 100;
+  const net = Math.round(total / (1 + rate) * 100) / 100;
+  return Math.round((net - base) * 100) > 1 ? net : null;
+ }
+ return Math.round((total - base) * 100) > 1 ? total : null;
+}
+
 function integerParts(value) {
  const [, digits, fraction = '', exponent = '0'] = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value).trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '').replace(/^\./, '0.'));
  return [BigInt(digits + fraction), fraction.length - Number(exponent)];
@@ -243,6 +260,7 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
    [...new Set(String(doc.reference ?? '').toUpperCase().match(/\bINV[0-9]+\b/g) ?? [])],
    String(doc.contactId ?? ''),
    flowDocumentTotal(doc, base),
+   splitReceiptExpected(doc),
   ]);
   if (allocated[0] != null) reconciled++;
   if (date && doc.items.length) {
@@ -383,8 +401,8 @@ export function buildReviewData(receipts, now = new Date(), quotes = new Map(), 
  const unresolvedInstallments = [];
  for (const doc of receipts) {
   const lines = doc.items.filter(item => depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? '')));
-  if (!lines.length) continue;
-  const direct = lines.flatMap(item => reviewQuoteNumbers(item, doc));
+  if (!lines.length && !splitReceiptExpected(doc)) continue;
+  const direct = (lines.length ? lines : doc.items).flatMap(item => reviewQuoteNumbers(item, doc));
   const referenceInvoices = receiptInvoiceReferences(doc).map(({type,id}) =>
    (type === '7' ? invoices : cashInvoices).get(id)).filter(invoice => invoice && sameContact(doc, invoice));
   const upstream = trace?.documentsBeforeReceipt(String(doc.documentId)) ?? [];

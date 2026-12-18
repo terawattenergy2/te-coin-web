@@ -10,7 +10,7 @@ import {calculateImportEntry, calculateImportProduct, importProductUnits, claimF
 import {containsFullMonth, lastDayOfMonth, matchesDateRange, monthsInRange} from './date-range.mjs';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {priceSchedule, validPriceDate} from './price-schedule.mjs';
-import {reconcileCostDeposits} from './profit-deposits.mjs';
+import {reconcileInstallments, reconcileInvoicePayments} from './profit-deposits.mjs';
 import {priceSigSales} from './profit-pricing.mjs';
 import {adminExpensesForRange, calculateProfit, estimateGrossProfit, quarterMonths, importFields, sumKnown, validMonth} from './profit-calculation.mjs';
 
@@ -21,9 +21,9 @@ const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
 }).format(new Date());
 
 const rowsByReportMonth = new WeakMap();
-const depositsByReport = new WeakMap();
+const paymentsByReport = new WeakMap();
 
-function reportMonth(report, month) {
+function reportMonth(report, month, receiptReport = report) {
   if (!report) return report;
   if (!rowsByReportMonth.has(report)) {
     const months = new Map();
@@ -34,9 +34,10 @@ function reportMonth(report, month) {
       months.get(key).push(row);
     }
     rowsByReportMonth.set(report, months);
-    depositsByReport.set(report, reconcileCostDeposits(report));
+    paymentsByReport.set(report, report.meta?.source === 'invoices'
+      ? reconcileInvoicePayments(report, receiptReport) : reconcileInstallments(report));
   }
-  return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], costDeposits: depositsByReport.get(report)};
+  return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], ...paymentsByReport.get(report)};
 }
 
 export function createProfit({getRecord, saveRecord, readReport, readProductsReport, currentSource, canonicalSeller, getCatalog, saveCatalog, getCatalogSource, saveCatalogSource, getExpenses, getExpenseGroups, saveExpenseGroups, commissionUI, payrollRequest}) {
@@ -545,7 +546,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         readReport('receipts'), readReport(source), loadInputs(), readCatalog(), commissionUI.readRules(), commissionUI.readReview(), baseCostEditor?.loadSource(),
       ]);
       if (version !== reportVersion) return;
-      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, excludePendingTotals:true, ...review}));
+      const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key, cashReport), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, excludePendingTotals:true, ...review}));
       const adminExpenses = individual ? null : adminExpensesForRange(salesMonths, inputs, from, to);
       const monthly = {
         ...Object.fromEntries(['sales', 'base', 'commission'].map(key => [key, sumKnown(selected.map(row => row[key]))])),
@@ -581,8 +582,8 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
       }
       issueList.update(issueRows.values(), pendingBase, reviewedRows.values());
       $('profit-sales-basis').textContent = source === 'invoices'
-        ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยังมีผล'
-        : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่ชำระครบ';
+        ? 'ยอดขาย Sigenergy ก่อน VAT จากใบกำกับภาษีที่ยืนยันว่ารับชำระครบ 100%'
+        : 'ยอดขาย Sigenergy ก่อน VAT จากใบเสร็จที่รับชำระครบ 100%';
       function renderTotals(costs, expenseError) {
         const recordedSalaryMonths = salesMonths.filter(key => Array.isArray(inputs.get(key)?.manualSalary)).length;
         const salaryDocs = salesMonths.flatMap(key => inputs.get(key)?.manualSalary ?? [])
@@ -628,7 +629,7 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         }
         function commissionReview(cell, periods, mode, month) {
           const pending = periods.reduce((sum, period) => sum +
-            period.commissionItems.filter(item => item.commissionCents == null).length, 0);
+            period.commissionItems.filter(item => !item.paymentPending && item.commissionCents == null).length, 0);
           if (pending && periods.some(period => period.matchedCommission != null)) addNote(cell, 'ยอดบางส่วน');
           addReviewAction(cell, 'ตรวจค่าคอม', pending,
             () => commissionUI.openDetails(mode, undefined, {pendingCommission:true, month}));
@@ -710,6 +711,9 @@ export function createProfit({getRecord, saveRecord, readReport, readProductsRep
         const notes = [];
         if (expenseError) notes.push('อ่านค่าใช้จ่ายจาก FlowAccount ไม่สำเร็จ · ' + expenseError.message);
         else if (!costs) notes.push('แสดงยอดขายและต้นทุนแล้ว · กำลังอ่านค่าใช้จ่ายจาก FlowAccount…');
+        const paymentsPending = new Set([...selected, ...cashPricing].flatMap(period =>
+          period.issues.filter(issue => issue.kind === 'payment').map(issue => issue.documentKey)));
+        if (paymentsPending.size) notes.push('พักยอด ' + paymentsPending.size + ' เอกสารที่ยังยืนยันชำระครบ 100% ไม่ได้');
         if (referenceCostLines) notes.push('B ใช้ราคา DDP ใน BaseCost เป็นราคาอ้างอิงสำหรับ ' +
           referenceCostLines.toLocaleString('th-TH') + ' รายการที่ขายก่อนวันที่ตารางมีผล');
         if (individual) notes.push('D, F และ G เป็นยอดรวมของ BU จึงยังไม่มีส่วนจัดสรรรายบุคคล');

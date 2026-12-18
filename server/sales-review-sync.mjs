@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { buildReviewData, depositPattern, receiptInvoiceReferences, reviewQuoteNumbers, shippingInvoiceIds, shippingPattern } from './sales-review-data.mjs';
+import { buildReviewData, depositPattern, receiptInvoiceReferences, reviewQuoteNumbers, shippingInvoiceIds, shippingPattern, splitReceiptExpected } from './sales-review-data.mjs';
 
 import { traceSaleDocuments } from './sale-document-trace.mjs';
 
@@ -110,7 +110,7 @@ async function findReportDocuments(flow, path, keys, keyOf, matches) {
 export async function loadSalesReview(flow, interval) {
   const allReceipts = await fetchReviewReceipts(flow, interval);
   const receipts = allReceipts.filter(isPaidReceipt);
-  const installmentReceipts = receipts.filter(receipt => receipt.items.some(item =>
+  const installmentReceipts = receipts.filter(receipt => splitReceiptExpected(receipt) || receipt.items.some(item =>
     depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? ''))));
   const shippingReceipts = receipts.filter(receipt => receipt.items.some(item => shippingPattern.test(item.name || '')));
   const invoiceIds = new Set(shippingReceipts.flatMap(shippingInvoiceIds));
@@ -132,8 +132,9 @@ export async function loadSalesReview(flow, interval) {
   const cashInvoices = await findReportDocuments(flow, 'cash-invoices', new Set([...cashInvoiceIds, ...contacts]), idOf,
     document => inAudit(document) || cashInvoiceIds.has(idOf(document)));
   const billing = await findReportDocuments(flow, 'billing-notes', contacts, idOf, inAudit);
+  const splitReceipts = new Set(installmentReceipts.filter(receipt => splitReceiptExpected(receipt)));
   const numbers = new Set(receipts.flatMap(receipt => receipt.items.filter(item =>
-    depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? '')) || shippingPattern.test(item.name || ''))
+    splitReceipts.has(receipt) || depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? '')) || shippingPattern.test(item.name || ''))
     .flatMap(item => reviewQuoteNumbers(item, receipt))));
   for (const invoice of invoices.values()) for (const number of reviewQuoteNumbers({}, invoice)) numbers.add(number);
   const numberOf = document => String(document.documentSerial ?? '').toUpperCase();
