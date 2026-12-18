@@ -55,10 +55,14 @@ export function createPayrollDialog(request) {
       const audit = new Map(data.audit.map(row => [row.number, row]));
       const recipientFor = number => salary.get(number)?.recipients?.join(', ') ||
         audit.get(number)?.recipient || 'ไม่พบชื่อผู้รับใน API';
-      const query = search.value.trim().toLowerCase();
+      const query = search.value.normalize('NFKC').trim().toLowerCase();
       const numbers = [...new Set([...salary.keys(), ...audit.keys()])]
         .sort((a,b) => recipientFor(a).localeCompare(recipientFor(b), 'th') || a.localeCompare(b));
-      const shownNumbers = numbers.filter(number => (recipientFor(number) + ' ' + number).toLowerCase().includes(query));
+      const shownNumbers = numbers.filter(number => {
+        const candidate = audit.get(number);
+        return [recipientFor(number), candidate?.recipient, number, ...(candidate?.evidence ?? []),
+          ...(candidate?.context ?? [])].join(' ').normalize('NFKC').toLowerCase().includes(query);
+      });
       total += numbers.length;
       visible += shownNumbers.length;
       const section = document.createElement('section');

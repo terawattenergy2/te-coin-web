@@ -39,7 +39,9 @@ const payrollTextKey = value => String(value ?? '').normalize('NFKC').replace(/[
 const wageWords = /เงนเดอน|คาจาง|คาแรง|payroll|salary/i;
 const payrollWords = /เงนพเศษ|คาดแล\s*BU|คาตอบแทนพนกงาน|คาตอบแทนประจำเดอน|คาจางรายวน|คาจางรายเดอน|คาแรงรายวน|คาลวงเวลา|คาทำงานลวงเวลา|\bOT\b|overtime|wages|payslip|pay slip|โบนส|bonus|เบยขยน|คากะ|คาตำแหนง|เงนประจำตำแหนง/i;
 
-function salaryEvidence(item, project, onlyLine) {
+const monthlyWage = /^(?:คาจาง|คาแรง)\s*(?:[-–—:/]\s*)?(?:ประจำ\s*(?:เดอน|งวด)|รายเดอน|เดอน|งวด)/;
+
+function salaryEvidence(item, project, onlyLine, sellerId) {
   if (String(item.debitCode ?? item.expenseDebitCode).trim() === '53011.01') return 'รหัสบัญชี 53011.01';
   const credit = String(item.creditCode ?? item.expenseCreditCode ?? '').trim();
   const creditName = payrollTextKey(item.creditNameLocal).replace(/\s+/g, '');
@@ -52,6 +54,9 @@ function salaryEvidence(item, project, onlyLine) {
   });
   if (accountName) return 'ชื่อบัญชี: ' + accountName;
   const description = payrollTextKey(item.description);
+  if (sellerId && monthlyWage.test(description.trim())) {
+    return 'ค่าจ้างรายเดือนของผู้รับในทีม BU SIG · ' + item.description;
+  }
   const payrollProject = isSig(project) && wageWords.test(payrollTextKey(project));
   const sigContext = isSig(description) || isSig(project) || /^sig$/i.test(String(project ?? '').trim());
   if (sigContext && (wageWords.test(description) || payrollProject && /เงนพเศษ|คาดแล\s*BU/i.test(description))) {
@@ -92,7 +97,9 @@ export async function readProfitExpenses(flow) {
       const paymentDate = String(doc.payments?.paymentDate ?? '').slice(0, 10);
       const salaryDate = validPriceDate(paymentDate) ? paymentDate : String(doc.publishedOn ?? '').slice(0, 10);
       const items = doc.items ?? [];
-      const evidence = items.map(item => salaryEvidence(item, doc.projectName, items.length === 1));
+      const evidence = items.map(item => salaryEvidence(
+        item, doc.projectName, items.length === 1, payrollSellerId(doc.contactName, item.description),
+      ));
       const salary = items.filter((item, index) => evidence[index]);
       const paid = isPaid(doc);
       const documentDate = String(doc.publishedOn ?? '').slice(0, 10);

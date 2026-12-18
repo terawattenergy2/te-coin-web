@@ -83,3 +83,22 @@ test('payroll credit on expense API lines identifies the recipient and keeps unp
     [{sellerId:'chawanun', recipient:'ชวนันท์ ทองผา', cents:2000000}]);
   assert.equal(report.payrollAudit['2026-12'][1].matched, false);
 });
+
+test('monthly wages for a roster member are found on general service accounts', async () => {
+  const employee = 'นางสาวฐิตวันต์ อุทยานานนท์';
+  const monthly = {debitCode:'53119', creditCode:'21399', description:'ค่าจ้าง - เดือน กันยายน 2569', total:30000};
+  const reimbursement = {...monthly, description:'ค่าเลี้ยงลูกค้า', total:1000};
+  const list = [
+    {documentId:145, documentSerial:'EXP2026090145', contactName:employee, statusString:'paid',
+      publishedOn:'2026-09-29', items:[monthly, reimbursement]},
+    {documentId:146, documentSerial:'EXP2026090146', contactName:'บริษัทผู้ให้บริการ', statusString:'paid',
+      publishedOn:'2026-09-29', items:[monthly]},
+  ];
+  const report = await readProfitExpenses(async () => ({data:{list, totalDocument:list.length}}));
+  const [salary] = report.months['2026-09'].salary;
+  assert.equal(report.months['2026-09'].salary.length, 1);
+  assert.equal(salary.number, 'EXP2026090145');
+  assert.equal(salary.cents, 3000000);
+  assert.deepEqual(salary.recipients, ['ฐิตวันต์ อุทยานานนท์']);
+  assert.equal(report.payrollAudit['2026-09'][1].matched, false);
+});

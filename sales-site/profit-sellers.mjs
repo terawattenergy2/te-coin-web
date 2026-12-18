@@ -17,7 +17,10 @@ export function payrollSellerId(contact, description) {
   const text = key(description);
   const padded = ' ' + text.replace(/[:;,()]/g, ' ') + ' ';
   const ids = new Set([...aliases].filter(([name]) => padded.includes(' ' + name + ' ')).map(([, id]) => id));
-  const contactId = buSigSellerId(key(contact).replace(/^(?:นาย|นางสาว|นาง|คุณ|mr\.?|mrs\.?|ms\.?)[\s.]+/i, ''));
+  const contactName = key(contact);
+  const contactId = buSigSellerId(contactName) ?? buSigSellerId(
+    contactName.replace(/^(?:(?:นางสาว|นาย|นาง|คุณ)\s*|(?:mr\.?|mrs\.?|ms\.?)[\s.]+)/i, ''),
+  );
   if (!ids.size) return contactId;
   if (ids.size === 1 && (!contactId || ids.has(contactId))) return ids.values().next().value;
 }
