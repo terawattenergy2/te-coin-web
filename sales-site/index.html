@@ -21,7 +21,22 @@
 <button type="button" data-view="commission-admin">ตั้งค่าคอมมิชชัน</button>
 <button type="button" data-view="review">ตรวจสอบข้อมูล</button>
 </nav>
-<button type="button" id="logout" hidden>ออกจากระบบ</button>
+<div class="crm-navbar-actions">
+ <div id="crm-notifications" hidden>
+  <button type="button" id="crm-notification-toggle" aria-controls="crm-notification-panel" aria-expanded="false">
+   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke-linecap="round" stroke-linejoin="round"/>
+   </svg>
+   <span class="crm-notification-label">แจ้งเตือน</span><span id="crm-notification-count" hidden></span>
+  </button>
+  <section id="crm-notification-panel" aria-labelledby="crm-notification-title" hidden>
+   <h2 id="crm-notification-title">ปัญหาที่บันทึกไว้</h2>
+   <p id="crm-notification-status" role="status"></p>
+   <ul id="crm-notification-list"></ul>
+  </section>
+ </div>
+ <button type="button" id="logout" hidden>ออกจากระบบ</button>
+</div>
 </header>
 <main>
 <div class="page-heading">

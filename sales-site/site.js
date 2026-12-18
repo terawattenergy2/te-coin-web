@@ -1,3 +1,4 @@
+import {createIssueNotifications} from './issue-notifications.js';
 import {createCommissionUI} from './commission-ui.js';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
 import {createProfit} from './profit.js';
@@ -166,6 +167,8 @@ const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, readCachedQuo
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
+const getCommissionDecisions = async () => (await json(await reportRequest('commission-decisions'))).decisions;
+const notifications = createIssueNotifications(getCommissionDecisions);
 const commissionUI = createCommissionUI({
   showReceiptProducts,
   productOptions: {
@@ -174,9 +177,14 @@ const commissionUI = createCommissionUI({
     getMappings: async () => (await json(await reportRequest('commission-products'))).mappings,
     saveMapping: async mapping => (await json(await reportRequest('save-commission-product', 'POST', undefined, mapping))).mapping,
   },
-  getDecisions: async () => (await json(await reportRequest('commission-decisions'))).decisions,
+  getDecisions: getCommissionDecisions,
   checkQuotes: async (source, id) => (await json(await reportRequest('commission-quotes', 'GET', id, undefined, source))).quotes,
-  saveDecision: async decision => (await json(await reportRequest('save-commission-decision', 'POST', undefined, decision))).decision,
+  saveDecision: async decision => {
+    const epoch = loginEpoch;
+    const saved = (await json(await reportRequest('save-commission-decision', 'POST', undefined, decision))).decision;
+    if (epoch === loginEpoch) notifications.record(saved);
+    return saved;
+  },
   onResolution: () => { if (selectedView === 'profit') profit.open(false); },
   getRules: async () => (await json(await reportRequest('commission-rules'))).rules,
   saveRule: async rule => (await json(await reportRequest('save-commission-rules', 'POST', undefined, rule))).rule,
@@ -721,6 +729,7 @@ function showLogin(message = '') {
   saleSuccess.reset();
   profit.reset();
   commissionUI.reset();
+  notifications.reset();
   $('profit').hidden = $('profit-admin').hidden = $('company-expenses').hidden = $('commission-admin').hidden = true;
   setLoginVisible(true);
   $('logout').hidden = true;
@@ -822,6 +831,7 @@ async function openReport(source = selectedSource) {
 function openWorkspace() {
   views.hidden = navToggle.hidden = $('logout').hidden = false;
   setLoginVisible(false);
+  notifications.start();
   showView(selectedView);
   return withLoading('report', 'กำลังโหลดรายงานยอดขาย', 'กำลังอ่านข้อมูลและตัวกรอง CRM', openReport);
 }

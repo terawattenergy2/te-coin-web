@@ -865,3 +865,31 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
     grid-column: 1 / -1;
   }
 }
+
+.crm-navbar-actions { display: flex; align-items: center; gap: 8px; justify-self: end; }
+.crm-navbar #crm-notification-toggle {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  color: #174981; background: #edf4fb; font-size: .875rem;
+}
+.crm-navbar #crm-notification-toggle.has-issues { color: #fff; background: #aa241b; }
+.crm-navbar #crm-notification-toggle:focus-visible { outline: 2px solid #185497; outline-offset: 2px; }
+#crm-notification-count {
+  min-width: 1.5em; padding-inline: .25em; border-radius: .4em;
+  color: #86190f; background: #fff0ee; text-align: center; font-variant-numeric: tabular-nums;
+}
+#crm-notification-panel {
+  position: absolute; z-index: 2; right: var(--page-gutter); top: calc(100% + 6px);
+  width: min(29rem, calc(100vw - 2 * var(--page-gutter))); max-height: 65dvh; overflow: auto;
+  padding: 14px; border: 1px solid var(--panel-line); border-radius: 12px;
+  color: #182c41; background: #fff; box-shadow: 0 16px 34px #173d6833;
+}
+#crm-notification-panel h2 { margin: 0; font-size: 1rem; }
+#crm-notification-panel ul { margin: 0; padding: 0; list-style: none; }
+#crm-notification-panel li { padding-block: .65rem; border-bottom: 1px solid var(--panel-line); overflow-wrap: anywhere; }
+#crm-notification-panel li:last-child { border-bottom: 0; }
+#crm-notification-panel p { margin: .2rem 0; }
+#crm-notification-panel small { color: #4b6076; }
+@media (max-width: 600px) {
+  .crm-notification-label { display: none; }
+  .crm-navbar #crm-notification-toggle { padding-inline: 8px; }
+}
