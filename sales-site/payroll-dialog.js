@@ -84,9 +84,13 @@ export function createPayrollDialog(request) {
           candidate.reason || 'วันที่ที่ใช้คำนวณอยู่คนละเดือน';
         const date = entry?.date || candidate?.paymentDate || candidate?.documentDate || '—';
         const amount = entry?.cents ?? candidate?.documentCents;
+        const breakdown = entry?.allocations?.length > 1
+          ? entry.allocations.map(part => (part.recipient || 'ไม่พบชื่อผู้รับใน API') +
+            ' · ' + (part.cents == null ? 'ไม่พบยอด' : money.format(part.cents / 100) + ' บาท'))
+          : [];
         const evidence = candidate?.evidence?.length ? candidate.evidence : candidate?.context;
         for (const [value, note] of [
-          [recipient, number],
+          [recipient, [number, ...breakdown]],
           [date, candidate?.documentDate && candidate.documentDate !== date ? 'วันเอกสาร ' + candidate.documentDate : ''],
           [amount != null ? money.format(amount / 100) : '—', entry ? 'ยอดรวมใน E' : 'ยอดเอกสาร'],
           [reason, evidence?.join(' / ')],
@@ -94,10 +98,10 @@ export function createPayrollDialog(request) {
           const cell = row.insertCell();
           cell.dataset.label = header.cells[cell.cellIndex].textContent;
           cell.textContent = value;
-          if (note) {
+          for (const line of (Array.isArray(note) ? note : [note]).filter(Boolean)) {
             const detail = document.createElement('small');
             detail.className = 'table-secondary';
-            detail.textContent = note;
+            detail.textContent = line;
             cell.append(detail);
           }
         }

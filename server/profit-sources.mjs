@@ -40,11 +40,17 @@ const wageWords = /เงนเดอน|คาจาง|คาแรง|payroll
 const payrollWords = /เงนพเศษ|คาดแล\s*BU/i;
 
 function salaryEvidence(item, project, onlyLine) {
-  if (String(item.debitCode).trim() === '53011.01') return 'รหัสบัญชี 53011.01';
-  const account = payrollTextKey(item.nameLocal).trim().replace(/\s+/g, '');
-  if (/^(?:เงนเดอน|คาจาง|คาแรง)(?:[\/+-](?:เงนเดอน|คาจาง|คาแรง))*$/.test(account)) {
-    return 'ชื่อบัญชี: ' + item.nameLocal;
+  if (String(item.debitCode ?? item.expenseDebitCode).trim() === '53011.01') return 'รหัสบัญชี 53011.01';
+  const credit = String(item.creditCode ?? item.expenseCreditCode ?? '').trim();
+  const creditName = payrollTextKey(item.creditNameLocal).replace(/\s+/g, '');
+  if (credit === '21951.01' || /^(?:21951\.01[/:–—-]?)?เงนเดอน[/-]คาจางคางจาย$/.test(creditName)) {
+    return 'บัญชีเครดิต 21951.01 · เงินเดือน/ค่าจ้างค้างจ่าย';
   }
+  const accountName = [item.debitNameLocal, item.nameLocal].find(value => {
+    const account = payrollTextKey(value).replace(/^\s*53011\.01\s*[/:–—-]?/, '').replace(/\s+/g, '');
+    return /^(?:เงนเดอน|คาจาง|คาแรง)(?:[\/+-](?:เงนเดอน|คาจาง|คาแรง))*$/.test(account);
+  });
+  if (accountName) return 'ชื่อบัญชี: ' + accountName;
   const description = payrollTextKey(item.description);
   const payrollProject = isSig(project) && wageWords.test(payrollTextKey(project));
   const sigContext = isSig(description) || isSig(project) || /^sig$/i.test(String(project ?? '').trim());
@@ -128,11 +134,12 @@ export async function readProfitExpenses(flow) {
           lines.push(item);
           bySeller.set(sellerId, lines);
         }
+        const recipientName = id => buSigSellers.find(([sellerId]) => sellerId === id)?.[1] ||
+          String(doc.contactName ?? '').trim();
         monthOf(salaryDate).salary.push({number, date:salaryDate,
-          recipients:[...new Set([...bySeller.keys()].map(id => buSigSellers.find(([sellerId]) => sellerId === id)?.[1] ||
-            String(doc.contactName ?? '').trim()).filter(Boolean))],
+          recipients:[...new Set([...bySeller.keys()].map(recipientName).filter(Boolean))],
           dateSource: validPriceDate(paymentDate) ? 'payment' : 'document', cents: amount(salary),
-          allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, cents: amount(lines)}))});
+          allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, recipient:recipientName(sellerId), cents:amount(lines)}))});
       }
       if (sig.length && validPriceDate(paymentDate)) {
         monthOf(paymentDate).expenses.push({number, date:paymentDate, cents:amount(sig)});

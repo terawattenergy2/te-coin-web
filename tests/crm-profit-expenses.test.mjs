@@ -67,3 +67,19 @@ test('payroll project names recover recipient and evidence for generic single-li
   assert.equal(expenses[0].number, 'EXP11');
   assert.deepEqual(report.payrollAudit['2026-12'][0].evidence, ['โครงการ: ค่าจ้าง -ฺBU SIG']);
 });
+
+test('payroll credit on expense API lines identifies the recipient and keeps unpaid documents in review', async () => {
+  const expense = {
+    publishedOn:'2026-12-18', contactName:'นาย ชวนันท์ ทองผา',
+    items:[{creditCode:'21951.01', total:20000}],
+  };
+  const list = [
+    {...expense, documentId:1, documentSerial:'EXP1', statusString:'paid'},
+    {...expense, documentId:2, documentSerial:'EXP2', statusString:'awaiting'},
+  ];
+  const report = await readProfitExpenses(async () => ({data:{list, totalDocument:list.length}}));
+  assert.equal(report.months['2026-12'].salary.length, 1);
+  assert.deepEqual(report.months['2026-12'].salary[0].allocations,
+    [{sellerId:'chawanun', recipient:'ชวนันท์ ทองผา', cents:2000000}]);
+  assert.equal(report.payrollAudit['2026-12'][1].matched, false);
+});
