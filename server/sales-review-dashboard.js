@@ -176,13 +176,13 @@
   function renderFilterSummary() {
     const fields = [
       ['reportBu', 'BU'], ['reportYear', 'ปี'], ['reportMonth', 'เดือน'], ['brand', 'Brand'], ['reportGrouping', 'Grouping'], ['reportTag', 'Tag'], ['category', 'หมวด'], ['seller', 'เซลส์'],
-      ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
+      ['invoiceStatus', 'สถานะ'], ['reportFrom', 'ตั้งแต่'], ['reportTo', 'ถึง'],
       ['product', 'สินค้า'], ['customer', 'ลูกค้า'], ['reportDocument', 'เลขเอกสาร'], ['search', 'ค้นหา'],
     ];
     const active = fields.flatMap(([id, label]) => {
       const control = $(id);
       const values = control.multiple ? [...control.selectedOptions].filter(option => option.value).map(option => option.textContent) :
-        [control.value.trim()].filter(Boolean);
+        [control.value.trim() && (control.tagName === 'SELECT' ? control.selectedOptions[0]?.textContent : control.value.trim())].filter(Boolean);
       return values.length ? [[label, values.join(', ')]] : [];
     });
     const basis = basisLabel();
