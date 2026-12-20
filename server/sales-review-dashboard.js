@@ -588,6 +588,7 @@
   };
 
   const paymentDashboard = meta.source === 'completed';
+  const detailDialog = $('dashboardDetail');
   function updatePaymentMode() {
     const complete = paymentMode === 'complete';
     const basis = complete ? 'ยอดสุทธิไม่รวม VAT · นับครั้งเดียวตามวันที่รับครบ'
@@ -775,7 +776,6 @@
   $('dashboardDetailExport').onclick = () => receiptExport
     ? downloadSalesWorkbook(receiptExport(), 'crm-chart-receipts.xlsx')
     : exportReports([detailKey]);
-  const detailDialog = $('dashboardDetail');
   $('dashboardDetailClose').onclick = () => detailDialog.close();
   detailDialog.addEventListener('close', () => {
     receiptItemObserver?.disconnect();
