@@ -395,6 +395,7 @@ function showView(view) {
   const companyExpenses = view === 'company-expenses';
   const profitAdmin = view === 'profit-admin' || companyExpenses;
   const commissionAdmin = view === 'commission-admin';
+  $('open-invoice-reconciliation').hidden = view !== 'dashboard';
   sourceTabs.hidden = reviewing || profitAdmin || commissionAdmin;
   $('receipt-refresh-note').hidden = view !== 'dashboard' && invoiceMode();
   updateSourceButtons();
@@ -710,6 +711,7 @@ function showLogin(message = '') {
   loaders.clear();
   try { sessionStorage.removeItem(quoteCacheKey); } catch {}
   save(null);
+  $('invoice-reconciliation').close();
   selectedView = 'dashboard';
   selectedSource = defaultReportSource;
   profitSource = 'receipts';
@@ -887,6 +889,70 @@ $('login').onsubmit = async event => {
   finally { finish(); button.disabled = false; }
 };
 $('logout').onclick = () => showLogin();
+const reconciliationDialog = $('invoice-reconciliation');
+const reconciliationEntries = $('invoice-reconciliation-entries');
+const reconciliationStatus = $('invoice-reconciliation-status');
+function showInvoiceReconciliation(entries) {
+  const sorted = [...entries].sort((a, b) => Number(Boolean(a.serial)) - Number(Boolean(b.serial)) || a.date.localeCompare(b.date));
+  reconciliationEntries.replaceChildren(...sorted.map(entry => {
+    const article = document.createElement('article');
+    const description = document.createElement('p');
+    description.textContent = [entry.date, entry.customer, entry.product,
+      entry.amount.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' บาท'].join(' · ');
+    article.append(description);
+    if (entry.serial) {
+      const confirmed = document.createElement('strong');
+      confirmed.textContent = 'ยืนยันแล้ว · ' + entry.serial + ' · ' + entry.invoiceDate;
+      article.append(confirmed);
+    } else {
+      const form = document.createElement('form');
+      form.innerHTML = '<label>เลข INV <input name="serial" placeholder="INV…" pattern="INV[0-9]{5,20}" required></label> <button>ยืนยันเลข INV</button>';
+      form.onsubmit = event => {
+        event.preventDefault();
+        void saveInvoiceReconciliation(form, {action:'confirm', id:entry.id, serial:form.elements.serial.value});
+      };
+      article.append(form);
+    }
+    return article;
+  }));
+  if (!sorted.length) reconciliationEntries.textContent = 'ไม่มีรายการรอยืนยัน';
+}
+async function loadInvoiceReconciliation() {
+  const epoch = loginEpoch;
+  reconciliationStatus.textContent = 'กำลังโหลดรายการ…';
+  try {
+    const result = await json(await reportRequest('invoice-reconciliation'));
+    if (epoch !== loginEpoch || !reconciliationDialog.open) return;
+    showInvoiceReconciliation(result.entries);
+    reconciliationStatus.textContent = '';
+  } catch (error) {
+    if (epoch === loginEpoch) reconciliationStatus.textContent = error.message;
+  }
+}
+async function saveInvoiceReconciliation(form, input) {
+  const epoch = loginEpoch;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    await json(await reportRequest('save-invoice-reconciliation', 'POST', undefined, input));
+    if (epoch !== loginEpoch) return;
+    form.reset();
+    await loadInvoiceReconciliation();
+  } catch (error) {
+    if (epoch === loginEpoch) reconciliationStatus.textContent = error.message;
+  } finally { button.disabled = false; }
+}
+$('open-invoice-reconciliation').onclick = () => {
+  reconciliationEntries.replaceChildren();
+  reconciliationDialog.showModal();
+  void loadInvoiceReconciliation();
+};
+$('invoice-reconciliation-add').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  void saveInvoiceReconciliation(form, Object.fromEntries(new FormData(form)));
+};
+
 $('refresh').onclick = async () => {
   $('refresh').disabled = true;
   status('');

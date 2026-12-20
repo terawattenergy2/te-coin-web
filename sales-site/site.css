@@ -893,3 +893,8 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   .crm-notification-label { display: none; }
   .crm-navbar #crm-notification-toggle { padding-inline: 8px; }
 }
+
+#invoice-reconciliation { width: min(780px, calc(100vw - 28px)); }
+#invoice-reconciliation-entries article { padding: 12px 0; border-bottom: 1px solid #dbe5ef; }
+#invoice-reconciliation-add { display: grid; gap: 8px; margin-block: 12px; }
+#invoice-reconciliation-add label { display: grid; }

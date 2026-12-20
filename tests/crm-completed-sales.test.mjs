@@ -63,3 +63,25 @@ test('dashboard counts received installments separately from the once-per-job to
   assert.equal(total(combined.rows.filter(row => row[0].startsWith('qt:'))), 2000000);
   assert.equal(total(combined.rows.filter(row => !row[0].startsWith('qt:'))), 2200000);
 });
+
+test('invoice dashboard uses issuance dates and pre-deposit product prices', () => {
+  const input = {
+    products: [{key:'sig', name:'Sigen Battery', brand:'Sigenergy', category:'Battery'}],
+    rows: [
+      ['10','INV2025120010','2025-12-30','S','C','sig','Sigen Battery','Sigenergy','Battery',1,'pcs',100,80,'invoiceReceived',false],
+      ['11','INV2025120011','2025-12-28','S','C','deposit','รับมัดจำ','เงินมัดจำสินค้า','มัดจำ',1,'',20,20,'invoiceReceived',false],
+    ],
+    invoiceProductGross: {'10':107},
+  };
+  const snapshot = {
+    products: [], rows: [['15','RE2026010015','2026-01-05']], receiptTotals: [],
+    completedSales: {products:[], jobs:[{id:'1', number:'QT2025120001', reason:'', lines:[{key:'sig',cents:10000}],
+      date:'2026-01-05', expected:10000, expectedGross:10700, receipts:[], invoices:[{id:'10'}, {id:'11'}]}]},
+  };
+  const data = dashboardPaymentData(snapshot,input);
+  assert.deepEqual(data.rows.filter(row => String(row[0]).includes('inv:')).map(row => [row[0],row[2],row[12]]), [
+    ['inv:10','2025-12-30',100], ['paid-inv:10','2025-12-30',100],
+  ]);
+  assert.equal(data.rows.find(row => row[0]==='qt:1')[2],'2026-01-05');
+  assert.equal(new Map(data.completedGross).get('inv:10'),107);
+});

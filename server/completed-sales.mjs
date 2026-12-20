@@ -65,9 +65,10 @@ export function buildCompletedSales(quotes, invoices, trace) {
   return {jobs, products: [...products.values()], unlinkedCount: trace.unlinkedReceipts.length};
 }
 
-export function dashboardPaymentData(saved) {
+export function dashboardPaymentData(saved, invoiceReport) {
   const {completedSales, ...receipts} = saved;
-  const products = new Map(receipts.products.map(product => [product.key, product]));
+  const products = new Map([...receipts.products, ...(invoiceReport?.products ?? [])].map(product => [product.key, product]));
+  const invoice = dashboardInvoiceRows(invoiceReport, completedSales?.jobs ?? []);
   for (const product of completedSales?.products ?? []) {
     if (!products.has(product.key)) products.set(product.key, {...product, variants: [product.name], ids: []});
   }
@@ -95,8 +96,55 @@ export function dashboardPaymentData(saved) {
         'paid', false, null, job.expected / 100, '']);
     }
   }
-  return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows],
-    completedGross,
+  return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows, ...invoice.rows],
+    completedGross: [...completedGross, ...invoice.gross], invoiceJobReferences: invoice.references,
     completedSales: completedSales ? {jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
     meta: {...saved.meta, source: 'completed'}};
+}
+
+export function dashboardInvoiceRows(invoiceReport, jobs) {
+  const rawByInvoice = new Map();
+  for (const row of invoiceReport?.rows ?? []) {
+    if (row[14] || row[11] == null || !row[6]?.trim() || depositPattern.test(row[6])) continue;
+    const lines = rawByInvoice.get(row[0]) ?? [];
+    lines.push(row);
+    rawByInvoice.set(row[0], lines);
+  }
+  const rows = [];
+  const gross = [];
+  const references = [];
+  const invoiceTotals = new Map((invoiceReport?.receiptTotals ?? []).map(row => [row[0], row]));
+  for (const [id, lines] of rawByInvoice) {
+    const doc = invoiceTotals.get(id);
+    const unchangedBase = cents(doc?.[7]) === lines.reduce((sum, row) => sum + cents(row[11]), 0);
+    const vat = invoiceReport.invoiceProductGross?.[id] ?? (unchangedBase ? doc?.[14] : null);
+    const key = 'inv:' + id;
+    gross.push([key, vat ?? null]);
+    rows.push(...lines.map(row => {
+      const line = [...row];
+      line[0] = key;
+      line[12] = row[11];
+      return line;
+    }));
+  }
+  for (const job of jobs) {
+    const lines = (job.invoices ?? []).flatMap(invoice => rawByInvoice.get(invoice.id) ?? []);
+    for (const invoice of job.invoices ?? []) references.push(['inv:' + invoice.id, 'qt:' + job.id]);
+    if (job.reason || !lines.length) continue;
+    const amounts = allocate(lines.map(row => row[11]), job.expected / 100);
+    const grossAmounts = allocate(lines.map(row => row[11]), job.expectedGross == null ? null : job.expectedGross / 100);
+    if (amounts.some(value => value == null)) continue;
+    const totals = new Map();
+    lines.forEach((row, index) => {
+      const key = 'paid-inv:' + row[0];
+      references.push([key, 'qt:' + job.id]);
+      const line = [...row];
+      line[0] = key;
+      line[12] = amounts[index];
+      rows.push(line);
+      totals.set(key, grossAmounts[index] == null ? null : (totals.get(key) ?? 0) + grossAmounts[index]);
+    });
+    gross.push(...totals);
+  }
+  return {rows, gross, references};
 }

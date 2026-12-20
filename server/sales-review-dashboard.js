@@ -290,14 +290,14 @@
       return {id, serial, date, net: receiptSummary(lines).total, items, lookup:parent !== window && (!hasName || lines.some(row => row[5] !== unallocatedKey && rowQuantity(row).quantity == null) || lines.some(row => /มัดจำ|แบ่งจ่าย|แบ่งชำระ|ชำระงวด|ชำระส่วนที่เหลือ/i.test(row[21] || row[6]))) && /^\d{1,20}$/.test(id)};
     }).sort((a, b) => b.date.localeCompare(a.date) || b.serial.localeCompare(a.serial));
     const heading = key === otherCategory ? 'หมวดอื่น ๆ' : key;
-    const columns = ['เลขที่เอกสาร', paymentDashboard && paymentMode === 'complete' ? 'วันที่รับครบ' : 'วันที่ใบเสร็จ', 'ยอดสุทธิที่ใช้ในกราฟ (ไม่รวม VAT)'];
+    const columns = ['เลขที่เอกสาร', paymentDashboard && paymentDocumentSource === 'invoices' ? 'วันที่ใบกำกับ' : 'วันที่ใบเสร็จ', 'ยอดสุทธิที่ใช้ในกราฟ (ไม่รวม VAT)'];
     receiptExport = () => [
       ['ใบเสร็จที่ใช้ในกราฟ', [columns, ...docs.map(doc => [doc.serial || doc.id, doc.date, doc.net])], [24, 18, 42]],
       ['รายละเอียดสินค้า', [['เลขที่เอกสาร', 'วันที่ใบเสร็จ', 'สินค้า', 'จำนวน', 'หน่วย', 'เอกสารต้นทาง'], ...docs.flatMap(doc =>
         (doc.lookup ? receiptItemCache.get(doc.id)?.items ?? doc.items : doc.items).map(item =>
           [doc.serial || doc.id, doc.date, item.name, item.quantity, item.unit, item.source ?? '']))], [24, 18, 56, 14, 14, 24]],
     ];
-    $('dashboardDetailTitle').textContent = (paymentDashboard && paymentMode === 'complete' ? 'งานที่รับครบ' : 'ใบเสร็จ') + ' · ' + heading;
+    $('dashboardDetailTitle').textContent = (paymentDashboard && paymentDocumentSource === 'invoices' ? 'ใบกำกับ' : paymentDashboard && paymentMode === 'complete' ? 'งานที่รับครบ' : 'ใบเสร็จ') + ' · ' + heading;
     $('dashboardReceiptsBack').hidden = !fromDetail;
     $('dashboardDetailBody').innerHTML = `<p class="dashboard-caption">
       ${num(docs.length)} ใบ · รวม ${money(receiptSummary(rows).total)} บาท
@@ -592,8 +592,11 @@
   const detailDialog = $('dashboardDetail');
   function updatePaymentMode() {
     const complete = paymentMode === 'complete';
-    const basis = complete ? 'ยอดสุทธิไม่รวม VAT · นับครั้งเดียวตามวันที่รับครบ'
-      : 'ยอดรับแล้วไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ใบเสร็จ';
+    const invoices = paymentDocumentSource === 'invoices';
+    const basis = invoices
+      ? (complete ? 'ยอดสุทธิของงานที่ชำระครบ' : 'มูลค่าสินค้าก่อนหักมัดจำ') + ' ไม่รวม VAT · ตามวันที่ออก INV'
+      : (complete ? 'ยอดสุทธิไม่รวม VAT · ตามวันที่ออก RE ที่ชำระงวดสุดท้าย'
+        : 'ยอดรับแล้วไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ออก RE');
     $('amountLabel').textContent = basis;
     $('payment-basis').textContent = basis;
     for (const button of $('payment-modes').querySelectorAll('[data-payment-mode]')) {

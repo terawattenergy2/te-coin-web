@@ -71,10 +71,25 @@
 </form>
 </section>
 <section id="report" hidden aria-label="รายงานยอดขาย">
-<div class="toolbar"><button id="refresh">ดึงข้อมูลล่าสุด</button><span id="receipt-refresh-note">กำหนดซิงก์ทุกวันช่วง 03:00–03:59 น. เวลาไทย</span></div>
+<div class="toolbar"><button id="refresh">ดึงข้อมูลล่าสุด</button><button id="open-invoice-reconciliation" type="button" hidden>ยืนยันเลข INV จากบัญชี</button><span id="receipt-refresh-note">กำหนดซิงก์ทุกวันช่วง 03:00–03:59 น. เวลาไทย</span></div>
 <div id="report-loading" class="loading-slot" hidden></div>
 <iframe id="frame" title="รายงานยอดขายแยกตามเซลส์และสินค้า" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
 </section>
+<dialog id="invoice-reconciliation" aria-labelledby="invoice-reconciliation-title">
+ <header class="quote-dialog-header"><h2 id="invoice-reconciliation-title">ยืนยันเลข INV จากบัญชี</h2><form method="dialog"><button>ปิด</button></form></header>
+ <p>ยืนยันเลขเอกสารสำหรับกระทบยอดบัญชี ยอดขายใช้เอกสารจาก FlowAccount</p>
+ <p id="invoice-reconciliation-status" role="status"></p>
+ <div id="invoice-reconciliation-entries"></div>
+ <details><summary>เพิ่มบรรทัดบัญชีที่ยังจับคู่ไม่ได้</summary>
+  <form id="invoice-reconciliation-add">
+   <label>วันที่<input name="date" type="date" required></label>
+   <label>ลูกค้า<input name="customer" maxlength="250" required></label>
+   <label>สินค้า<input name="product" maxlength="400" required></label>
+   <label>ยอดก่อน VAT<input name="amount" type="number" min="0.01" step="0.01" required></label>
+   <button>เพิ่มรายการรอยืนยัน</button>
+  </form>
+ </details>
+</dialog>
 <dialog id="quote-payment-dialog" aria-labelledby="quote-payment-title">
   <header class="quote-dialog-header">
     <h2 id="quote-payment-title"></h2>

@@ -485,6 +485,47 @@ export async function handler(req,res){
    if (matches.length !== 1) return reply(409, {message: 'ยืนยันลูกค้า FlowAccount ไม่ได้ กรุณาค้นหาใหม่'});
    return reply(200, {...await loadCustomerPurchases(flow, matches[0]), loadedAt: new Date().toISOString()});
   }
+  if (route === '/sales-review/invoice-reconciliation') {
+   const folder = 'invoice-reconciliation';
+   const pattern = /^[a-f0-9]{64}\.json\.gz$/;
+   if (req.method === 'GET') {
+    const keys = await hostedReview.listSnapshots(folder, pattern);
+    const entries = await Promise.all(keys.map(async key => JSON.parse(await hostedReview.data(folder + '/' + key))));
+    return reply(200, {entries: entries.filter(Boolean)});
+   }
+   if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
+   const input = await body(req);
+   if (input.action === 'confirm') {
+    const id = String(input.id ?? '');
+    const serial = String(input.serial ?? '').trim().toUpperCase();
+    if (!/^[a-f0-9]{64}$/.test(id) || !/^INV[0-9]{5,20}$/.test(serial))
+     return reply(400, {message: 'กรุณาระบุเลข INV'});
+    const key = folder + '/' + id;
+    const record = JSON.parse(await hostedReview.data(key));
+    if (!record) return reply(404, {message: 'ไม่พบรายการบัญชี'});
+    const invoices = await invoiceData();
+    const invoice = invoices.receiptTotals.find(row => row[1] === serial);
+    if (!invoice) return reply(404, {message: 'ไม่พบ INV ที่ยังมีผลในข้อมูล FlowAccount'});
+    const updated = {...record, serial, invoiceDate: invoice[2], confirmedBy: user.id, confirmedAt: new Date().toISOString()};
+    await hostedReview.saveSnapshot(key, updated);
+    return reply(200, {entry: updated});
+   }
+   const date = String(input.date ?? '');
+   const customer = String(input.customer ?? '').trim();
+   const product = String(input.product ?? '').trim();
+   const amount = Number(input.amount);
+   if (!validPriceDate(date) || !customer || customer.length > 250 || !product || product.length > 400 ||
+       input.amount === '' || !Number.isFinite(amount) || amount <= 0 || amount > 1e9)
+    return reply(400, {message: 'กรุณาระบุวันที่ ลูกค้า สินค้า และยอดก่อน VAT ให้ครบ'});
+   const satang = Math.round(amount * 100);
+   const id = createHash('sha256').update(JSON.stringify([date, customer, product, satang])).digest('hex');
+   const key = folder + '/' + id;
+   const existing = JSON.parse(await hostedReview.data(key));
+   if (existing) return reply(200, {entry: existing});
+   const entry = {id, date, customer, product, amount: satang / 100, createdBy: user.id};
+   await hostedReview.saveSnapshot(key, entry);
+   return reply(201, {entry});
+  }
   if (route === '/sales-review/product-groups') {
    if (req.method === 'GET') return reply(200, {groups: await productGroups.read()});
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
@@ -853,6 +894,10 @@ export async function handler(req,res){
    return reply(200, {sources});
   }
   if (route === '/sales-review/refresh') {
+   if (u.searchParams.get('source') === 'completed' && req.method === 'POST' && hosted) {
+    const [result] = await Promise.all([hostedReview.refresh(), invoiceData(true)]);
+    return reply(200, result);
+   }
    if (u.searchParams.get('source') === 'invoices' && req.method === 'POST') {
     if (environment !== 'v1') return reply(503, {message: 'ต้องเชื่อม FlowAccount Production'});
     const data = await invoiceData(true);
@@ -879,7 +924,7 @@ export async function handler(req,res){
     if (!snapshot) return reply(404, {message: 'กดดึงข้อมูลล่าสุดเพื่อสร้างรายงานยอดขายครั้งแรก'});
     const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
     const data = u.searchParams.get('source') === 'completed'
-     ? JSON.stringify(dashboardPaymentData(JSON.parse(snapshot))) : snapshot;
+     ? JSON.stringify(dashboardPaymentData(JSON.parse(snapshot), await invoiceData())) : snapshot;
     html = template.replace('__DATA__', () => data.replace(/</g, '\\u003c'));
    } else {
     try { html = await readFile(reportPath, 'utf8'); }

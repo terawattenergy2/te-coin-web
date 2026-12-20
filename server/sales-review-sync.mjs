@@ -62,7 +62,17 @@ export async function loadInvoiceReview(flow, interval = 250) {
   const invoices = documents.filter(doc =>
     !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim()) &&
     ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))));
-  return buildReviewData(invoices, new Date(), undefined, undefined, undefined, undefined, undefined, 'invoices');
+  const report = buildReviewData(invoices, new Date(), undefined, undefined, undefined, undefined, undefined, 'invoices');
+  report.invoiceProductGross = Object.fromEntries(invoices.map(invoice => {
+    const items = invoice.items.filter(item => item.name?.trim() && !depositPattern.test(item.name) && item.total != null);
+    const vat = String(invoice.isVat).toLowerCase() === 'true';
+    const inclusive = String(invoice.isVatInclusive).toLowerCase() === 'true';
+    const valid = !vat || inclusive || !/^(true|1)$/i.test(String(invoice.isManualVat)) && items.every(item => item.vatRate != null && item.vatRate !== '' && Number.isFinite(Number(item.vatRate)));
+    const gross = items.reduce((sum, item) => sum + Number(item.total) *
+      (vat && !inclusive ? 1 + Number(item.vatRate) / 100 : 1), 0);
+    return [invoice.documentId, valid ? Math.round(gross * 100) / 100 : null];
+  }));
+  return report;
 }
 
 async function findReportDocuments(flow, path, keys, keyOf, matches) {

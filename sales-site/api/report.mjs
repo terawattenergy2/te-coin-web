@@ -26,6 +26,8 @@ const reportRoutes = new Map([
   ['save-product-group', ['POST', '/product-groups']],
   ['audit', ['GET', '/product-audit']],
   ['report', ['GET', '']],
+  ['invoice-reconciliation', ['GET', '/invoice-reconciliation']],
+  ['save-invoice-reconciliation', ['POST', '/invoice-reconciliation']],
   ['refresh', ['POST', '/refresh']],
   ['receipt-items', ['GET', '/receipt-items']],
   ['deposit', ['GET', '/deposit']],
@@ -62,7 +64,7 @@ export default async function handler(req, res) {
   try {
     const headers = {Authorization: authorization};
     let body;
-    if (route === 'save-payroll-access' || route === 'payroll-details' || route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-expense-groups' || route === 'save-profit-catalog' || route === 'save-profit-catalog-source' || route === 'save-commission-rules' || route === 'save-commission-decision' || route === 'save-commission-product') {
+    if (route === 'save-invoice-reconciliation' || route === 'save-payroll-access' || route === 'payroll-details' || route === 'confirm-sellers' || route === 'save-product-group' || route === 'save-profit-inputs' || route === 'save-expense-groups' || route === 'save-profit-catalog' || route === 'save-profit-catalog-source' || route === 'save-commission-rules' || route === 'save-commission-decision' || route === 'save-commission-product') {
       headers['Content-Type'] = 'application/json';
       body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
       if (body.length > (route === 'save-profit-catalog' ? 1500000 : ['payroll-details', 'save-profit-catalog-source', 'save-profit-inputs', 'save-expense-groups'].includes(route) ? 150000 : 24000)) return res.status(413).json({message: 'ข้อมูลมีขนาดเกินกำหนด'});

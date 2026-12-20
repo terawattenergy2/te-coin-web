@@ -68,6 +68,12 @@ for (const job of paymentJobs.values()) {
     receiptJobs.set(String(receipt.id), jobs);
   }
 }
+for (const [id, jobId] of DATA.invoiceJobReferences ?? []) {
+  const jobs = receiptJobs.get(id) ?? [];
+  const job = paymentJobs.get(jobId);
+  if (job && !jobs.includes(job)) jobs.push(job);
+  receiptJobs.set(id, jobs);
+}
 const paymentJobsFor = row => paymentJobs.has(row[0]) ? [paymentJobs.get(row[0])] : receiptJobs.get(String(row[0])) ?? [];
 const paymentReferences = new Map((meta.source === 'completed' ? R : []).map(row => [row[0], paymentJobsFor(row).flatMap(job =>
   [job.number, ...job.invoices.map(doc => doc.number), ...job.receipts.map(doc => doc.number), ...job.billing.map(doc => doc.number)])]));
@@ -79,7 +85,7 @@ function setPaymentDocumentSource(source) {
   if (meta.source !== 'completed' || source === paymentDocumentSource && invoiceStatus.options.length) return;
   paymentDocumentSource = source;
   $('invoice-status-field').hidden = source !== 'invoices';
-  const statuses = [...new Set([...paymentJobs.values()].flatMap(job => job.invoices.map(doc => doc.status)).filter(Boolean))];
+  const statuses = [...new Set(R.filter(row => String(row[0]).startsWith('inv:')).map(row => row[13]).filter(Boolean))];
   const previous = source === 'invoices' ? invoiceStatus.value : '';
   invoiceStatus.replaceChildren(new Option('ทุกสถานะ', ''), ...statuses.map(status =>
     new Option(invoicePaymentStatus[status] ?? status, status)));
@@ -122,9 +128,11 @@ let useCascadingFilters = false;
 function filterReportRows() {
   let rows = R;
   if (meta.source === 'completed') {
-    rows = rows.filter(row => paymentJobs.has(row[0]) === (paymentMode === 'complete'));
-    if (invoiceStatus.value) rows = rows.filter(row => paymentJobsFor(row).some(job =>
-      job.invoices.some(doc => doc.status === invoiceStatus.value)));
+    const complete = paymentMode === 'complete';
+    const prefix = paymentDocumentSource === 'invoices' ? (complete ? 'paid-inv:' : 'inv:') : (complete ? 'qt:' : '');
+    rows = rows.filter(row => prefix ? String(row[0]).startsWith(prefix) : !String(row[0]).includes(':'));
+    if (paymentDocumentSource === 'invoices' && invoiceStatus.value)
+      rows = rows.filter(row => row[13] === invoiceStatus.value);
   } else if (invoiceStatus.value) rows = rows.filter(row => row[13] === invoiceStatus.value);
   for (const id of multiFilterIds) {
     const read = facetValue[id];
