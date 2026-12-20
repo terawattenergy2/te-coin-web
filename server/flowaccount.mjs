@@ -13,6 +13,7 @@ import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
 import {validMonth} from '../sales-site/profit-calculation.mjs';
 import {createSellerGroupStore, parseSellerGroup} from './seller-groups.mjs';
 import {createProductGroupStore, parseProductGroup} from './product-groups.mjs';
+import {dashboardPaymentData} from './completed-sales.mjs';
 import {classify, depositPattern, receiptNetBeforeVat, reviewQuoteNumbers} from './sales-review-data.mjs';
 import {summarizeQuotePayments} from './quote-payments.mjs';
 import {loadSaleSuccess} from './sale-success.mjs';
@@ -864,32 +865,6 @@ export async function handler(req,res){
    }
   }
   if (req.method === 'GET' && route === '/sales-review') {
-   if (u.searchParams.get('source') === 'completed') {
-    const [template, script, snapshot] = await Promise.all([
-     readFile(new URL('./completed-sales.html', import.meta.url), 'utf8'),
-     readFile(new URL('./completed-sales.js', import.meta.url), 'utf8'),
-     hosted ? hostedReview.data() : readFile(reportPath, 'utf8').then(html =>
-      html.match(/<script id="dataset" type="application\/json">([\s\S]*?)<\/script>/)?.[1])
-      .catch(error => { if (error.code !== 'ENOENT') throw error; return null; }),
-    ]);
-    const saved = snapshot && JSON.parse(snapshot);
-    const ready = Boolean(saved?.completedSales);
-    const data = {rows: [], ...saved?.completedSales, products: saved?.completedSales?.products ?? [],
-     meta: {source: 'completed', ready, loaded: ready ? saved.meta.loaded : ''}};
-    const payload = JSON.stringify(data).replace(/</g, '\\u003c');
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'");
-    const report = template.replace('__SCRIPT__', () => script).replace('__DATA__', () => payload);
-    if (hosted && /(?:^|[, ])gzip(?:[, ;]|$)/i.test(req.headers['accept-encoding'] || '')) {
-     res.setHeader('Content-Encoding', 'gzip');
-     res.setHeader('Vary', 'Accept-Encoding');
-     const gzip = createGzip();
-     gzip.pipe(res);
-     return gzip.end(report);
-    }
-    return res.end(report);
-   }
    let html;
    const invoiceMode = u.searchParams.get('source') === 'invoices';
    if (invoiceMode) {
@@ -897,10 +872,14 @@ export async function handler(req,res){
     const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
     const data = await invoiceData();
     html = template.replace('__DATA__', () => JSON.stringify(data).replace(/</g, '\\u003c'));
-   } else if (hosted) {
-    const data = await hostedReview.data();
-    if (!data) return reply(404, {message: 'กดดึงข้อมูลล่าสุดเพื่อสร้างรายงานยอดขายครั้งแรก'});
+   } else if (hosted || u.searchParams.get('source') === 'completed') {
+    const snapshot = hosted ? await hostedReview.data() : await readFile(reportPath, 'utf8').then(report =>
+     report.match(/<script id="dataset" type="application\/json">([\s\S]*?)<\/script>/)?.[1])
+     .catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    if (!snapshot) return reply(404, {message: 'กดดึงข้อมูลล่าสุดเพื่อสร้างรายงานยอดขายครั้งแรก'});
     const template = await readFile(new URL('./sales-review-template.html', import.meta.url), 'utf8');
+    const data = u.searchParams.get('source') === 'completed'
+     ? JSON.stringify(dashboardPaymentData(JSON.parse(snapshot))) : snapshot;
     html = template.replace('__DATA__', () => data.replace(/</g, '\\u003c'));
    } else {
     try { html = await readFile(reportPath, 'utf8'); }

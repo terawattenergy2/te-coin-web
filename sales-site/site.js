@@ -140,6 +140,7 @@ const canonicalSeller = name => sellerAliases.get(String(name ?? '').trim()) ?? 
 const defaultReportSource = 'invoices';
 let selectedSource = defaultReportSource;
 let profitSource = 'receipts';
+let dashboardSource = defaultReportSource;
 const sourceTabs = $('report-sources');
 const invoiceMode = () => selectedSource === 'invoices';
 const documentLabel = () => invoiceMode() ? 'ใบกำกับภาษี' : 'ใบเสร็จ';
@@ -152,6 +153,12 @@ sourceTabs.addEventListener('click', async event => {
       updateSourceButtons();
       profit.open(false);
     }
+    return;
+  }
+  if (selectedView === 'dashboard') {
+    dashboardSource = source;
+    updateSourceButtons();
+    showReportView();
     return;
   }
   if (source === selectedSource) return;
@@ -388,7 +395,7 @@ function showView(view) {
   const companyExpenses = view === 'company-expenses';
   const profitAdmin = view === 'profit-admin' || companyExpenses;
   const commissionAdmin = view === 'commission-admin';
-  sourceTabs.hidden = view === 'dashboard' || reviewing || profitAdmin || commissionAdmin;
+  sourceTabs.hidden = reviewing || profitAdmin || commissionAdmin;
   $('receipt-refresh-note').hidden = view !== 'dashboard' && invoiceMode();
   updateSourceButtons();
   $('profit').hidden = !profitView;
@@ -443,7 +450,7 @@ reviewViews.addEventListener('click', event => {
 });
 
 function showReportView() {
-  frame.contentWindow?.postMessage({type: 'crm-report-view', view: selectedView}, '*');
+  frame.contentWindow?.postMessage({type: 'crm-report-view', view: selectedView, dashboardSource}, '*');
   sendDashboardCatalog();
 }
 function sendDashboardCatalog() {
@@ -706,6 +713,7 @@ function showLogin(message = '') {
   selectedView = 'dashboard';
   selectedSource = defaultReportSource;
   profitSource = 'receipts';
+  dashboardSource = defaultReportSource;
   sourceTabs.hidden = $('company-expense-tabs').hidden = true;
   for (const button of sourceTabs.querySelectorAll('button')) button.disabled = false;
   auditRows = undefined;
@@ -777,7 +785,8 @@ function setReportFrame() {
   frame.srcdoc = groupedHtml.replace(/<head>/i, '<head><meta name="crm-report" content="all-brands"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'">');
 }
 function updateSourceButtons() {
-  const displayedSource = selectedView === 'profit' ? profitSource : selectedSource;
+  const displayedSource = selectedView === 'profit' ? profitSource :
+    selectedView === 'dashboard' ? dashboardSource : selectedSource;
   for (const button of sourceTabs.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.source === displayedSource));
   }

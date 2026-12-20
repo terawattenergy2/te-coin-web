@@ -83,6 +83,12 @@
       <div id="dashboardCompareResults"></div>
     </section>
     <div id="dashboardOverview">
+    <div id="payment-modes" class="dashboard-actions" aria-label="ประเภทของยอดรายงาน" hidden>
+      <button type="button" data-payment-mode="complete" aria-pressed="true" class="primary">ยอดที่ชำระครบ</button>
+      <button type="button" data-payment-mode="received" aria-pressed="false">ยอดรายรับทั้งหมด</button>
+      <button type="button" id="payment-details">ตรวจ INV / RE</button>
+    </div>
+    <p id="payment-basis" class="dashboard-caption" hidden></p>
     <div id="dashboardKpis" class="dashboard-kpis"></div>
     <div id="dashboardMissing" class="muted" role="status"></div>
     <div class="dashboard-grid">
@@ -284,14 +290,14 @@
       return {id, serial, date, net: receiptSummary(lines).total, items, lookup:parent !== window && (!hasName || lines.some(row => row[5] !== unallocatedKey && rowQuantity(row).quantity == null) || lines.some(row => /มัดจำ|แบ่งจ่าย|แบ่งชำระ|ชำระงวด|ชำระส่วนที่เหลือ/i.test(row[21] || row[6]))) && /^\d{1,20}$/.test(id)};
     }).sort((a, b) => b.date.localeCompare(a.date) || b.serial.localeCompare(a.serial));
     const heading = key === otherCategory ? 'หมวดอื่น ๆ' : key;
-    const columns = ['เลขที่เอกสาร', 'วันที่ใบเสร็จ', 'ยอดสุทธิที่ใช้ในกราฟ (ไม่รวม VAT)'];
+    const columns = ['เลขที่เอกสาร', paymentDashboard && paymentMode === 'complete' ? 'วันที่รับครบ' : 'วันที่ใบเสร็จ', 'ยอดสุทธิที่ใช้ในกราฟ (ไม่รวม VAT)'];
     receiptExport = () => [
       ['ใบเสร็จที่ใช้ในกราฟ', [columns, ...docs.map(doc => [doc.serial || doc.id, doc.date, doc.net])], [24, 18, 42]],
       ['รายละเอียดสินค้า', [['เลขที่เอกสาร', 'วันที่ใบเสร็จ', 'สินค้า', 'จำนวน', 'หน่วย', 'เอกสารต้นทาง'], ...docs.flatMap(doc =>
         (doc.lookup ? receiptItemCache.get(doc.id)?.items ?? doc.items : doc.items).map(item =>
           [doc.serial || doc.id, doc.date, item.name, item.quantity, item.unit, item.source ?? '']))], [24, 18, 56, 14, 14, 24]],
     ];
-    $('dashboardDetailTitle').textContent = `ใบเสร็จ · ${heading}`;
+    $('dashboardDetailTitle').textContent = (paymentDashboard && paymentMode === 'complete' ? 'งานที่รับครบ' : 'ใบเสร็จ') + ' · ' + heading;
     $('dashboardReceiptsBack').hidden = !fromDetail;
     $('dashboardDetailBody').innerHTML = `<p class="dashboard-caption">
       ${num(docs.length)} ใบ · รวม ${money(receiptSummary(rows).total)} บาท
@@ -299,7 +305,11 @@
       ${docs.length ? `<div class="scroll"><table><thead><tr>${[...columns.slice(0, 2), 'สินค้า / จำนวน', columns[2]].map(text => `<th scope="col">${E(text)}</th>`).join('')}</tr></thead>
         <tbody>${docs.map(({id, serial, date, net, items, lookup}) => {
           const number = E(serial || id);
-          const link = /^\d{1,20}$/.test(id)
+          const job = paymentJobs.has(id) ? id : (receiptJobs.get(id) ?? []).length === 1
+            ? 'qt:' + receiptJobs.get(id)[0].id : null;
+          const link = paymentDashboard && job
+            ? '<button type="button" data-payment-job="' + E(job) + '">' + number + '</button>'
+            : /^\d{1,20}$/.test(id)
             ? `<a href="https://advance.flowaccount.com/N355072/business/${meta.source === 'invoices' ? 'invoices' : 'receipts'}/${id}" target="_blank" rel="noopener noreferrer" aria-label="เปิด ${number} ใน FlowAccount">${number}</a>`
             : number;
           const products = lookup ? renderReceiptLookup(receiptItemCache.get(id))
@@ -577,22 +587,104 @@
     renderComparison();
   };
 
+  const paymentDashboard = meta.source === 'completed';
+  function updatePaymentMode() {
+    const complete = paymentMode === 'complete';
+    const basis = complete ? 'ยอดสุทธิไม่รวม VAT · นับครั้งเดียวตามวันที่รับครบ'
+      : 'ยอดรับแล้วไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ใบเสร็จ';
+    $('amountLabel').textContent = basis;
+    $('payment-basis').textContent = basis;
+    for (const button of $('payment-modes').querySelectorAll('[data-payment-mode]')) {
+      const active = button.dataset.paymentMode === paymentMode;
+      button.classList.toggle('primary', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    $('scope').textContent = 'FlowAccount Production · อัปเดต ' + meta.loaded;
+    update();
+  }
+
+  function paymentDocuments(title, documents) {
+    return '<h3>' + E(title) + '</h3>' + table(['เลขเอกสาร', 'วันที่', 'สถานะ', 'ยอดไม่รวม VAT'],
+      documents.map(doc => [doc.number, doc.date, doc.paid ? 'เก็บเงินแล้ว' : invoicePaymentStatus[doc.status] ?? doc.status,
+        doc.cents == null ? 'รอตรวจ' : money(doc.cents / 100)]));
+  }
+
+  function showPaymentJob(id) {
+    const job = paymentJobs.get(id);
+    if (!job) return;
+    const fmt = value => value == null ? 'รอตรวจ' : money(value / 100);
+    $('dashboardDetailTitle').textContent = job.number + ' · ' + job.customer;
+    const invoices = paymentDocuments('ใบกำกับภาษี (INV)', job.invoices);
+    const receipts = paymentDocuments('ใบเสร็จรับเงิน (RE)', job.receipts);
+    $('dashboardDetailBody').innerHTML = '<p>เรียกเก็บ ' + fmt(job.billed) + ' · รับแล้ว ' + fmt(job.received) +
+      ' · เหลือรับ ' + fmt(job.remaining) + ' บาท ก่อน VAT</p><p>' + E(job.reason || 'รับครบ') + '</p>' +
+      '<div class="payment-document-pair">' + (paymentDocumentSource === 'invoices' ?
+        '<section>' + invoices + '</section><section>' + receipts + '</section>' :
+        '<section>' + receipts + '</section><section>' + invoices + '</section>') + '</div>' +
+      (job.billing.length ? '<p>ใบวางบิล (BL) ' + E(job.billing.map(doc => doc.number).join(', ')) + '</p>' : '');
+  }
+
+  if (paymentDashboard) {
+    $('payment-modes').hidden = $('payment-basis').hidden = false;
+    $('payment-modes').addEventListener('click', event => {
+      const mode = event.target.closest('[data-payment-mode]')?.dataset.paymentMode;
+      if (!mode || mode === paymentMode) return;
+      paymentMode = mode;
+      updatePaymentMode();
+    });
+    $('payment-details').onclick = () => {
+      $('dashboardDetailTitle').textContent = 'ตรวจยอดเรียกเก็บและรับเงิน';
+      $('dashboardReceiptsBack').hidden = true;
+      $('dashboardDetailExport').hidden = true;
+      $('dashboardDetailBody').innerHTML = '<label>ค้นหา QT / INV / RE หรือลูกค้า <input id="payment-job-search" type="search"></label><div id="payment-job-results"></div>';
+      const renderJobs = () => {
+        const query = searchKey($('payment-job-search').value);
+        const matched = [...paymentJobs.entries()].filter(([, job]) => !query ||
+          [job.number, job.customer, ...job.invoices.map(doc => doc.number), ...job.receipts.map(doc => doc.number),
+            ...job.billing.map(doc => doc.number)].some(value => searchKey(value).includes(query)));
+        $('payment-job-results').innerHTML = '<p>พบ ' + num(matched.length) + ' งาน · แสดงสูงสุด 30 งาน</p>' +
+          '<div class="scroll"><table><thead><tr><th>QT</th><th>ลูกค้า</th><th>สถานะ</th></tr></thead><tbody>' +
+          matched.slice(-30).reverse().map(([id, job]) => '<tr><td><button type="button" data-payment-job="' +
+            E(id) + '">' + E(job.number) + '</button></td><td>' + E(job.customer) +
+            '</td><td>' + E(job.reason || 'รับครบ') + '</td></tr>').join('') + '</tbody></table></div>';
+      };
+      $('payment-job-search').oninput = renderJobs;
+      renderJobs();
+      detailDialog.showModal();
+      parent.postMessage({type: 'crm-dashboard-detail', open: true}, '*');
+    };
+    $('dashboardDetailBody').addEventListener('click', event => {
+      const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
+      if (id) {
+        showPaymentJob(id);
+        $('dashboardDetailBody').insertAdjacentHTML('afterbegin','<button type="button" id="payment-back">กลับไปค้นหางาน</button>');
+        $('payment-back').onclick = () => {
+          detailDialog.close();
+          $('payment-details').click();
+        };
+      }
+    });
+    detailDialog.addEventListener('close', () => { $('dashboardDetailExport').hidden = false; });
+  }
+
   function renderKpis(dated) {
     const month = bangkokMonth();
     const {firstMonth, lastMonth, six, current} = salesWindows(dated, month);
-    const total = includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
+    const total = paymentDashboard && paymentMode === 'complete' && !DATA.completedSales ? null :
+      includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
     const kpis = [
-      ['ยอดขายสุทธิ ' + (includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)'), total, 'ตามตัวกรองที่เลือก'],
+      [paymentDashboard ? (paymentMode === 'complete' ? 'ยอดที่ชำระครบ' : 'ยอดรายรับทั้งหมด') + ' (ไม่รวม VAT)' :
+        'ยอดขายสุทธิ ' + (includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)'), total, 'ตามตัวกรองที่เลือก'],
       ['ยอดขายย้อนหลัง 6 เดือน', six, firstMonth + ' ถึง ' + lastMonth + ' · ไม่รวม VAT'],
       ['ยอดขายเดือนปัจจุบัน', current, month + ' · ไม่รวม VAT'],
     ];
     $('dashboardKpis').innerHTML = kpis.map(([label, amount, period], index) =>
       '<article class="dashboard-kpi"><div class="dashboard-kpi-heading"><small>' + E(label) + '</small>' +
-      (index === 0 ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
+      (index === 0 && !paymentDashboard ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
         '" aria-label="รวม VAT" title="สลับยอดรวม VAT"><span aria-hidden="true">%</span> VAT</button>' : '') +
       '</div><strong>' + (amount == null ? 'รอข้อมูล' : money(amount)) + '</strong><small class="dashboard-kpi-period">' +
       E(index === 0 && includeVat && total == null ? 'ตรวจยอดเอกสารหรือการปันยอดตามตัวกรองสินค้า' : period) + '</small></article>').join('');
-    $('dashboardVat').onclick = () => {
+    if ($('dashboardVat')) $('dashboardVat').onclick = () => {
       includeVat = !includeVat;
       render();
       $('dashboardVat').focus();
@@ -720,6 +812,10 @@
         return;
       }
       if (event.data?.type !== 'crm-report-view') return;
+      if (paymentDashboard) {
+        setPaymentDocumentSource(event.data.dashboardSource === 'receipts' ? 'receipts' : 'invoices');
+        updatePaymentMode();
+      }
       const dashboard = event.data.view === 'dashboard';
       $('dashboardBu').hidden = !dashboard;
       disclosure.style.display = dashboard ? '' : 'none';
@@ -729,7 +825,8 @@
       document.body.classList.toggle('crm-dashboard-view', dashboard);
       document.body.classList.toggle('crm-sales-view', !dashboard);
       if (filters.parentElement !== filterDisclosure) filterDisclosure.append(filters);
-      if (dashboard) $('dashboardOverview').prepend(cards);
+      if (dashboard && paymentDashboard) $('payment-basis').after(cards);
+      else if (dashboard) $('dashboardOverview').prepend(cards);
       else salesMetrics.before(cards);
       render();
       if (dashboard) reportHeight();

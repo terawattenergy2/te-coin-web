@@ -64,3 +64,29 @@ export function buildCompletedSales(quotes, invoices, trace) {
   }
   return {jobs, products: [...products.values()], unlinkedCount: trace.unlinkedReceipts.length};
 }
+
+export function dashboardPaymentData(saved) {
+  const {completedSales, ...receipts} = saved;
+  const products = new Map(receipts.products.map(product => [product.key, product]));
+  for (const product of completedSales?.products ?? []) {
+    if (!products.has(product.key)) products.set(product.key, {...product, variants: [product.name], ids: []});
+  }
+  const sellerByReceipt = new Map(receipts.receiptTotals.map(row => [String(row[0]), row[3]]));
+  const completedRows = [];
+  for (const job of completedSales?.jobs ?? []) {
+    if (job.reason) continue;
+    const lastReceipt = [...job.receipts].sort((a, b) =>
+      String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)))[0];
+    const seller = sellerByReceipt.get(lastReceipt?.id) || 'ไม่ระบุเซลส์';
+    for (const line of job.lines) {
+      const product = products.get(line.key);
+      if (!product) continue;
+      completedRows.push(['qt:' + job.id, job.number, job.date, seller, job.customer, line.key,
+        product.name, product.brand, product.category, 0, '', null, line.cents / 100,
+        'paid', false, null, job.expected / 100, '']);
+    }
+  }
+  return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows],
+    completedSales: completedSales ? {jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
+    meta: {...saved.meta, source: 'completed'}};
+}

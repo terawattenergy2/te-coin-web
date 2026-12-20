@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildCompletedSales} from '../server/completed-sales.mjs';
+import {buildCompletedSales, dashboardPaymentData} from '../server/completed-sales.mjs';
 import {traceSaleDocuments} from '../server/sale-document-trace.mjs';
 
 const document = (documentId, documentSerial, totalWithoutVat, extra = {}) => ({
@@ -44,4 +44,22 @@ test('held after deposit, completed once on final paid receipt, allocated across
 
 test('holds payment-complete jobs when invoice and quotation totals differ', () => {
   assert.equal(fixture(true, 85).jobs[0].reason, 'ตรวจยอด INV เทียบกับใบเสนอราคา');
+});
+
+test('dashboard counts received installments separately from the once-per-job total', () => {
+  const combined = dashboardPaymentData({
+    meta: {},
+    products: [],
+    receiptTotals: [['5', 'RE1', '2026-01-01', 'ฝ่ายขาย'], ['6', 'RE2', '2026-02-01', 'ฝ่ายขาย']],
+    rows: [ ['5', 'RE1', '2026-01-01', '', '', '', '', '', '', 0, '', 200000, 200000],
+      ['6', 'RE2', '2026-02-01', '', '', '', '', '', '', 0, '', 2000000, 2000000] ],
+    completedSales: {
+      products: [{key: 'x', name: 'Sigen Battery', brand: 'Sigenergy', category: 'Battery'}],
+      jobs: [{id: '1', number: 'QT1', date: '2026-02-01', expected: 200000000,
+        receipts: [{id: '6', date: '2026-02-01'}], lines: [{key: 'x', cents: 200000000}], reason: ''}],
+    },
+  });
+  const total = rows => rows.reduce((sum, row) => sum + row[12], 0);
+  assert.equal(total(combined.rows.filter(row => row[0].startsWith('qt:'))), 2000000);
+  assert.equal(total(combined.rows.filter(row => !row[0].startsWith('qt:'))), 2200000);
 });
