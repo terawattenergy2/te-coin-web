@@ -424,7 +424,8 @@
 
   function grossSales(rows) {
     if (!grossDocuments) {
-      grossDocuments = new Map((DATA.receiptTotals ?? []).map(row => [row[0], row[14]]));
+      grossDocuments = new Map([...(DATA.receiptTotals ?? []).map(row => [row[0], row[14]]),
+        ...(DATA.completedGross ?? [])]);
       grossLines = groupReceiptRows(R.filter(row => !row[14]), row => row[0]);
     }
     let result = 0;
@@ -673,15 +674,16 @@
     const {firstMonth, lastMonth, six, current} = salesWindows(dated, month);
     const total = paymentDashboard && paymentMode === 'complete' && !DATA.completedSales ? null :
       includeVat ? grossSales(filtered) : receiptSummary(filtered).total;
+    const vatLabel = includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)';
     const kpis = [
-      [paymentDashboard ? (paymentMode === 'complete' ? 'ยอดที่ชำระครบ' : 'ยอดรายรับทั้งหมด') + ' (ไม่รวม VAT)' :
-        'ยอดขายสุทธิ ' + (includeVat ? '(รวม VAT)' : '(ไม่รวม VAT)'), total, 'ตามตัวกรองที่เลือก'],
+      [paymentDashboard ? (paymentMode === 'complete' ? 'ยอดที่ชำระครบ' : 'ยอดรายรับทั้งหมด') + ' ' + vatLabel :
+        'ยอดขายสุทธิ ' + vatLabel, total, 'ตามตัวกรองที่เลือก'],
       ['ยอดขายย้อนหลัง 6 เดือน', six, firstMonth + ' ถึง ' + lastMonth + ' · ไม่รวม VAT'],
       ['ยอดขายเดือนปัจจุบัน', current, month + ' · ไม่รวม VAT'],
     ];
     $('dashboardKpis').innerHTML = kpis.map(([label, amount, period], index) =>
       '<article class="dashboard-kpi"><div class="dashboard-kpi-heading"><small>' + E(label) + '</small>' +
-      (index === 0 && !paymentDashboard ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
+      (index === 0 ? '<button id="dashboardVat" type="button" aria-pressed="' + includeVat +
         '" aria-label="รวม VAT" title="สลับยอดรวม VAT"><span aria-hidden="true">%</span> VAT</button>' : '') +
       '</div><strong>' + (amount == null ? 'รอข้อมูล' : money(amount)) + '</strong><small class="dashboard-kpi-period">' +
       E(index === 0 && includeVat && total == null ? 'ตรวจยอดเอกสารหรือการปันยอดตามตัวกรองสินค้า' : period) + '</small></article>').join('');

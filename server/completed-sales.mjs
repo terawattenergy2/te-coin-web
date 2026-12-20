@@ -56,7 +56,7 @@ export function buildCompletedSales(quotes, invoices, trace) {
       : !/^\d{4}-\d{2}-\d{2}$/.test(lastPayment ?? '') ? 'ตรวจวันที่รับเงิน'
       : '';
     jobs.push({
-      id, number: quote.documentSerial, customer: quote.contactName, expected, billed, received,
+      id, number: quote.documentSerial, customer: quote.contactName, expected, expectedGross, billed, received,
       remaining: expected == null || unresolved ? null : Math.max(0, expected - received),
       date: reason ? dateOf(quote) : lastPayment, reason, lines,
       invoices: invoiceRows, receipts: receiptRows, billing: links.filter(doc => doc.type === '5' && doc.active),
@@ -71,13 +71,22 @@ export function dashboardPaymentData(saved) {
   for (const product of completedSales?.products ?? []) {
     if (!products.has(product.key)) products.set(product.key, {...product, variants: [product.name], ids: []});
   }
-  const sellerByReceipt = new Map(receipts.receiptTotals.map(row => [String(row[0]), row[3]]));
+  const receiptById = new Map(receipts.receiptTotals.map(row => [String(row[0]), row]));
+  const completedGross = [];
   const completedRows = [];
   for (const job of completedSales?.jobs ?? []) {
     if (job.reason) continue;
     const lastReceipt = [...job.receipts].sort((a, b) =>
       String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)))[0];
-    const seller = sellerByReceipt.get(lastReceipt?.id) || 'ไม่ระบุเซลส์';
+    const seller = receiptById.get(lastReceipt?.id)?.[3] || 'ไม่ระบุเซลส์';
+    // Older snapshots can use exact whole-receipt amounts where no allocation was needed.
+    const wholeReceiptGross = job.receipts.map(doc => {
+      const receipt = receiptById.get(doc.id);
+      return receipt && doc.cents === cents(receipt[7]) ? cents(receipt[14]) : null;
+    });
+    const gross = job.expectedGross ?? (wholeReceiptGross.length && wholeReceiptGross.every(value => value != null)
+      ? wholeReceiptGross.reduce((sum, value) => sum + value, 0) : null);
+    completedGross.push(['qt:' + job.id, gross == null ? null : gross / 100]);
     for (const line of job.lines) {
       const product = products.get(line.key);
       if (!product) continue;
@@ -87,6 +96,7 @@ export function dashboardPaymentData(saved) {
     }
   }
   return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows],
+    completedGross,
     completedSales: completedSales ? {jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
     meta: {...saved.meta, source: 'completed'}};
 }
