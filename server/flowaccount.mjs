@@ -864,6 +864,32 @@ export async function handler(req,res){
    }
   }
   if (req.method === 'GET' && route === '/sales-review') {
+   if (u.searchParams.get('source') === 'completed') {
+    const [template, script, snapshot] = await Promise.all([
+     readFile(new URL('./completed-sales.html', import.meta.url), 'utf8'),
+     readFile(new URL('./completed-sales.js', import.meta.url), 'utf8'),
+     hosted ? hostedReview.data() : readFile(reportPath, 'utf8').then(html =>
+      html.match(/<script id="dataset" type="application\/json">([\s\S]*?)<\/script>/)?.[1])
+      .catch(error => { if (error.code !== 'ENOENT') throw error; return null; }),
+    ]);
+    const saved = snapshot && JSON.parse(snapshot);
+    const ready = Boolean(saved?.completedSales);
+    const data = {rows: [], ...saved?.completedSales, products: saved?.completedSales?.products ?? [],
+     meta: {source: 'completed', ready, loaded: ready ? saved.meta.loaded : ''}};
+    const payload = JSON.stringify(data).replace(/</g, '\\u003c');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'");
+    const report = template.replace('__SCRIPT__', () => script).replace('__DATA__', () => payload);
+    if (hosted && /(?:^|[, ])gzip(?:[, ;]|$)/i.test(req.headers['accept-encoding'] || '')) {
+     res.setHeader('Content-Encoding', 'gzip');
+     res.setHeader('Vary', 'Accept-Encoding');
+     const gzip = createGzip();
+     gzip.pipe(res);
+     return gzip.end(report);
+    }
+    return res.end(report);
+   }
    let html;
    const invoiceMode = u.searchParams.get('source') === 'invoices';
    if (invoiceMode) {

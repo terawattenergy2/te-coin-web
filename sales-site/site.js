@@ -70,6 +70,7 @@ const reviewViews = $('review-views');
 let selectedReview = 'products';
 let sellerAliases = new Map();
 let rawReport;
+let completedReport;
 const sourceReports = new Map();
 let sellerGroupsRequest;
 let productGroupsRequest;
@@ -268,7 +269,7 @@ function updateGroups(groups) {
   sellerAliases = new Map(groups.flatMap(group => group.names.map(name => [name, group.canonical])));
   sellerReview.showGroups(groups);
   saleSuccess.regroup();
-  if (rawReport) setReportFrame();
+  if (rawReport && selectedView === 'sales') setReportFrame();
 }
 async function reviewSellerNames() {
   if (groupReadSucceeded && quoteNamesLoaded) return;
@@ -387,7 +388,8 @@ function showView(view) {
   const companyExpenses = view === 'company-expenses';
   const profitAdmin = view === 'profit-admin' || companyExpenses;
   const commissionAdmin = view === 'commission-admin';
-  sourceTabs.hidden = reviewing || profitAdmin || commissionAdmin;
+  sourceTabs.hidden = view === 'dashboard' || reviewing || profitAdmin || commissionAdmin;
+  $('receipt-refresh-note').hidden = view !== 'dashboard' && invoiceMode();
   updateSourceButtons();
   $('profit').hidden = !profitView;
   $('profit-admin').hidden = view !== 'profit-admin';
@@ -408,9 +410,14 @@ function showView(view) {
     saleSuccess.regroup();
     saleSuccess.open();
   }
-  if (!reviewing && !measuring && !profitView && !profitAdmin && !commissionAdmin) {
-    if (rawReport && !frame.hasAttribute('srcdoc')) setReportFrame();
-    else showReportView();
+  if (view === 'dashboard') {
+    frame.removeAttribute('srcdoc');
+    if (completedReport) setReportFrame();
+    else void withLoading('report', 'กำลังโหลดรายงานยอดขาย', 'กำลังอ่านยอดขายที่รับครบ', openCompletedReport);
+  } else if (view === 'sales') {
+    frame.removeAttribute('srcdoc');
+    if (rawReport) setReportFrame();
+    else void openReport();
   }
 }
 
@@ -685,7 +692,7 @@ async function reportRequest(route, method = 'GET', id, payload, source = select
   const params = new URLSearchParams({route});
   if (refresh) params.set('refresh', '1');
   if (id) params.set('id', id);
-  if (source === 'invoices') params.set('source', source);
+  if (source === 'invoices' || source === 'completed') params.set('source', source);
   const headers = {Authorization:'Bearer '+session.access_token};
   if (payload) headers['Content-Type'] = 'application/json';
   return fetch('/api/report?' + params, {method, headers, body:payload && JSON.stringify(payload), cache:'no-store'});
@@ -713,7 +720,7 @@ function showLogin(message = '') {
   setNavigationOpen(false);
   navToggle.hidden = true;
   views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
-  rawReport = quotePending = undefined;
+  rawReport = completedReport = quotePending = undefined;
   sourceReports.clear();
   sellerGroupsRequest = productGroupsRequest = undefined;
   productGroups.clear();
@@ -741,7 +748,9 @@ function showLogin(message = '') {
 }
 const datasetPattern = /(<script id="dataset" type="application\/json">)([\s\S]*?)(<\/script>)/;
 function setReportFrame() {
-  const {html, dataset} = rawReport;
+  const report = selectedView === 'dashboard' ? completedReport : rawReport;
+  if (!report) return;
+  const {html, dataset} = report;
   const rows = dataset.rows.map(row => {
     const name = canonicalSeller(row[3]);
     const override = productGroups.get(row[5]);
@@ -780,7 +789,7 @@ async function showReceiptSyncStatus() {
   note.textContent = label;
   try {
     const {scheduled} = await json(await reportRequest('status'));
-    if (epoch !== loginEpoch || selectedSource !== 'receipts') return;
+    if (epoch !== loginEpoch || selectedView !== 'dashboard' && selectedSource !== 'receipts') return;
     const started = Date.parse(scheduled?.startedAt);
     if (!Number.isFinite(started)) {
       note.textContent = label + ' · ยังไม่มีบันทึกผลรอบอัตโนมัติ';
@@ -793,21 +802,24 @@ async function showReceiptSyncStatus() {
       Date.now() - started <= 10 * 60 * 1000 ? 'กำลังซิงก์' : 'ยังไม่มีผลยืนยัน';
     note.textContent = label + ' · รอบอัตโนมัติล่าสุด ' + when + ' (' + result + ')';
   } catch {
-    if (epoch === loginEpoch && selectedSource === 'receipts') note.textContent = label + ' · อ่านสถานะรอบอัตโนมัติไม่ได้';
+    if (epoch === loginEpoch && (selectedView === 'dashboard' || selectedSource === 'receipts')) note.textContent = label + ' · อ่านสถานะรอบอัตโนมัติไม่ได้';
   }
 }
 function useSourceReport(source, report) {
   selectedSource = source;
-  $('receipt-refresh-note').hidden = invoiceMode();
-  if (source === 'receipts') void showReceiptSyncStatus();
+  if (selectedView !== 'dashboard') {
+    $('receipt-refresh-note').hidden = invoiceMode();
+    if (source === 'receipts') void showReceiptSyncStatus();
+  }
   rawReport = report;
   if (selectedView === 'success') saleSuccess.regroup();
   if (auditRows && selectedView === 'review') renderAudit();
   sellerReview.addNames(report.dataset.rows.map(row => row[3]));
-  if (selectedView === 'sales' || selectedView === 'dashboard') setReportFrame();
-  else frame.removeAttribute('srcdoc');
-  frame.hidden = false;
-  if (selectedView === 'sales' || selectedView === 'dashboard') showReportView();
+  if (selectedView === 'sales') {
+    setReportFrame();
+    frame.hidden = false;
+    showReportView();
+  }
   updateSourceButtons();
 }
 async function openReport(source = selectedSource) {
@@ -828,12 +840,28 @@ async function openReport(source = selectedSource) {
   }
 }
 
+async function openCompletedReport() {
+  const epoch = loginEpoch;
+  try {
+    const [report] = await Promise.all([readSourceReport('completed'), readProductGroups().catch(() => null)]);
+    if (epoch !== loginEpoch || selectedView !== 'dashboard') return;
+    completedReport = report;
+    setReportFrame();
+    status('');
+    void showReceiptSyncStatus();
+  } catch (error) {
+    if (epoch !== loginEpoch || selectedView !== 'dashboard') return;
+    if (error.status === 401 || error.status === 403) showLogin(error.message);
+    else status(error.message);
+  }
+}
+
 function openWorkspace() {
   views.hidden = navToggle.hidden = $('logout').hidden = false;
   setLoginVisible(false);
   notifications.start();
   showView(selectedView);
-  return withLoading('report', 'กำลังโหลดรายงานยอดขาย', 'กำลังอ่านข้อมูลและตัวกรอง CRM', openReport);
+  void openReport();
 }
 
 $('login').onsubmit = async event => {
@@ -853,15 +881,19 @@ $('logout').onclick = () => showLogin();
 $('refresh').onclick = async () => {
   $('refresh').disabled = true;
   status('');
-  const finish = beginLoading('report', 'กำลังดึง' + documentLabel() + 'ล่าสุด',
+  const finish = beginLoading('report', selectedView === 'dashboard' ? 'กำลังดึงข้อมูลยอดขายล่าสุด' : 'กำลังดึง' + documentLabel() + 'ล่าสุด',
     'กำลังซิงก์ข้อมูลจาก FlowAccount และคำนวณยอดรายงานใหม่');
   const epoch = loginEpoch;
-  const source = selectedSource;
+  const source = selectedView === 'dashboard' ? 'completed' : selectedSource;
   try {
     await json(await reportRequest('refresh','POST', undefined, undefined, source));
     if (epoch !== loginEpoch) return;
     sourceReports.delete(source);
-    if (selectedSource === source) await openReport(source);
+    if (source === 'completed') {
+      sourceReports.delete('receipts');
+      completedReport = undefined;
+      if (selectedView === 'dashboard') await openCompletedReport();
+    } else if (selectedSource === source) await openReport(source);
   } catch (error) { if (epoch === loginEpoch) status(error.message); }
   finally { finish(); $('refresh').disabled = false; }
 };

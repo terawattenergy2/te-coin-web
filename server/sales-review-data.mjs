@@ -103,7 +103,7 @@ function integerParts(value) {
  return [BigInt(digits + fraction), fraction.length - Number(exponent)];
 }
 
-function allocate(raw, base) {
+export function allocate(raw, base) {
  if (base == null || base < 0 || raw.some(value => value == null || value === '' || Number(value) < 0)) return raw.map(() => null);
  if (!raw.some(value => Number(value) > 0)) return raw.map(() => base === 0 ? 0 : null);
  const amounts = raw.map(integerParts);

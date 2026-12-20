@@ -91,13 +91,13 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
   const splitReceiptIds = new Set();
   const cents = value => value != null && value !== '' && Number.isFinite(Number(value))
     ? Math.round(Number(value) * 100) : null;
-  function addPayment(quote, receipt, netCents, invoices) {
+  function addPayment(quote, receipt, netCents, invoices, grossCents = cents(receipt.grandTotal)) {
     if (!newReceipts.has(quote.id)) newReceipts.set(quote.id, new Map());
     newReceipts.get(quote.id).set(receipt.id, {
       number: receipt.number,
       date: String(receipt.publishedOn ?? receipt.documentDate ?? '').slice(0, 10),
       invoiceNumbers: invoices.map(doc => doc.number).filter(Boolean),
-      netCents,
+      netCents, grossCents,
     });
   }
   for (const receipt of docs.values()) {
@@ -167,13 +167,14 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
     const perQuote = new Map();
     for (const part of parts) {
       const [quote] = part.owners;
-      if (!perQuote.has(quote.id)) perQuote.set(quote.id, {quote, net:0, invoices:[]});
+      if (!perQuote.has(quote.id)) perQuote.set(quote.id, {quote, net:0, gross:0, invoices:[]});
       const group = perQuote.get(quote.id);
       group.net += part.invoiceNet;
+      group.gross += part.gross;
       group.invoices.push(part.invoice);
     }
     splitReceiptIds.add(receipt.id);
-    for (const part of perQuote.values()) addPayment(part.quote, receipt, part.net, part.invoices);
+    for (const part of perQuote.values()) addPayment(part.quote, receipt, part.net, part.invoices, part.gross);
   }
 
   function documentLink(doc) {
@@ -266,6 +267,8 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
   function describe(key, edges) {
     return walk(key, edges).map(doc => ({
       id:doc.id, number:doc.number, type:doc.type, status:doc.statusString, paid:paid(doc),
+      date: String(doc.publishedOn ?? doc.documentDate ?? '').slice(0, 10), active: !cancelled(doc),
+      ...(doc.type === '7' ? {exclusiveQuote: walk(doc.key, parents).filter(parent => parent.type === '3').length === 1} : {}),
     }));
   }
   return {newReceipts, splitReceiptIds, issue, paymentAudit, unlinkedReceipts,

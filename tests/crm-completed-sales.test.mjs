@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {buildCompletedSales} from '../server/completed-sales.mjs';
+import {traceSaleDocuments} from '../server/sale-document-trace.mjs';
+
+const document = (documentId, documentSerial, totalWithoutVat, extra = {}) => ({
+  documentId, documentSerial, totalWithoutVat, grandTotal: totalWithoutVat, contactId: '1', publishedOn: '2026-01-01', items: [], ...extra,
+});
+function fixture(includeBalance, invoiceAmount = 80) {
+  const quote = document('1', 'QT2026010001', 100, {items: [
+    {name: 'Sigen Battery', total: 72}, {name: 'ANDSolar Optimizer', total: 48},
+  ]});
+  const deposit = document('2', 'INV2026010002', 20, {reference: quote.documentSerial});
+  const balance = document('3', 'INV2026010003', invoiceAmount, {reference: quote.documentSerial});
+  const billing = document('4', 'BL2026010004', 80, {reference: balance.documentSerial});
+  const paid = {status: '5', statusString: 'paid'};
+  const receipts = [document('5', 'RE2026010005', 20, {...paid, reference: deposit.documentSerial})];
+  if (includeBalance) receipts.push(document('6', 'RE2026010006', 80,
+    {...paid, reference: billing.documentSerial, publishedOn: '2026-02-01'}));
+  const invoices = new Map([[deposit.documentId,deposit], [balance.documentId,balance]]);
+  const trace = traceSaleDocuments([['3',[quote]], ['5',[billing]], ['7',invoices.values()], ['9',receipts]], {strictContact:true});
+  return buildCompletedSales([quote], invoices, trace);
+}
+
+test('held after deposit, completed once on final paid receipt, allocated across brands', () => {
+  const [pending] = fixture(false).jobs;
+  assert.equal(pending.reason, 'รอรับเงินให้ครบ');
+  assert.equal(pending.received, 2000);
+  assert.equal(pending.remaining, 8000);
+  const result = fixture(true);
+  assert.equal(result.jobs.length, 1);
+  const [closed] = result.jobs;
+  assert.equal(closed.reason, '');
+  assert.equal(closed.date, '2026-02-01');
+  assert.equal(closed.billed, 10000);
+  assert.equal(closed.received, 10000);
+  assert.equal(closed.remaining, 0);
+  assert.deepEqual(closed.lines.map(line => line.cents), [6000,4000]);
+  assert.deepEqual(result.products.map(product => product.brand), ['Sigenergy','AndSolar']);
+  assert.equal(closed.invoices.length, 2);
+  assert.equal(closed.receipts.length, 2);
+  assert.equal(closed.billing.length, 1);
+});
+
+test('holds payment-complete jobs when invoice and quotation totals differ', () => {
+  assert.equal(fixture(true, 85).jobs[0].reason, 'ตรวจยอด INV เทียบกับใบเสนอราคา');
+});

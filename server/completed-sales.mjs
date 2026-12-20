@@ -1,0 +1,66 @@
+import {allocate, classify, depositPattern, receiptNetBeforeVat} from './sales-review-data.mjs';
+
+const cents = value => value == null || value === '' || !Number.isFinite(Number(value))
+  ? null : Math.round(Number(value) * 100);
+const idOf = doc => String(doc.documentId ?? doc.recordId ?? '');
+const dateOf = doc => String(doc.publishedOn ?? doc.documentDate ?? '').slice(0, 10);
+const active = doc => ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))) &&
+  !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim());
+
+export function buildCompletedSales(quotes, invoices, trace) {
+  const jobs = [];
+  const products = new Map();
+  for (const quote of quotes) {
+    if (!active(quote)) continue;
+    const id = idOf(quote);
+    const links = trace.documentsAfterQuote(id);
+    const invoiceLinks = links.filter(doc => doc.type === '7' && invoices.has(doc.id) && active(invoices.get(doc.id)));
+    const payments = [...(trace.newReceipts.get(id)?.values() ?? [])];
+    const paidLinks = links.filter(doc => doc.type === '9' && doc.paid);
+    if (!invoiceLinks.length && !paidLinks.length) continue;
+    const expected = cents(receiptNetBeforeVat(quote));
+    const expectedGross = cents(quote.grandTotal);
+    const receiptRows = paidLinks.map(doc => {
+      const payment = trace.newReceipts.get(id)?.get(doc.id);
+      return {...doc, cents: payment?.netCents ?? null, date: payment?.date ?? doc.date};
+    });
+    const invoiceRows = invoiceLinks.map(doc => ({
+      ...doc, cents: doc.exclusiveQuote ? cents(receiptNetBeforeVat(invoices.get(doc.id))) : null,
+    }));
+    const billed = invoiceRows.length && invoiceRows.every(doc => doc.cents != null)
+      ? invoiceRows.reduce((sum, doc) => sum + doc.cents, 0) : null;
+    const received = payments.reduce((sum, payment) => sum + payment.netCents, 0);
+    const grossReceived = payments.every(payment => payment.grossCents != null)
+      ? payments.reduce((sum, payment) => sum + payment.grossCents, 0) : null;
+    const lastPayment = payments.map(payment => payment.date).sort().at(-1);
+    const items = (quote.items ?? []).filter(item => !item.documentId && (item.name?.trim() || Number(item.total)));
+    const hasProduct = items.every(item => item.name?.trim() && !depositPattern.test(item.name));
+    const allocated = expected > 0 && items.length && hasProduct
+      ? allocate(items.map(item => item.total), expected / 100) : [];
+    const lines = allocated.length && allocated.every(value => value != null)
+      ? items.map((item, i) => {
+        const name = item.name.trim();
+        const key = name.normalize('NFKC').toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/\s+/g, ' ');
+        const [brand, category] = classify(name);
+        products.set(key, {key, name, brand, category});
+        return {key, cents: cents(allocated[i])};
+      }) : [];
+    const unresolved = receiptRows.some(doc => doc.cents == null);
+    const reason = expected == null || expected <= 0 ? 'ตรวจยอดใบเสนอราคา'
+      : unresolved ? 'มี RE ที่ยังแยกยอดให้ QT นี้ไม่ได้'
+      : received < expected ? 'รอรับเงินให้ครบ'
+      : received !== expected ? 'ยอดรับเกินยอดใบเสนอราคา'
+      : expectedGross == null || grossReceived !== expectedGross ? 'ตรวจยอดรับรวม VAT เทียบกับใบเสนอราคา'
+      : billed !== expected ? 'ตรวจยอด INV เทียบกับใบเสนอราคา'
+      : !lines.length ? 'ตรวจการปันยอดตามสินค้า'
+      : !/^\d{4}-\d{2}-\d{2}$/.test(lastPayment ?? '') ? 'ตรวจวันที่รับเงิน'
+      : '';
+    jobs.push({
+      id, number: quote.documentSerial, customer: quote.contactName, expected, billed, received,
+      remaining: expected == null || unresolved ? null : Math.max(0, expected - received),
+      date: reason ? dateOf(quote) : lastPayment, reason, lines,
+      invoices: invoiceRows, receipts: receiptRows, billing: links.filter(doc => doc.type === '5' && doc.active),
+    });
+  }
+  return {jobs, products: [...products.values()], unlinkedCount: trace.unlinkedReceipts.length};
+}

@@ -44,8 +44,8 @@ export default async function handler(req, res) {
     return res.status(403).json({message: 'ต้นทางไม่ได้รับอนุญาต'});
   }
   const source = new URL('/integration/flowaccount/sales-review' + target[1], upstream);
-  if (['report', 'refresh'].includes(route) && url.searchParams.get('source') === 'invoices') {
-    source.searchParams.set('source', 'invoices');
+  if (['report', 'refresh'].includes(route) && ['invoices','completed'].includes(url.searchParams.get('source'))) {
+    source.searchParams.set('source', url.searchParams.get('source'));
   }
   if (route === 'profit-inputs' || route === 'save-profit-inputs') {
     const month = url.searchParams.get('id') ?? '';

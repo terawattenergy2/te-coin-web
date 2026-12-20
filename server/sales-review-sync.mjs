@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { buildReviewData, depositPattern, receiptInvoiceReferences, reviewQuoteNumbers, shippingInvoiceIds, shippingPattern, splitReceiptExpected } from './sales-review-data.mjs';
+import { buildReviewData, depositPattern, receiptInvoiceReferences, reviewQuoteNumbers, shippingPattern, splitReceiptExpected } from './sales-review-data.mjs';
 
+import { buildCompletedSales } from './completed-sales.mjs';
 import { traceSaleDocuments } from './sale-document-trace.mjs';
 
 const pageSize = 200;
@@ -112,39 +113,36 @@ export async function loadSalesReview(flow, interval) {
   const receipts = allReceipts.filter(isPaidReceipt);
   const installmentReceipts = receipts.filter(receipt => splitReceiptExpected(receipt) || receipt.items.some(item =>
     depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? ''))));
-  const shippingReceipts = receipts.filter(receipt => receipt.items.some(item => shippingPattern.test(item.name || '')));
-  const invoiceIds = new Set(shippingReceipts.flatMap(shippingInvoiceIds));
   const cashInvoiceIds = new Set();
-  const quantityReceipts = receipts.filter(receipt => receipt.items.some(item =>
-    item.name && (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) === 0)));
-  const invoiceSerials = new Set(quantityReceipts.flatMap(receipt =>
-    String(receipt.reference ?? '').toUpperCase().match(/\bINV[0-9]+\b/g) ?? []));
   for (const receipt of receipts) {
     for (const {type, id} of receiptInvoiceReferences(receipt)) {
-      (type === '7' ? invoiceIds : cashInvoiceIds).add(id);
+      if (type === '35') cashInvoiceIds.add(id);
     }
   }
-  const contacts = new Set(installmentReceipts.map(receipt => String(receipt.contactId ?? '')).filter(Boolean));
+  const allInvoices = await fetchReviewReceipts(flow, interval, 'tax-invoices');
+  const contacts = new Set([...allReceipts, ...allInvoices].map(doc => String(doc.contactId ?? '')).filter(Boolean));
   const inAudit = document => contacts.has(String(document.contactId ?? ''));
   const idOf = document => String(document.documentId ?? document.recordId);
-  const invoices = await findReportDocuments(flow, 'tax-invoices', new Set([...invoiceIds, ...contacts, ...invoiceSerials]), idOf,
-    document => inAudit(document) || invoiceIds.has(idOf(document)) || invoiceSerials.has(String(document.documentSerial ?? '').toUpperCase()));
-  const cashInvoices = await findReportDocuments(flow, 'cash-invoices', new Set([...cashInvoiceIds, ...contacts]), idOf,
-    document => inAudit(document) || cashInvoiceIds.has(idOf(document)));
-  const billing = await findReportDocuments(flow, 'billing-notes', contacts, idOf, inAudit);
+  const invoices = new Map(allInvoices.map(invoice => [idOf(invoice), invoice]));
   const splitReceipts = new Set(installmentReceipts.filter(receipt => splitReceiptExpected(receipt)));
   const numbers = new Set(receipts.flatMap(receipt => receipt.items.filter(item =>
     splitReceipts.has(receipt) || depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? '')) || shippingPattern.test(item.name || ''))
     .flatMap(item => reviewQuoteNumbers(item, receipt))));
   for (const invoice of invoices.values()) for (const number of reviewQuoteNumbers({}, invoice)) numbers.add(number);
   const numberOf = document => String(document.documentSerial ?? '').toUpperCase();
-  const quotes = await findReportDocuments(flow, 'quotations', new Set([...numbers, ...contacts]), numberOf,
-    document => inAudit(document) || numbers.has(numberOf(document)));
+  const [quotes, cashInvoices, billing] = await Promise.all([
+    findReportDocuments(flow, 'quotations', new Set([...numbers, ...contacts]), numberOf,
+      document => inAudit(document) || numbers.has(numberOf(document))),
+    findReportDocuments(flow, 'cash-invoices', new Set([...cashInvoiceIds, ...contacts]), idOf,
+      document => inAudit(document) || cashInvoiceIds.has(idOf(document))),
+    findReportDocuments(flow, 'billing-notes', contacts, idOf, inAudit),
+  ]);
   const trace = traceSaleDocuments([
     ['3', quotes.values()], ['5', billing.values()], ['7', invoices.values()], ['35', cashInvoices.values()],
     ['9', allReceipts.filter(inAudit)],
   ], {strictContact:true});
-  return buildReviewData(receipts, new Date(), quotes, invoices, cashInvoices, [...invoices.values()], trace);
+  const data = buildReviewData(receipts, new Date(), quotes, invoices, cashInvoices, [...invoices.values()], trace);
+  return {...data, completedSales: buildCompletedSales(quotes.values(), invoices, trace)};
 }
 
 // Bangkok is UTC+07 throughout the year. 20:00 UTC is 03:00 the next day there.
