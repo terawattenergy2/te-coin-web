@@ -594,7 +594,7 @@
     const complete = paymentMode === 'complete';
     const invoices = paymentDocumentSource === 'invoices';
     const basis = invoices
-      ? (complete ? 'ยอดสุทธิของงานที่ชำระครบ' : 'มูลค่าสินค้าก่อนหักมัดจำ') + ' ไม่รวม VAT · ตามวันที่ออก INV'
+      ? (complete ? 'ยอดสุทธิของงานที่ชำระครบ' : 'มูลค่าสินค้าหลังส่วนลด · ใบแบ่งชำระใช้มูลค่างวด') + ' ไม่รวม VAT · ตามวันที่ออก INV'
       : (complete ? 'ยอดสุทธิไม่รวม VAT · ตามวันที่ออก RE ที่ชำระงวดสุดท้าย'
         : 'ยอดรับแล้วไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ออก RE');
     $('amountLabel').textContent = basis;

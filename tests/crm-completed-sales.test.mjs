@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildCompletedSales, dashboardPaymentData} from '../server/completed-sales.mjs';
+import {buildCompletedSales, dashboardPaymentData, invoiceAccountingBasis} from '../server/completed-sales.mjs';
 import {traceSaleDocuments} from '../server/sale-document-trace.mjs';
 
 const document = (documentId, documentSerial, totalWithoutVat, extra = {}) => ({
@@ -71,7 +71,7 @@ test('invoice dashboard uses issuance dates and pre-deposit product prices', () 
       ['10','INV2025120010','2025-12-30','S','C','sig','Sigen Battery','Sigenergy','Battery',1,'pcs',100,80,'invoiceReceived',false],
       ['11','INV2025120011','2025-12-28','S','C','deposit','รับมัดจำ','เงินมัดจำสินค้า','มัดจำ',1,'',20,20,'invoiceReceived',false],
     ],
-    invoiceProductGross: {'10':107},
+    invoiceAccounting: {'10':{net:100,gross:107}},
   };
   const snapshot = {
     products: [], rows: [['15','RE2026010015','2026-01-05']], receiptTotals: [],
@@ -84,4 +84,12 @@ test('invoice dashboard uses issuance dates and pre-deposit product prices', () 
   ]);
   assert.equal(data.rows.find(row => row[0]==='qt:1')[2],'2026-01-05');
   assert.equal(new Map(data.completedGross).get('inv:10'),107);
+});
+
+test('invoice reporting retains discounts and counts only the billed portion for explicit installments', () => {
+  const product = {total:100, vatRate:7};
+  const invoice = {subTotal:100, totalAfterDiscount:90, totalWithoutVat:72, grandTotal:77.04, isVat:true, items:[product]};
+  assert.deepEqual(invoiceAccountingBasis(invoice), {net:90,gross:96.30});
+  assert.deepEqual(invoiceAccountingBasis({...invoice, referencedByMe:[{type:'3'}]}), {net:72,gross:77.04});
+  assert.deepEqual(invoiceAccountingBasis({...invoice, referencedToMe:[{type:3}]}), {net:72,gross:77.04});
 });

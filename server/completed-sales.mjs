@@ -1,4 +1,4 @@
-import {allocate, classify, depositPattern, receiptNetBeforeVat} from './sales-review-data.mjs';
+import {allocate, classify, depositPattern, flowDocumentTotal, receiptNetBeforeVat, shippingPattern} from './sales-review-data.mjs';
 
 const cents = value => value == null || value === '' || !Number.isFinite(Number(value))
   ? null : Math.round(Number(value) * 100);
@@ -102,6 +102,27 @@ export function dashboardPaymentData(saved, invoiceReport) {
     meta: {...saved.meta, source: 'completed'}};
 }
 
+// A split invoice can display the full product list on every installment.
+export function invoiceAccountingBasis(invoice) {
+  const split = [...(invoice.referencedByMe ?? []), ...(invoice.referencedToMe ?? [])]
+    .some(link => String(link.type) === '3');
+  const subtotal = cents(invoice.subTotal);
+  const afterDiscount = cents(invoice.totalAfterDiscount) ??
+    (subtotal == null ? null : subtotal - (cents(invoice.discountAmount) ?? 0));
+  const net = split ? receiptNetBeforeVat(invoice) : afterDiscount == null ? null : afterDiscount / 100;
+  if (net == null) return {net: null, gross: null};
+  const documentNet = receiptNetBeforeVat(invoice);
+  if (net === documentNet) return {net, gross: flowDocumentTotal(invoice, documentNet)};
+  const vat = /^(true|1)$/i.test(String(invoice.isVat));
+  if (!vat) return {net, gross: net};
+  const items = (invoice.items ?? []).filter(item => cents(item.total) > 0);
+  if (!subtotal || /^(true|1)$/i.test(String(invoice.isManualVat)) || !items.length ||
+      items.some(item => item.vatRate == null || item.vatRate === '' || !Number.isFinite(Number(item.vatRate))))
+    return {net, gross: null};
+  const taxableWeights = items.reduce((sum, item) => sum + cents(item.total) * Number(item.vatRate), 0);
+  return {net, gross: Math.round(net * (1 + taxableWeights / subtotal / 100) * 100) / 100};
+}
+
 export function dashboardInvoiceRows(invoiceReport, jobs) {
   const rawByInvoice = new Map();
   for (const row of invoiceReport?.rows ?? []) {
@@ -113,17 +134,23 @@ export function dashboardInvoiceRows(invoiceReport, jobs) {
   const rows = [];
   const gross = [];
   const references = [];
-  const invoiceTotals = new Map((invoiceReport?.receiptTotals ?? []).map(row => [row[0], row]));
-  for (const [id, lines] of rawByInvoice) {
-    const doc = invoiceTotals.get(id);
-    const unchangedBase = cents(doc?.[7]) === lines.reduce((sum, row) => sum + cents(row[11]), 0);
-    const vat = invoiceReport.invoiceProductGross?.[id] ?? (unchangedBase ? doc?.[14] : null);
+
+  for (const [id, originalLines] of rawByInvoice) {
+    const lines = originalLines.filter(row => !shippingPattern.test(String(row[21] ?? '')));
+    if (!lines.length) continue;
+    const basis = invoiceReport.invoiceAccounting?.[id];
+    const sum = cents(lines[0][15]);
+    const selected = lines.reduce((total, row) => total + cents(row[11]), 0);
+    const weights = lines.map(row => row[11]);
+    if (sum > selected) weights.push((sum - selected) / 100);
+    const amounts = allocate(weights, basis?.net);
+    const grossAmounts = allocate(weights, basis?.gross);
     const key = 'inv:' + id;
-    gross.push([key, vat ?? null]);
-    rows.push(...lines.map(row => {
+    gross.push([key, grossAmounts[0] == null ? null : grossAmounts.slice(0, lines.length).reduce((total, value) => total + value, 0)]);
+    rows.push(...lines.map((row, index) => {
       const line = [...row];
       line[0] = key;
-      line[12] = row[11];
+      line[12] = amounts[index];
       return line;
     }));
   }

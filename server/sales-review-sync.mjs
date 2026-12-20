@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { buildReviewData, depositPattern, receiptInvoiceReferences, reviewQuoteNumbers, shippingPattern, splitReceiptExpected } from './sales-review-data.mjs';
 
-import { buildCompletedSales } from './completed-sales.mjs';
+import { buildCompletedSales, invoiceAccountingBasis } from './completed-sales.mjs';
 import { traceSaleDocuments } from './sale-document-trace.mjs';
 
 const pageSize = 200;
@@ -63,15 +63,7 @@ export async function loadInvoiceReview(flow, interval = 250) {
     !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim()) &&
     ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))));
   const report = buildReviewData(invoices, new Date(), undefined, undefined, undefined, undefined, undefined, 'invoices');
-  report.invoiceProductGross = Object.fromEntries(invoices.map(invoice => {
-    const items = invoice.items.filter(item => item.name?.trim() && !depositPattern.test(item.name) && item.total != null);
-    const vat = String(invoice.isVat).toLowerCase() === 'true';
-    const inclusive = String(invoice.isVatInclusive).toLowerCase() === 'true';
-    const valid = !vat || inclusive || !/^(true|1)$/i.test(String(invoice.isManualVat)) && items.every(item => item.vatRate != null && item.vatRate !== '' && Number.isFinite(Number(item.vatRate)));
-    const gross = items.reduce((sum, item) => sum + Number(item.total) *
-      (vat && !inclusive ? 1 + Number(item.vatRate) / 100 : 1), 0);
-    return [invoice.documentId, valid ? Math.round(gross * 100) / 100 : null];
-  }));
+  report.invoiceAccounting = Object.fromEntries(invoices.map(invoice => [invoice.documentId, invoiceAccountingBasis(invoice)]));
   return report;
 }
 
