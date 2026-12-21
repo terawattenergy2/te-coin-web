@@ -29,3 +29,20 @@ test('same sheet ties, single match, missing price and manual decision', () => {
   const decisions = new Map([[item.lineKey,{group:'Resi',level:'C2',reference:'QT'}]]);
   assert.equal(price([resi,neo],{decisions}).commissionCents,1500);
 });
+
+
+test('profit keeps dashboard revenue when cost and commission require review', () => {
+  const priced = ['Sensor', 'Unknown'].map((model, index) => {
+    const row = [String(index), 'INV' + index, '2026-11-25', '', '', '', model, 'Sigenergy', '', 1, 'pcs', 3000, 2400];
+    row[26] = {originalNet: 2700, costFraction: 0.8};
+    return row;
+  });
+  const result = priceSigSales({meta:{source:'invoices'}, rows:priced}, '2026-11',
+    {products:[resi], version:'v'}, {dashboardRevenue:true});
+  assert.equal(result.sales, 480000);
+  assert.equal(result.matchedBase, 8000);
+  assert.equal(result.matchedCommission, 1200);
+  assert.equal(result.base, null);
+  assert.equal(result.commission, null);
+  assert.equal(JSON.parse(result.commissionItems[0].lineKey)[7], 2700);
+});

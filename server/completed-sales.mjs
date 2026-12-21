@@ -103,7 +103,7 @@ export function dashboardPaymentData(saved, invoiceReport) {
 }
 
 // A split invoice can display the full product list on every installment.
-export function invoiceAccountingBasis(invoice) {
+export function invoiceAccountingBasis(invoice, {includeCostFraction = false} = {}) {
   const split = [...(invoice.referencedByMe ?? []), ...(invoice.referencedToMe ?? [])]
     .some(link => String(link.type) === '3');
   const subtotal = cents(invoice.subTotal);
@@ -112,7 +112,12 @@ export function invoiceAccountingBasis(invoice) {
   const net = split ? receiptNetBeforeVat(invoice) : afterDiscount == null ? null : afterDiscount / 100;
   if (net == null) return {net: null, gross: null};
   const documentNet = receiptNetBeforeVat(invoice);
-  if (net === documentNet) return {net, gross: flowDocumentTotal(invoice, documentNet)};
+  if (net === documentNet) {
+    const basis = {net, gross: flowDocumentTotal(invoice, documentNet)};
+    if (includeCostFraction && split && afterDiscount > 0 && net >= 0 && net * 100 < afterDiscount)
+      basis.costFraction = net * 100 / afterDiscount;
+    return basis;
+  }
   const vat = /^(true|1)$/i.test(String(invoice.isVat));
   if (!vat) return {net, gross: net};
   const items = (invoice.items ?? []).filter(item => cents(item.total) > 0);
@@ -151,6 +156,7 @@ export function dashboardInvoiceRows(invoiceReport, jobs) {
       const line = [...row];
       line[0] = key;
       line[12] = amounts[index];
+      line[26] = {originalNet: row[12], costFraction: basis?.costFraction};
       return line;
     }));
   }

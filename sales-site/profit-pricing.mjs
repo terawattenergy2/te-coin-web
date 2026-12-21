@@ -124,7 +124,7 @@ function rightmostMatches(matches, price, catalog, workbook) {
   return matches.filter((_, index) => columns[index] === last);
 }
 
-export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, datedPricing = false, includeDdp = false, excludePendingTotals = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
+export function priceSigSales(report, month, catalog, {from, to, sellerMatches = () => true, rules = [], workbook, datedPricing = false, includeDdp = false, excludePendingTotals = false, dashboardRevenue = false, decisions = new Map(), quotesByDocument = new Map(), productMappings = new Map()} = {}) {
   const lookup = buildModelLookup(catalog, workbook);
   const schedule = report?.meta?.source === 'invoices' || !catalog ? null :
     (datedPricing || catalog.priceSchedule ? priceSchedule(catalog) : null);
@@ -147,6 +147,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   const lineCounts = new Map();
   const source = report?.meta?.source === 'invoices' ? 'invoices' : 'receipts';
   let sales = 0;
+  let knownSales = 0;
   let pendingTotals = 0;
   let base = 0;
   let ddpTotal = 0, ddpLines = 0, ddpMissing = 0;
@@ -160,13 +161,14 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   for (const row of report?.rows ?? []) {
     const [id, number, date, seller, customer, , model, brand, , quantity, unit, raw, originalNet, , excluded, , , description] = row;
     if (!date?.startsWith(month + '-') || !matchesDateRange(date, from, to)) continue;
-    const signature = [source, id, number, date, model, quantity, raw, originalNet, unit];
+    const signature = [source, id, number, date, model, quantity, raw,
+      dashboardRevenue && row[26] ? row[26].originalNet : originalNet, unit];
     const baseKey = JSON.stringify(signature);
     const occurrence = (lineCounts.get(baseKey) ?? 0) + 1;
     lineCounts.set(baseKey, occurrence);
     const lineKey = JSON.stringify([...signature, occurrence]);
     const mapping = mappedProduct(model);
-    if (excluded || (brand !== 'Sigenergy' && !mapping) || !sellerMatches(seller)) continue;
+    if (excluded || (brand !== 'Sigenergy' && (dashboardRevenue || !mapping)) || !sellerMatches(seller)) continue;
     if (report.suppressed?.has(row)) continue;
     const payment = report.payments?.get(row);
     const net = payment?.net != null ? payment.net / 100 : originalNet;
@@ -296,7 +298,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
-    const costFor = cost => hasSoldUnits && !excludeCost && cost != null ? Math.round(cost * quantity * 100) : null;
+    const costFraction = dashboardRevenue ? row[26]?.costFraction ?? 1 : 1;
+    const costFor = cost => hasSoldUnits && !excludeCost && cost != null
+      ? Math.round(cost * quantity * costFraction * 100) : null;
     if (includeDdp && !excludeCost) {
       const matches = currentMatches.map(match => match.product)
         .filter(product => !decision || product.group === decision.group);
@@ -357,7 +361,10 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       pendingTotals++;
       baseComplete = false;
     } else {
-      if (salesCents != null) sales += salesCents;
+      if (salesCents != null) {
+        sales += salesCents;
+        knownSales++;
+      }
       else salesComplete = false;
       if (costKnown) {
         base += baseCents;
@@ -417,7 +424,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   }
   return {ddpCost: includeDdp && report && !ddpMissing ? ddpTotal : null,
     matchedDdp: ddpLines ? ddpTotal : null, ddpMissing,
-    sales: salesComplete ? sales : null, base: baseComplete ? base : null,
+    sales: salesComplete || dashboardRevenue && knownSales ? sales : null, base: baseComplete ? base : null,
     commission: commissionComplete ? commission : null,
     pendingTotals, matchedBase: costLines || pendingTotals ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
 }

@@ -229,6 +229,26 @@ const profit = createProfit({
   },
   currentSource: () => profitSource,
   canonicalSeller,
+  readSalesReport: async source => {
+    const [report] = await Promise.all([readSourceReport('completed'), readProductGroups(), readSellerGroups()]);
+    const receiptGroups = new Map([...productGroups.values()].filter(group => group.receiptId).map(group => [String(group.receiptId), group]));
+    const rows = report.dataset.rows.flatMap(row => {
+      const id = String(row[0]);
+      const invoice = source === 'invoices';
+      if (row[14] || (invoice ? !id.startsWith('inv:') : id.includes(':'))) return [];
+      const grouped = classifyReportRow(row);
+      const receiptGroup = receiptGroups.get(id);
+      if (!invoice && !receiptGroup) return [grouped];
+      const line = [...grouped];
+      if (invoice) line[0] = id.slice(4);
+      if (receiptGroup) {
+        line[7] = receiptGroup.brand;
+        line[8] = receiptGroup.category;
+      }
+      return [line];
+    });
+    return {meta: {...report.dataset.meta, source}, rows};
+  },
   readReport: async source => {
     const [report] = await Promise.all([readSourceReport(source), readSellerGroups()]);
     return report.dataset;
@@ -757,22 +777,24 @@ function showLogin(message = '') {
   status(message);
 }
 const datasetPattern = /(<script id="dataset" type="application\/json">)([\s\S]*?)(<\/script>)/;
+function classifyReportRow(row) {
+  const seller = canonicalSeller(row[3]);
+  const override = productGroups.get(row[5]);
+  if (seller === row[3] && !override) return row;
+  const classified = [...row];
+  classified[3] = seller;
+  if (override) {
+    classified[7] = override.brand;
+    classified[8] = override.category;
+  }
+  return classified;
+}
+
 function setReportFrame() {
   const report = selectedView === 'dashboard' ? completedReport : rawReport;
   if (!report) return;
   const {html, dataset} = report;
-  const rows = dataset.rows.map(row => {
-    const name = canonicalSeller(row[3]);
-    const override = productGroups.get(row[5]);
-    if (name === row[3] && !override) return row;
-    const grouped = [...row];
-    grouped[3] = name;
-    if (override) {
-      grouped[7] = override.brand;
-      grouped[8] = override.category;
-    }
-    return grouped;
-  });
+  const rows = dataset.rows.map(classifyReportRow);
   const products = dataset.products.map(product => {
     const override = productGroups.get(product.key);
     return override ? {...product, brand:override.brand, category:override.category, reason:'จัดประเภทใน CRM'} : product;
