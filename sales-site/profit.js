@@ -34,7 +34,7 @@ function reportMonth(report, month, reconcilePayments = true) {
       months.get(key).push(row);
     }
     rowsByReportMonth.set(report, months);
-    if (reconcilePayments) paymentsByReport.set(report, reconcileInstallments(report));
+    paymentsByReport.set(report, reconcilePayments ? reconcileInstallments(report) : {payments:report.payments});
   }
   return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], ...paymentsByReport.get(report)};
 }
@@ -584,8 +584,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       }
       issueList.update(issueRows.values(), pendingBase, reviewedRows.values());
       $('profit-sales-basis').textContent = source === 'invoices'
-        ? 'ยอดรายรับทั้งหมดของ Sigenergy ไม่รวม VAT · ตามวันที่ออกใบกำกับภาษี'
-        : 'ยอดรายรับทั้งหมดของ Sigenergy ไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ออกใบเสร็จ';
+        ? 'ยอดขาย Sigenergy ที่รับครบ 100% ไม่รวม VAT · รวมงวดก่อนเทียบ BaseCost · ตามวันที่ออก INV'
+        : 'ยอดขาย Sigenergy ที่รับครบ 100% ไม่รวม VAT · รวมงวดก่อนเทียบ BaseCost · ตามวันที่ออก RE งวดสุดท้าย';
       function renderTotals(costs, expenseError) {
         const recordedSalaryMonths = salesMonths.filter(key => Array.isArray(inputs.get(key)?.manualSalary)).length;
         const salaryDocs = salesMonths.flatMap(key => inputs.get(key)?.manualSalary ?? [])

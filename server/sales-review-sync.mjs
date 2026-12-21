@@ -63,7 +63,7 @@ export async function loadInvoiceReview(flow, interval = 250) {
     !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim()) &&
     ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))));
   const report = buildReviewData(invoices, new Date(), undefined, undefined, undefined, undefined, undefined, 'invoices');
-  report.invoiceAccounting = Object.fromEntries(invoices.map(invoice => [invoice.documentId, invoiceAccountingBasis(invoice, {includeCostFraction:true})]));
+  report.invoiceAccounting = Object.fromEntries(invoices.map(invoice => [invoice.documentId, invoiceAccountingBasis(invoice, {includeSplit:true})]));
   return report;
 }
 

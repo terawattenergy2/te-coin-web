@@ -43,7 +43,7 @@ export function buildCompletedSales(quotes, invoices, trace) {
         const key = name.normalize('NFKC').toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/\s+/g, ' ');
         const [brand, category] = classify(name);
         products.set(key, {key, name, brand, category});
-        return {key, cents: cents(allocated[i])};
+        return {key, cents: cents(allocated[i]), quantity: Number(item.quantity) || null, rawCents: cents(item.total)};
       }) : [];
     const unresolved = receiptRows.some(doc => doc.cents == null);
     const reason = expected == null || expected <= 0 ? 'ตรวจยอดใบเสนอราคา'
@@ -98,12 +98,13 @@ export function dashboardPaymentData(saved, invoiceReport) {
   }
   return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows, ...invoice.rows],
     completedGross: [...completedGross, ...invoice.gross], invoiceJobReferences: invoice.references,
+    profitInvoiceTotals: invoiceReport?.receiptTotals,
     completedSales: completedSales ? {jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
     meta: {...saved.meta, source: 'completed'}};
 }
 
 // A split invoice can display the full product list on every installment.
-export function invoiceAccountingBasis(invoice, {includeCostFraction = false} = {}) {
+export function invoiceAccountingBasis(invoice, {includeSplit = false} = {}) {
   const split = [...(invoice.referencedByMe ?? []), ...(invoice.referencedToMe ?? [])]
     .some(link => String(link.type) === '3');
   const subtotal = cents(invoice.subTotal);
@@ -114,8 +115,7 @@ export function invoiceAccountingBasis(invoice, {includeCostFraction = false} = 
   const documentNet = receiptNetBeforeVat(invoice);
   if (net === documentNet) {
     const basis = {net, gross: flowDocumentTotal(invoice, documentNet)};
-    if (includeCostFraction && split && afterDiscount > 0 && net >= 0 && net * 100 < afterDiscount)
-      basis.costFraction = net * 100 / afterDiscount;
+    if (includeSplit && split) basis.split = true;
     return basis;
   }
   const vat = /^(true|1)$/i.test(String(invoice.isVat));
@@ -156,7 +156,7 @@ export function dashboardInvoiceRows(invoiceReport, jobs) {
       const line = [...row];
       line[0] = key;
       line[12] = amounts[index];
-      line[26] = {originalNet: row[12], costFraction: basis?.costFraction};
+      line[26] = {originalNet: row[12], split: basis?.split};
       return line;
     }));
   }

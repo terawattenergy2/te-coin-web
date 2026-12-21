@@ -172,7 +172,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     if (report.suppressed?.has(row)) continue;
     const payment = report.payments?.get(row);
     const net = payment?.net != null ? payment.net / 100 : originalNet;
-    if (payment && (!payment.complete || payment.date && to && payment.date > to)) {
+    if (payment && (!payment.complete || !dashboardRevenue && payment.date && to && payment.date > to)) {
       const money = amount => (amount / 100).toLocaleString('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
       const reason = ['รอยืนยันชำระครบ 100%',
         payment.received != null && 'ยืนยันรับก่อน VAT ' + money(payment.received) + ' บาท',
@@ -298,9 +298,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
     const excludeCost = Boolean(charge) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
-    const costFraction = dashboardRevenue ? row[26]?.costFraction ?? 1 : 1;
     const costFor = cost => hasSoldUnits && !excludeCost && cost != null
-      ? Math.round(cost * quantity * costFraction * 100) : null;
+      ? Math.round(cost * quantity * 100) : null;
     if (includeDdp && !excludeCost) {
       const matches = currentMatches.map(match => match.product)
         .filter(product => !decision || product.group === decision.group);

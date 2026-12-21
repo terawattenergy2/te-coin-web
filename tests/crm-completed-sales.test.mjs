@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {completedProfitReport} from "../sales-site/profit-completed.mjs";
+import {priceSigSales} from "../sales-site/profit-pricing.mjs";
 import {buildCompletedSales, dashboardPaymentData, invoiceAccountingBasis} from '../server/completed-sales.mjs';
 import {traceSaleDocuments} from '../server/sale-document-trace.mjs';
 
@@ -92,4 +94,43 @@ test('invoice reporting retains discounts and counts only the billed portion for
   assert.deepEqual(invoiceAccountingBasis(invoice), {net:90,gross:96.30});
   assert.deepEqual(invoiceAccountingBasis({...invoice, referencedByMe:[{type:'3'}]}), {net:72,gross:77.04});
   assert.deepEqual(invoiceAccountingBasis({...invoice, referencedToMe:[{type:3}]}), {net:72,gross:77.04});
+});
+
+test('profit uses the full paid job and charges each product quantity once on either document source', () => {
+  const products = [
+    {key:'neo', name:'Neo', brand:'Sigenergy', category:'Controller'},
+    {key:'mount', name:'Ground mount', brand:'Sigenergy', category:'Mount'},
+  ];
+  const receiptDate = '2026-02-10';
+  const invoiceDate = '2026-01-15';
+  const doc = (id, number, date) => ({id, number, date});
+  const job = {
+    id:'qt', reason:'', date:receiptDate, customer:'A',
+    invoices:[doc('1','INV1','2026-01-01'), doc('2','INV2',invoiceDate)],
+    receipts:[doc('3','RE1','2026-01-01'), doc('4','RE2',receiptDate)],
+    lines:products.map(({key}, index) => ({key, cents:[10000000,1000000][index], quantity:1, rawCents:[10000000,1000000][index]})),
+  };
+  const lines = (id, number, date, fraction) => products.map(({key, name, brand, category}, index) => {
+    const raw = [100000,10000][index];
+    return [id,number,date,'Seller','A',key,name,brand,category,1,'pcs',raw,raw*fraction];
+  });
+  const data = {meta:{}, products, completedSales:{jobs:[job]}, rows:[
+    ...lines('inv:1','INV1',job.invoices[0].date,0.2), ...lines('inv:2','INV2',invoiceDate,0.8),
+    ...lines('3','RE1',job.receipts[0].date,0.2), ...lines('4','RE2',receiptDate,0.8),
+  ]};
+  for (const [source, date] of [['invoices',invoiceDate], ['receipts',receiptDate]]) {
+    const report = completedProfitReport(data, source);
+    const period = date.slice(0,7);
+    assert.deepEqual(report.rows.map(row => [row[2],row[9],row[12]]), [[date,1,100000],[date,1,10000]]);
+    const catalog = {version:'v', products:products.map((product, index) => ({
+      model:product.name, sku:product.key, group:'Resi', cost:[85000,6000][index], prices:{C2:[[10000000,1000000][index]]},
+    }))};
+    const priced = priceSigSales(report, period, catalog, {dashboardRevenue:true, to:receiptDate});
+    assert.equal(priced.sales, 11000000);
+    assert.equal(priced.base, 9100000);
+    assert.equal(priced.issues.filter(issue => issue.kind === 'B').length, 0);
+    assert.equal(priceSigSales(report, period, catalog, {dashboardRevenue:true, to:'2026-01-31'}).sales, source === 'invoices' ? 11000000 : 0);
+    const pending = {...data, completedSales:{jobs:[{...job, reason:'รอรับเงินให้ครบ'}]}};
+    assert.equal(completedProfitReport(pending, source).rows.length, 0);
+  }
 });

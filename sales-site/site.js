@@ -1,3 +1,4 @@
+import {completedProfitReport} from './profit-completed.mjs';
 import {createIssueNotifications} from './issue-notifications.js';
 import {createCommissionUI} from './commission-ui.js';
 import {buSigSellerId, buSigSellers} from './profit-sellers.mjs';
@@ -232,22 +233,15 @@ const profit = createProfit({
   readSalesReport: async source => {
     const [report] = await Promise.all([readSourceReport('completed'), readProductGroups(), readSellerGroups()]);
     const receiptGroups = new Map([...productGroups.values()].filter(group => group.receiptId).map(group => [String(group.receiptId), group]));
-    const rows = report.dataset.rows.flatMap(row => {
-      const id = String(row[0]);
-      const invoice = source === 'invoices';
-      if (row[14] || (invoice ? !id.startsWith('inv:') : id.includes(':'))) return [];
+    return completedProfitReport(report.dataset, source, row => {
       const grouped = classifyReportRow(row);
-      const receiptGroup = receiptGroups.get(id);
-      if (!invoice && !receiptGroup) return [grouped];
+      const receiptGroup = source === 'receipts' && receiptGroups.get(String(row[0]));
+      if (!receiptGroup) return grouped;
       const line = [...grouped];
-      if (invoice) line[0] = id.slice(4);
-      if (receiptGroup) {
-        line[7] = receiptGroup.brand;
-        line[8] = receiptGroup.category;
-      }
-      return [line];
+      line[7] = receiptGroup.brand;
+      line[8] = receiptGroup.category;
+      return line;
     });
-    return {meta: {...report.dataset.meta, source}, rows};
   },
   readReport: async source => {
     const [report] = await Promise.all([readSourceReport(source), readSellerGroups()]);
