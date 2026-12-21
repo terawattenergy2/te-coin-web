@@ -530,15 +530,29 @@ body.dashboard-detail-open #report::after {
 }
 
 
-.profit-issue-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; margin: 12px 0; }
-.profit-issue-toolbar label { display: grid; gap: 4px; width: min(100%, 26rem); }
-.profit-issue-toolbar input { box-sizing: border-box; width: 100%; }
-.profit-issue-toolbar [aria-pressed="false"] { background: white; color: #174981; box-shadow: inset 0 0 0 1px #a8bed4; }
-#profit-issue-status { color: #40556c; padding-bottom: 8px; }
+#profit-issue-panel > summary { cursor: pointer; padding-block: 10px; }
+#profit-issue-count { margin-inline-start: 8px; color: #40556c; font-size: .875rem; }
+.profit-issue-toolbar, .profit-issue-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+}
+.profit-issue-toolbar { justify-content: space-between; margin: 8px 0 14px; }
+.profit-issue-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: #edf3fa; }
+.profit-issue-tabs [aria-pressed="false"], #profit-price-schedule-open, #profit-issue-clear {
+  background: #fff; color: #174981; box-shadow: inset 0 0 0 1px #a8bed4;
+}
+.profit-issue-filters { align-items: end; }
+.profit-issue-filters label { display: grid; gap: 4px; min-width: 0; }
+.profit-issue-filters label:first-child { flex: 1 1 16rem; max-width: 30rem; }
+.profit-issue-filters input, .profit-issue-filters select { box-sizing: border-box; width: 100%; }
+#profit-issue-status { color: #40556c; margin: 12px 0; font-size: .875rem; }
+@media (max-width: 540px) {
+  .profit-issue-filters label { flex-basis: 100%; }
+  .profit-issue-products button { width: 100%; }
+}
 #profit-issues { display: grid; gap: 8px; }
 #profit #profit-issues .profit-issue-document { margin: 0; border: 1px solid #d6e1ee; border-radius: 10px; overflow: hidden; }
 .profit-issue-document > summary { cursor: pointer; padding: 10px 14px; background: #f0f5fb; }
-.profit-issue-document > summary span { margin-inline-start: 12px; color: #40556c; font-size: .875rem; }
+.profit-issue-document > summary span { display: inline-block; margin-inline-start: 8px; color: #40556c; font-size: .875rem; }
 .profit-issue-products { margin: 0; padding: 0; list-style: none; }
 .profit-issue-products li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; }
 .profit-issue-products li + li { border-top: 1px solid #e0e9f3; }

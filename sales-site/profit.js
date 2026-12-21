@@ -45,7 +45,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
   $('manual-payroll-open').onclick = () => payrollDialog.open(editMonth.value || currentMonth());
   const issueList = createProfitIssueList({
     panel: $('profit-issue-panel'), summary: $('profit-issue-count'), search: $('profit-issue-search'),
-    searchLabel: $('profit-issue-search-label'), pendingButton: $('profit-issue-pending'), reviewedButton: $('profit-issue-reviewed'),
+    searchLabel: $('profit-issue-search-label'), kindSelect: $('profit-issue-kind'), pendingButton: $('profit-issue-pending'), reviewedButton: $('profit-issue-reviewed'),
     list: $('profit-issues'), status: $('profit-issue-status'), paging: $('profit-issue-paging'),
     previous: $('profit-issue-prev'), next: $('profit-issue-next'), clearFilter: $('profit-issue-clear'),
     open: (view, lineKey) => commissionUI.openDetails(view, lineKey),

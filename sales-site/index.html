@@ -141,17 +141,30 @@
  </section>
  </div>
  <details id="profit-issue-panel">
-  <summary id="profit-issue-count">รายการขายรอตรวจ</summary>
+  <summary><strong>ตรวจรายการขาย</strong> <span id="profit-issue-count"></span></summary>
   <div class="profit-issue-toolbar">
-    <label><span id="profit-issue-search-label">ค้นหารายการรอตรวจ</span><input type="search" id="profit-issue-search" placeholder="เลขเอกสารหรือชื่อสินค้า"></label>
-    <div class="toolbar" role="group" aria-label="สถานะการตรวจรายการขาย">
+    <div class="profit-issue-tabs" role="group" aria-label="สถานะการตรวจรายการขาย">
       <button type="button" id="profit-issue-pending" aria-pressed="true">รอตรวจ</button>
       <button type="button" id="profit-issue-reviewed" aria-pressed="false">ตรวจแล้ว</button>
     </div>
     <button type="button" id="profit-price-schedule-open">ตั้งค่าฉบับราคา</button>
-    <button type="button" id="profit-issue-clear" hidden>แสดงรายการรอตรวจทั้งหมด</button>
-    <span id="profit-issue-status" role="status"></span>
   </div>
+  <div class="profit-issue-filters">
+    <label><span id="profit-issue-search-label">ค้นหารายการ</span><input type="search" id="profit-issue-search" placeholder="เลขเอกสารหรือชื่อสินค้า"></label>
+    <label>ประเภทที่ตรวจ
+      <select id="profit-issue-kind">
+        <option value="">ทุกประเภท</option>
+        <option value="base-sales">ต้นทุน B · ช่วงยอดขาย</option>
+        <option value="B">ต้นทุน B · ทุกช่วง</option>
+        <option value="C">ค่าคอมมิชชัน C</option>
+        <option value="payment">การชำระเงิน</option>
+        <option value="product">การจับคู่สินค้า</option>
+        <option value="admin">บันทึกแอดมิน</option>
+      </select>
+    </label>
+    <button type="button" id="profit-issue-clear" hidden>ล้างตัวกรอง</button>
+  </div>
+  <p id="profit-issue-status" role="status"></p>
   <div id="profit-issues"></div>
   <div class="toolbar" id="profit-issue-paging" hidden>
     <button type="button" id="profit-issue-prev">ก่อนหน้า</button><span></span>
