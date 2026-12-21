@@ -346,11 +346,11 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
           item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · ' + item.baseIssue,
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
-        item.paymentPending ? '—' : priceComparison(item, suggestion),
+        item.paymentPending ? '—' : item.commissionWaived ? money(item.unitPrice) : priceComparison(item, suggestion),
         stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels?.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
-          item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
+          item.commissionWaived ? 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น' : item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
       const headings = body.closest('table').tHead.rows[0].cells;
       for (const [index, value] of values.entries()) {

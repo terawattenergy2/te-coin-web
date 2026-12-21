@@ -562,9 +562,10 @@ export async function handler(req,res){
     return reply(200, {decisions});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const {key, group, level, reference, choice, pricingContext, problem, details} = await body(req) ?? {};
+   const {key, group, level, reference, choice, pricingContext, problem, details, noCommission} = await body(req) ?? {};
    const confirmsCost = choice !== undefined;
    const recordsProblem = problem !== undefined;
+   const setsPromotion = noCommission !== undefined;
    const validProblem = Object.hasOwn(commissionProblems, problem) && !confirmsCost &&
      typeof details === 'string' && details.trim().length <= 500 && (problem !== 'other' || details.trim());
    let parts;
@@ -573,15 +574,17 @@ export async function handler(req,res){
    }
    if (!Array.isArray(parts) || parts.length !== 10 || !['receipts', 'invoices'].includes(parts[0]) ||
      !/^\d{1,20}$/.test(String(parts[1])) ||
-     (recordsProblem ? !validProblem : confirmsCost ? typeof choice !== 'string' || !choice || choice.length > 600 :
+     (setsPromotion ? typeof noCommission !== 'boolean' || confirmsCost || recordsProblem ||
+       !Number.isFinite(parts[5]) || parts[5] <= 0 || parts[6] !== 0 :
+       recordsProblem ? !validProblem : confirmsCost ? typeof choice !== 'string' || !choice || choice.length > 600 :
        !commissionGroups.includes(group) || !commissionLevels.includes(level)) ||
      (pricingContext != null && (typeof pricingContext !== 'string' || pricingContext.length > 18000)) ||
-     (!recordsProblem && (typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}$/.test(reference.trim())))) {
-    return reply(400, {message: recordsProblem ? 'กรุณาเลือกปัญหาและระบุรายละเอียดเมื่อเลือกอื่น ๆ' : confirmsCost ? 'กรุณาเลือกฉบับราคาและระบุเลขเอกสารอ้างอิง' :
+     (!setsPromotion && !recordsProblem && (typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}$/.test(reference.trim())))) {
+    return reply(400, {message: setsPromotion ? 'เลือกไม่คิดค่าคอมได้เฉพาะรายการสินค้า 0 บาท' : recordsProblem ? 'กรุณาเลือกปัญหาและระบุรายละเอียดเมื่อเลือกอื่น ๆ' : confirmsCost ? 'กรุณาเลือกฉบับราคาและระบุเลขเอกสารอ้างอิง' :
       'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
    }
    const decision = {
-    ...(recordsProblem ? {key:'R:' + key, problem, details:details.trim()} :
+    ...(setsPromotion ? {key:'P:' + key, noCommission} : recordsProblem ? {key:'R:' + key, problem, details:details.trim()} :
       {...(confirmsCost ? {key:'B:' + key, choice} : {key, group, level, pricingContext}), reference:reference.trim()}),
     updatedBy:user.id, updatedAt:new Date().toISOString(),
    };

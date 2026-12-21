@@ -209,6 +209,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       quantity: row[23], unit: row[24],
     } : null;
     const hasUnits = Number.isFinite(quantity) && quantity !== 0;
+    const canWaiveCommission = !charge && hasUnits && quantity > 0 && raw === 0 && net === 0;
+    const commissionWaived = canWaiveCommission && decisions.get('P:' + lineKey)?.noCommission === true;
     const unitPrice = deposit ? depositPrice : hasUnits && Number.isFinite(raw) ? Math.round(raw * 100 / quantity) : null;
     const findMatches = products => products.flatMap(product => Object.entries(product.prices)
       .filter(([level, prices]) => {
@@ -218,7 +220,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         return named && Object.keys(named).length ? Object.values(named).some(values => values.includes(unitPrice)) : prices.includes(unitPrice);
       }).map(([level]) => ({product, level})));
     const primaryMatches = findMatches(primaryOptions);
-    const needsQuote = Boolean(edition && !primaryMatches.length && (unitPrice != null || deposit));
+    const needsQuote = Boolean(!commissionWaived && edition && !primaryMatches.length && (unitPrice != null || deposit));
     const referencedQuotes = (quotes ?? []).filter(quote => !quoteNumber || quote.number === quoteNumber);
     const manualOptions = edition && !primaryMatches.length
       ? [edition, ...schedule.filter(period => period !== edition).reverse()].flatMap(period => editionOptions(period.revision))
@@ -268,7 +270,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const candidates = historicalMatches.length ? exactRates : !priceMatches.length || !schedule && costs.size > 1 ? configuredRates : exactRates;
     const matchingRates = new Set(exactRates.map(match => match.rate));
     const canPrice = deposit ? depositPrice != null : hasUnits;
-    const needsReview = canPrice && Number.isFinite(net) && candidates.length > 0 &&
+    const needsReview = !commissionWaived && canPrice && Number.isFinite(net) && candidates.length > 0 &&
       (!priceMatches.length || historicalConflict || matchingRates.size > 1 || !schedule && costs.size > 1);
     const manual = needsReview && saved && candidates.find(match => match.group === saved.group && match.level === saved.level);
     const decision = needsReview && (manual ? {...manual, reference:saved.reference, method:'แอดมินยืนยัน'}
@@ -352,8 +354,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : 'ราคาเทียบตรง แต่ต้นทุน DDP ขาดหรือแตกต่างกันระหว่างฉบับ';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
-    const appliedRate = rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
-    const commissionCents = appliedRate == null ? null : Math.round(net * appliedRate / 100);
+    const appliedRate = !commissionWaived && rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
+    const commissionCents = commissionWaived ? 0 : appliedRate == null ? null : Math.round(net * appliedRate / 100);
     const commissionNeedsReview = commissionCents == null &&
       Boolean((schedule || options.length || historicalMatches.length) && (hasUnits || deposit));
     if (excludePendingTotals && (baseNeedsReview || commissionNeedsReview)) {
@@ -402,7 +404,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       }),
       payment, decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
       reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote, costDeposit, costBasis,
+      canWaiveCommission, commissionWaived,
       reviewNotes: [
+        ...(commissionWaived ? [['C', 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น']] : []),
         ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),
         ...(mapping ? [['product', 'จับคู่สินค้า · ' + mapping.model]] : []),

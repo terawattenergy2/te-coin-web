@@ -178,6 +178,32 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   }
   function action(item, suggestion) {
     const wrapper = document.createElement('div');
+    if (item.canWaiveCommission) {
+      const promotion = document.createElement('button');
+      promotion.type = 'button';
+      promotion.textContent = item.commissionWaived ? 'ยกเลิกการยกเว้นค่าคอม' : 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น';
+      const message = document.createElement('small');
+      message.setAttribute('role', 'status');
+      wrapper.append(promotion, message);
+      promotion.onclick = async () => {
+        const version = epoch;
+        promotion.disabled = true;
+        message.textContent = 'กำลังบันทึก…';
+        try {
+          const {decisions} = await read();
+          const saved = await saveDecision({key:item.lineKey, noCommission:!item.commissionWaived});
+          if (version !== epoch) return;
+          decisions.set(saved.key, saved);
+          message.textContent = 'บันทึกแล้ว';
+          onItemSaved(item);
+          onResolution();
+        } catch (error) {
+          if (version === epoch) message.textContent = error.message;
+        } finally {
+          if (version === epoch) promotion.disabled = false;
+        }
+      };
+    }
     if (item.decision) {
       const confirmed = document.createElement('div');
       confirmed.textContent = [item.decision.method, item.decision.group + ' · ' + tierName(item.decision),
@@ -195,7 +221,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     if (item.costChoices?.length) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
       'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
-    const canEditTier = item.needsReview || Boolean(item.savedTier && item.candidates.length);
+    const canEditTier = !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
     if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection('บันทึกเหตุผลที่รอตรวจ',
       'เก็บหมายเหตุให้แอดมินตรวจต่อ รายการจะอยู่ในคิวจนกว่าข้อมูลครบ', problemAction(item)));
     if (!canEditTier && !item.needsQuote && !(deposit && item.unitPrice == null)) return wrapper;

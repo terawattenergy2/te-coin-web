@@ -46,3 +46,19 @@ test('profit keeps dashboard revenue when cost and commission require review', (
   assert.equal(result.commission, null);
   assert.equal(JSON.parse(result.commissionItems[0].lineKey)[7], 2700);
 });
+
+test('zero-priced promotion can be resolved at zero commission and reopened', () => {
+  const decisions = new Map();
+  const run = value => price([resi], {decisions}, value);
+  const zero = run(0);
+  assert.equal(zero.canWaiveCommission, true);
+  assert.equal(zero.commissionCents, null);
+  const key = 'P:' + zero.lineKey;
+  decisions.set(key, {noCommission:true});
+  assert.equal(run(0).commissionCents, 0);
+  assert.equal(run(0).commissionWaived, true);
+  assert.equal(run(3000).commissionCents, 1500);
+  assert.equal(run(3000).canWaiveCommission, false);
+  decisions.set(key, {noCommission:false});
+  assert.equal(run(0).commissionCents, null);
+});
