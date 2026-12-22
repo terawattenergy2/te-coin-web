@@ -222,7 +222,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     if (item.costChoices?.length) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
       'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
     const canEditTier = !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
-    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection('บันทึกเหตุผลที่รอตรวจ',
+    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection(
+      item.reviewProblem ? '⚠ บันทึกปัญหาแล้ว · แก้ไขเหตุผล' : 'บันทึกเหตุผลที่รอตรวจ',
       'เก็บหมายเหตุให้แอดมินตรวจต่อ รายการจะอยู่ในคิวจนกว่าข้อมูลครบ', problemAction(item)));
     if (!canEditTier && !item.needsQuote && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);

@@ -1,6 +1,16 @@
 const pageSize = 10;
 const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase('th');
 
+function recordedProblemBadge() {
+  const badge = document.createElement('span');
+  badge.className = 'profit-problem-badge';
+  const icon = document.createElement('span');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = '⚠';
+  badge.append(icon, ' บันทึกปัญหาแล้ว');
+  return badge;
+}
+
 export function createProfitIssueList({panel, summary, search, searchLabel, kindSelect, pendingButton, reviewedButton, list, status, paging, previous, next, clearFilter, open}) {
   let issues = [];
   let reviewedRows = [];
@@ -51,6 +61,7 @@ export function createProfitIssueList({panel, summary, search, searchLabel, kind
       const quantity = document.createElement('span');
       quantity.textContent = rows.length + (reviewed ? ' รายการที่ตรวจแล้ว' : ' รายการรอตรวจ');
       heading.append(number, quantity);
+      if (!reviewed && rows.some(issue => issue.reasons.has('admin'))) heading.append(recordedProblemBadge());
       const products = document.createElement('ul');
       products.className = 'profit-issue-products';
       for (const issue of rows) {
@@ -59,6 +70,7 @@ export function createProfitIssueList({panel, summary, search, searchLabel, kind
         const name = document.createElement('strong');
         name.textContent = issue.model || 'ไม่ระบุชื่อสินค้า';
         product.append(name);
+        if (!reviewed && issue.reasons.has('admin')) product.append(recordedProblemBadge());
         for (const [kind, reason] of issue.reasons) {
           const note = document.createElement('div');
           note.className = 'profit-issue-reason';
