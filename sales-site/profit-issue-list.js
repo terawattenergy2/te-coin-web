@@ -21,6 +21,9 @@ export function createProfitIssueList({panel, summary, search, searchLabel, kind
 
   function render() {
     if (!panel.open) return;
+    const recordedOption = kindSelect.querySelector('option[value=admin]');
+    recordedOption.hidden = recordedOption.disabled = reviewed;
+    if (reviewed && kindSelect.value === 'admin') kindSelect.value = '';
     const kind = kindSelect.value;
     const baseOnly = kind === 'base-sales';
     const searchable = search.value.trim();
