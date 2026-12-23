@@ -325,11 +325,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
     const costDeposit = report.costDeposits?.get(row);
-    const voucherLimit = dashboardRevenue && !charge && quantity > 0 && salesCents > 0 && Number.isFinite(raw)
+    const allocatedDiscountCents = dashboardRevenue && !charge && quantity > 0 && salesCents > 0 && Number.isFinite(raw)
       ? Math.max(0, Math.round(raw * 100) - salesCents - (costDeposit?.amount ?? 0)) : 0;
     const voucherDecision = decisions.get('V:' + lineKey);
     const voucherCents = Number.isSafeInteger(voucherDecision?.voucherCents) &&
-      voucherDecision.voucherCents > 0 && voucherDecision.voucherCents <= voucherLimit ? voucherDecision.voucherCents : 0;
+      voucherDecision.voucherCents > 0 && allocatedDiscountCents > 0 ? voucherDecision.voucherCents : 0;
     const costBasis = salesCents == null ? null : salesCents + (costDeposit?.amount ?? 0) + voucherCents;
     const rateKnown = canPrice && (!historicalConflict && matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
@@ -415,7 +415,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       }),
       payment, decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
       reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote, costDeposit, costBasis,
-      canWaiveCommission, commissionWaived, productCommissionExcluded, voucherLimit, voucherCents, voucherDecision,
+      canWaiveCommission, commissionWaived, productCommissionExcluded, allocatedDiscountCents, voucherCents, voucherDecision,
       reviewNotes: [
         ...(voucherCents ? [['voucher', 'รับเงินชดเชย Sigenergy · ' + voucherDecision.reference]] : []),
         ...(commissionWaived ? [['C', 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น']] : []),

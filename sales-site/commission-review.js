@@ -202,7 +202,6 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     const value = document.createElement('input');
     value.type = 'number';
     value.min = '0';
-    value.max = String(item.voucherLimit / 100);
     value.step = '0.01';
     value.required = true;
     value.placeholder = 'ยอดที่รับแล้ว ไม่รวม VAT';
@@ -217,9 +216,16 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     save.textContent = 'บันทึกเงินชดเชย';
     const status = document.createElement('small');
     status.setAttribute('role', 'status');
-    value.oninput = () => { reference.required = value.valueAsNumber > 0; };
+    const difference = document.createElement('small');
+    difference.setAttribute('role', 'status');
+    value.oninput = () => {
+      reference.required = value.valueAsNumber > 0;
+      const excess = Math.round(value.valueAsNumber * 100) - item.allocatedDiscountCents;
+      difference.textContent = excess > 0
+        ? 'ยอดรับสูงกว่าส่วนลดที่ปันให้บรรทัดนี้ ' + amount(excess) + ' บาท' : '';
+    };
     value.oninput();
-    form.append(value, reference, save, status);
+    form.append(value, difference, reference, save, status);
     form.onsubmit = async event => {
       event.preventDefault();
       if (!form.reportValidity()) return;
@@ -242,9 +248,9 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   }
   function action(item, suggestion) {
     const wrapper = document.createElement('div');
-    if (item.voucherLimit > 0) wrapper.append(reviewSection(
+    if (item.allocatedDiscountCents > 0) wrapper.append(reviewSection(
       item.voucherCents ? '✓ รับเงินชดเชยจาก Sigenergy แล้ว' : 'บันทึกเงินชดเชยจาก Sigenergy',
-      'ระบุเฉพาะเงินที่ BU ได้รับแล้ว สูงสุด ' + amount(item.voucherLimit) + ' บาทก่อน VAT · ใส่ 0 เพื่อล้างยอด', voucherAction(item)));
+      'ระบุเงินที่ BU ได้รับจริงก่อน VAT · ส่วนลดที่ CRM ปันให้ ' + amount(item.allocatedDiscountCents) + ' บาท · ใส่ 0 เพื่อล้างยอด', voucherAction(item)));
     if (item.canWaiveCommission) {
       const promotion = document.createElement('button');
       promotion.type = 'button';

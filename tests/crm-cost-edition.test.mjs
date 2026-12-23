@@ -35,7 +35,7 @@ test('received Sigenergy voucher restores the profit basis without changing comm
     {rows:[row]}, '2026-11', catalog, {dashboardRevenue, decisions});
   const before = calculate().commissionItems[0];
   assert.equal(before.baseNeedsReview, true);
-  assert.equal(before.voucherLimit, 1000000);
+  assert.equal(before.allocatedDiscountCents, 1000000);
   const key = 'V:' + before.lineKey;
   decisions.set(key, {voucherCents:1000000, reference:'VOUCHER-1'});
   const result = calculate();
@@ -46,6 +46,9 @@ test('received Sigenergy voucher restores the profit basis without changing comm
   assert.equal(result.commissionItems[0].baseNeedsReview, false);
   assert.equal(result.commissionItems[0].commissionCents, before.commissionCents);
   assert.equal(calculate(false).sales, 4800000);
-  decisions.set(key, {voucherCents:1000001, reference:'VOUCHER-1'});
-  assert.equal(calculate().sales, 4800000);
+  row[11] = 57322.03;
+  const allocated = calculate().commissionItems[0];
+  assert.equal(allocated.allocatedDiscountCents, 932203);
+  decisions.set('V:' + allocated.lineKey, {voucherCents:1000000, reference:'VOUCHER-1'});
+  assert.equal(calculate().sales, 5800000);
 });
