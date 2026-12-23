@@ -34,7 +34,8 @@ export function createProfitIssueList({panel, summary, search, searchLabel, kind
     const terms = searchKey(search.value).trim().split(/\s+/).filter(Boolean);
     const documents = new Map();
     let count = 0;
-    for (const issue of reviewed ? reviewedRows : issues) {
+    const available = reviewed ? reviewedRows : issues;
+    for (const issue of available) {
       if (baseOnly ? !pendingBase.has(issue.lineKey) : kind && !issue.reasons.has(kind)) continue;
       if (!terms.every(term => issue.search.includes(term))) continue;
       if (!documents.has(issue.documentKey)) documents.set(issue.documentKey, []);
@@ -44,10 +45,19 @@ export function createProfitIssueList({panel, summary, search, searchLabel, kind
     const pages = Math.max(1, Math.ceil(documents.size / pageSize));
     page = Math.min(page, pages - 1);
     const formatted = value => value.toLocaleString('th-TH');
-    status.textContent = count
-      ? 'แสดงเอกสาร ' + formatted(page * pageSize + 1) + '–' + formatted(Math.min((page + 1) * pageSize, documents.size)) +
-        ' จาก ' + formatted(documents.size) + ' เอกสาร · ' + formatted(count) + ' รายการ'
-      : kind || terms.length ? 'ไม่พบรายการที่ตรงกับตัวกรอง' : reviewed ? 'ยังไม่มีรายการที่ตรวจแล้วในช่วงนี้' : 'ไม่มีรายการรอตรวจในช่วงนี้';
+    const pageLabel = count
+      ? 'เอกสาร ' + formatted(page * pageSize + 1) + '–' + formatted(Math.min((page + 1) * pageSize, documents.size)) +
+        ' จาก ' + formatted(documents.size) + ' เอกสาร'
+      : '';
+    if (kind || searchable) {
+      const filterLabel = 'ประเภทที่ตรวจ ' + (kindSelect.selectedOptions[0]?.textContent ?? 'ทุกประเภท');
+      const queryLabel = searchable ? 'คำค้น “' + searchable + '”' : '';
+      status.textContent = ['แสดง ' + formatted(count) + ' จาก ' + formatted(available.length) + ' รายการ',
+        filterLabel, queryLabel, pages > 1 ? pageLabel : ''].filter(Boolean).join(' · ');
+    } else {
+      status.textContent = count ? 'แสดง' + pageLabel + ' · ' + formatted(count) + ' รายการ'
+        : reviewed ? 'ยังไม่มีรายการที่ตรวจแล้วในช่วงนี้' : 'ไม่มีรายการรอตรวจในช่วงนี้';
+    }
     list.replaceChildren();
     for (const [key, rows] of [...documents].slice(page * pageSize, (page + 1) * pageSize)) {
       const group = document.createElement('details');
