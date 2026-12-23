@@ -1,3 +1,4 @@
+import {defaultCommissionExclusions, parseCommissionExclusions} from '../sales-site/commission-exclusions.mjs';
 import {randomUUID} from 'node:crypto';
 import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {validPriceDate} from '../sales-site/price-schedule.mjs';
@@ -632,10 +633,20 @@ export async function handler(req,res){
      if (!rule || rule.effectiveFrom !== date) throw Error('อ่านตารางค่าคอมมิชชันไม่ครบ');
      return rule;
     }));
-    return reply(200, {rules});
+    const exclusionSnapshot = await hostedReview.data('commission-product-exclusions');
+    const commissionExclusions = exclusionSnapshot ? JSON.parse(exclusionSnapshot).commissionExclusions : defaultCommissionExclusions;
+    return reply(200, {rules, commissionExclusions});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const rule = parseCommissionRule(await body(req));
+   const input = await body(req);
+   if (input && Object.hasOwn(input, 'commissionExclusions')) {
+    const commissionExclusions = parseCommissionExclusions(input.commissionExclusions);
+    if (!commissionExclusions) return reply(400, {message:'กรุณาตรวจรายชื่อสินค้าที่ไม่คิดค่าคอม'});
+    await hostedReview.saveSnapshot('commission-product-exclusions',
+     {commissionExclusions, updatedAt:new Date().toISOString(), updatedBy:user.id});
+    return reply(200, {commissionExclusions});
+   }
+   const rule = parseCommissionRule(input);
    if (!rule) return reply(400, {message: 'กรุณาตรวจวันที่และเปอร์เซ็นต์ค่าคอมมิชชัน'});
    await hostedReview.saveSnapshot('commission-rules/' + rule.effectiveFrom,
     {...rule, updatedAt: new Date().toISOString(), updatedBy: user.id});

@@ -1,3 +1,4 @@
+import {defaultCommissionExclusions} from './commission-exclusions.mjs';
 import {suggestDocumentTier} from './commission-price-evidence.mjs';
 import {priceTierLabels} from './commission-tier-labels.mjs';
 import {createCommissionProducts} from './commission-products.js';
@@ -9,7 +10,7 @@ const formatter = new Intl.NumberFormat('th-TH', {minimumFractionDigits: 2, maxi
 const money = cents => Number.isFinite(cents) ? formatter.format(cents / 100) : '—';
 const percentage = rate => money(rate) + '%';
 
-export function createCommissionUI({getRules, saveRule, sellerName, productOptions, showReceiptProducts, ...reviewOptions}) {
+export function createCommissionUI({getRules, saveRule, saveExclusions, sellerName, productOptions, showReceiptProducts, ...reviewOptions}) {
   const confirmation = $('commission-cost-confirmation');
   let confirmationTimer;
   let savedDocument;
@@ -72,6 +73,11 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     row.insertCell().append(input);
     return input;
   }
+  const exclusionsForm = $('commission-exclusions-form');
+  const exclusionsField = $('commission-exclusions');
+  const exclusionsButton = exclusionsForm.querySelector('button');
+  const exclusionsStatus = $('commission-exclusions-status');
+  let commissionExclusions = defaultCommissionExclusions;
   let rulesRequest;
   let rules = [];
   let epoch = 0;
@@ -81,7 +87,11 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
 
   function readRules() {
     if (rulesRequest) return rulesRequest;
-    const pending = getRules();
+    const version = epoch;
+    const pending = getRules().then(data => {
+      if (version === epoch) commissionExclusions = data.commissionExclusions ?? defaultCommissionExclusions;
+      return data.rules;
+    });
     rulesRequest = pending;
     pending.catch(() => { if (rulesRequest === pending) rulesRequest = undefined; });
     return pending;
@@ -128,6 +138,8 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       const next = await readRules();
       if (currentEpoch !== epoch) return;
       rules = next;
+      exclusionsField.value = commissionExclusions.join('\n');
+      exclusionsField.disabled = exclusionsButton.disabled = false;
       updateVersions();
       fillSelected();
       editorReady = true;
@@ -139,6 +151,22 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
       if (currentEpoch === epoch) editorLoading = false;
     }
   }
+  exclusionsForm.onsubmit = async event => {
+    event.preventDefault();
+    const currentEpoch = epoch;
+    exclusionsField.disabled = exclusionsButton.disabled = true;
+    try {
+      const saved = await saveExclusions(exclusionsField.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean));
+      if (currentEpoch !== epoch) return;
+      commissionExclusions = saved;
+      exclusionsField.value = saved.join('\n');
+      exclusionsStatus.textContent = 'บันทึกแล้ว ' + saved.length + ' รายการ';
+    } catch (error) {
+      if (currentEpoch === epoch) exclusionsStatus.textContent = error.message;
+    } finally {
+      if (currentEpoch === epoch) exclusionsField.disabled = exclusionsButton.disabled = false;
+    }
+  };
   version.onchange = fillSelected;
   $('commission-rule-new').onclick = () => {
     fillRule(rules.find(rule => rule.effectiveFrom === version.value) ?? defaultCommissionRule, true);
@@ -208,6 +236,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     const savedKinds = new Set(item.reviewNotes?.map(([kind]) => kind));
     const statuses = [];
     if (savedKinds.has('B')) statuses.push(item.baseNeedsReview ? ['บันทึก B แล้ว · ยังรอตรวจ B', true] : ['แก้ B แล้ว', false]);
+    if (item.productCommissionExcluded) statuses.push(['สินค้าไม่คิดค่าคอม', false]);
     if (item.commissionWaived) statuses.push(['ยืนยัน C แล้ว · ไม่คิดค่าคอม', false]);
     else if (savedKinds.has('C')) statuses.push(item.commissionCents == null
       ? ['บันทึก C แล้ว · ยังรอตรวจ C', true] : ['แก้ C แล้ว', false]);
@@ -372,7 +401,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels?.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
-          item.commissionWaived ? 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น' : item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
+          item.productCommissionExcluded ? 'สินค้าไม่คิดค่าคอม' : item.commissionWaived ? 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น' : item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
       const headings = body.closest('table').tHead.rows[0].cells;
       for (const [index, value] of values.entries()) {
@@ -476,6 +505,8 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     products?.reset();
     reports = mode = selectedDocument = savedDocument = undefined;
     rulesRequest = undefined;
+    exclusionsField.value = exclusionsStatus.textContent = '';
+    exclusionsField.disabled = exclusionsButton.disabled = true;
     rules = [];
     editorReady = editorLoading = saving = false;
     admin.reset();
@@ -489,6 +520,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
   }
   return {readRules, async readReview() {
     const [evidence, productMappings] = await Promise.all([review.read(), products?.read()]);
-    return {...evidence, productMappings};
+    await readRules();
+    return {...evidence, productMappings, commissionExclusions};
   }, openAdmin, openDetails, setReports, reset};
 }

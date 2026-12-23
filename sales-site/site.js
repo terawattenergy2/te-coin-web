@@ -195,7 +195,8 @@ const commissionUI = createCommissionUI({
     return saved;
   },
   onResolution: () => { if (selectedView === 'profit') profit.open(false); },
-  getRules: async () => (await json(await reportRequest('commission-rules'))).rules,
+  getRules: async () => json(await reportRequest('commission-rules')),
+  saveExclusions: async commissionExclusions => (await json(await reportRequest('save-commission-rules', 'POST', undefined, {commissionExclusions}))).commissionExclusions,
   saveRule: async rule => (await json(await reportRequest('save-commission-rules', 'POST', undefined, rule))).rule,
   sellerName: name => {
     const canonical = canonicalSeller(name);

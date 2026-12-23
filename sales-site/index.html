@@ -244,6 +244,13 @@
  </form>
 </dialog>
 <section id="commission-admin" hidden aria-label="ตั้งค่าคอมมิชชัน">
+ <form id="commission-exclusions-form">
+  <label for="commission-exclusions">สินค้าที่ไม่คิดค่าคอมมิชชัน</label>
+  <p class="table-secondary" id="commission-exclusions-help">ใส่ชื่อสินค้าใน FlowAccount หรือชื่อรุ่น BaseCost หนึ่งรายการต่อบรรทัด มีผลกับทุกช่วงวันที่ในรายงาน</p>
+  <textarea id="commission-exclusions" rows="6" aria-describedby="commission-exclusions-help" disabled></textarea>
+  <button type="submit" disabled>บันทึกสินค้าที่ไม่คิดค่าคอม</button>
+  <p id="commission-exclusions-status" role="status"></p>
+ </form>
  <form id="commission-rules-form">
   <div class="toolbar success-toolbar">
    <label>ตารางเรต<select id="commission-rule-version"></select></label>

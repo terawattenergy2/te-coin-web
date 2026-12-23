@@ -288,7 +288,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     if (item.costChoices?.length || item.hasSavedCost) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
       'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
-    const canEditTier = !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
+    const canEditTier = !item.productCommissionExcluded && !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
     if (item.reviewProblem || item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection(
       item.reviewProblem?.problem === 'resolved' ? '✓ แก้ไขปัญหาเรียบร้อยแล้ว' :
         item.reviewProblem ? '⚠ บันทึกปัญหาแล้ว · แก้ไขเหตุผล' : 'บันทึกเหตุผลที่รอตรวจ',

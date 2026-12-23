@@ -62,3 +62,18 @@ test('zero-priced promotion can be resolved at zero commission and reopened', ()
   decisions.set(key, {noCommission:false});
   assert.equal(run(0).commissionCents, null);
 });
+
+test('configured products and the FlowAccount coupler alias contribute zero commission', () => {
+  const model = {model:'SigenMicro AC Trunk-20P-2.3M-2.5', sku:'1', group:'Resi', cost:100, prices:{C2:[300000]}};
+  const catalog = {version:'v',products:[model]};
+  const row = [1,'RE','2026-11-25','','','','SigenMicro AC Trunk Coupler 20P-2.3M-2.5','Sigenergy','',1,'pcs',3000,3000];
+  const mapping = new Map([[row[6].toLowerCase(),model]]);
+  const calculate = options => priceSigSales({rows:[row]},'2026-11',catalog,{productMappings:mapping,...options});
+  const exempt = calculate();
+  assert.equal(exempt.sales,300000);
+  assert.equal(exempt.base,10000);
+  assert.equal(exempt.commission,0);
+  assert.equal(exempt.commissionItems[0].productCommissionExcluded,true);
+  assert.equal(exempt.issues.some(issue => issue.kind === 'C'),false);
+  assert.equal(calculate({commissionExclusions:[]}).commission,1500);
+});
