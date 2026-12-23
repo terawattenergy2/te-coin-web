@@ -918,3 +918,9 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 #invoice-reconciliation-entries article { padding: 12px 0; border-bottom: 1px solid #dbe5ef; }
 #invoice-reconciliation-add { display: grid; gap: 8px; margin-block: 12px; }
 #invoice-reconciliation-add label { display: grid; }
+
+
+.commission-line-status { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.commission-line-status span { border-radius: 6px; padding: 2px 7px; font-size: .8125rem; font-weight: 650; }
+.commission-line-status .is-resolved { background: #e4f4e9; color: #14532d; }
+.commission-line-status .is-pending { background: #fff2db; color: #743905; }

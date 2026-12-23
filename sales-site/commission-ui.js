@@ -203,6 +203,26 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
     }
     return fragment;
   }
+  function appendReviewStatus(content, item) {
+    if (item.paymentPending) return;
+    const savedKinds = new Set(item.reviewNotes?.map(([kind]) => kind));
+    const statuses = [];
+    if (savedKinds.has('B')) statuses.push(item.baseNeedsReview ? ['บันทึก B แล้ว · ยังรอตรวจ B', true] : ['แก้ B แล้ว', false]);
+    if (item.commissionWaived) statuses.push(['ยืนยัน C แล้ว · ไม่คิดค่าคอม', false]);
+    else if (savedKinds.has('C')) statuses.push(item.commissionCents == null
+      ? ['บันทึก C แล้ว · ยังรอตรวจ C', true] : ['แก้ C แล้ว', false]);
+    if (savedKinds.has('product')) statuses.push(['จับคู่สินค้าแล้ว', false]);
+    if (!statuses.length) return;
+    const badges = document.createElement('div');
+    badges.className = 'commission-line-status';
+    for (const [label, pending] of statuses) {
+      const badge = document.createElement('span');
+      badge.className = pending ? 'is-pending' : 'is-resolved';
+      badge.textContent = (pending ? '⚠ ' : '✓ ') + label;
+      badges.append(badge);
+    }
+    content.append(badges);
+  }
   function docLink(item) {
     if (!/^\d+$/.test(item.id)) return item.number;
     const link = document.createElement('a');
@@ -358,6 +378,7 @@ export function createCommissionUI({getRules, saveRule, sellerName, productOptio
         cell.dataset.label = headings[index].textContent;
         const content = document.createElement('div');
         content.append(value);
+        if (index === 2) appendReviewStatus(content, item);
         cell.append(content);
       }
       const cell = row.insertCell();
