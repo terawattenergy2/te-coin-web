@@ -69,6 +69,8 @@ iframe { display: block; width: 100%; height: max(580px, 78vh); border: 1px soli
 #audit { background: white; border: 1px solid #d6e1ed; border-radius: 14px; padding: clamp(12px, 3vw, 24px); }
 #audit > p:first-child { margin-top: 0; }
 #audit .toolbar { align-items: end; }
+#audit .stock-profit-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 7px 12px; border: 1px solid #187449; border-radius: 8px; color: #12633d; background: white; font-weight: 600; text-decoration: none; }
+#audit .stock-profit-link:is(:hover, :focus-visible) { background: #e9f7ee; }
 #audit select { font: inherit; min-height: 44px; border: 1px solid #9ab1c7; border-radius: 9px; padding: 6px 10px; background: white; }
 .audit-scroll { overflow: auto; max-height: 65vh; }
 #audit table { width: 100%; border-collapse: collapse; text-align: left; }
