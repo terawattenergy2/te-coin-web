@@ -196,8 +196,55 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     };
     return form;
   }
+  function voucherAction(item) {
+    const form = document.createElement('form');
+    form.className = 'cost-version-editor';
+    const value = document.createElement('input');
+    value.type = 'number';
+    value.min = '0';
+    value.max = String(item.voucherLimit / 100);
+    value.step = '0.01';
+    value.required = true;
+    value.placeholder = 'ยอดที่รับแล้ว ไม่รวม VAT';
+    value.setAttribute('aria-label', 'ยอดที่รับจาก Sigenergy ไม่รวม VAT');
+    if (item.voucherDecision) value.value = String(item.voucherCents / 100);
+    const reference = document.createElement('input');
+    reference.placeholder = 'เลขหลักฐานการรับเงิน';
+    reference.setAttribute('aria-label', 'เลขหลักฐานการรับเงินจาก Sigenergy');
+    reference.maxLength = 80;
+    reference.value = item.voucherDecision?.reference ?? '';
+    const save = document.createElement('button');
+    save.textContent = 'บันทึกเงินชดเชย';
+    const status = document.createElement('small');
+    status.setAttribute('role', 'status');
+    value.oninput = () => { reference.required = value.valueAsNumber > 0; };
+    value.oninput();
+    form.append(value, reference, save, status);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const version = epoch;
+      const voucherCents = Math.round(value.valueAsNumber * 100);
+      value.disabled = reference.disabled = save.disabled = true;
+      try {
+        const {decisions} = await read();
+        const saved = await saveDecision({key:item.lineKey, voucherCents, reference:reference.value.trim()});
+        if (version !== epoch) return;
+        decisions.set(saved.key, saved);
+        onResolution();
+      } catch (error) {
+        if (version === epoch) status.textContent = error.message;
+      } finally {
+        if (version === epoch) value.disabled = reference.disabled = save.disabled = false;
+      }
+    };
+    return form;
+  }
   function action(item, suggestion) {
     const wrapper = document.createElement('div');
+    if (item.voucherLimit > 0) wrapper.append(reviewSection(
+      item.voucherCents ? '✓ รับเงินชดเชยจาก Sigenergy แล้ว' : 'บันทึกเงินชดเชยจาก Sigenergy',
+      'ระบุเฉพาะเงินที่ BU ได้รับแล้ว สูงสุด ' + amount(item.voucherLimit) + ' บาทก่อน VAT · ใส่ 0 เพื่อล้างยอด', voucherAction(item)));
     if (item.canWaiveCommission) {
       const promotion = document.createElement('button');
       promotion.type = 'button';

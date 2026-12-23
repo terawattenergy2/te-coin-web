@@ -24,3 +24,28 @@ test('CRM stores the selected DDP edition independently of commission', () => {
   catalog.products[0].cost = 1950;
   assert.equal(calculate().baseCents, null);
 });
+
+test('received Sigenergy voucher restores the profit basis without changing commission', () => {
+  const row = [1,'RE2026110114','2026-11-25','','','','Neo BAT 8.0','Sigenergy','',1,'EA',58000,48000];
+  const catalog = {version:'v', products:[
+    {model:'Neo BAT 8.0', sku:'neo', group:'Neo & Micro', cost:49141.17, prices:{A1:[5800000]}},
+  ]};
+  const decisions = new Map();
+  const calculate = (dashboardRevenue = true) => priceSigSales(
+    {rows:[row]}, '2026-11', catalog, {dashboardRevenue, decisions});
+  const before = calculate().commissionItems[0];
+  assert.equal(before.baseNeedsReview, true);
+  assert.equal(before.voucherLimit, 1000000);
+  const key = 'V:' + before.lineKey;
+  decisions.set(key, {voucherCents:1000000, reference:'VOUCHER-1'});
+  const result = calculate();
+  assert.equal(result.sales, 5800000);
+  assert.equal(result.voucherTotal, 1000000);
+  assert.equal(result.base, 4914117);
+  assert.equal(result.sales - result.base, 885883);
+  assert.equal(result.commissionItems[0].baseNeedsReview, false);
+  assert.equal(result.commissionItems[0].commissionCents, before.commissionCents);
+  assert.equal(calculate(false).sales, 4800000);
+  decisions.set(key, {voucherCents:1000001, reference:'VOUCHER-1'});
+  assert.equal(calculate().sales, 4800000);
+});

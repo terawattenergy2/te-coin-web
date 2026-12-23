@@ -148,6 +148,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
   const source = report?.meta?.source === 'invoices' ? 'invoices' : 'receipts';
   let sales = 0;
   let knownSales = 0;
+  let voucherTotal = 0;
   let pendingTotals = 0;
   let base = 0;
   let ddpTotal = 0, ddpLines = 0, ddpMissing = 0;
@@ -321,7 +322,12 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const baseCents = costFor(unitCost);
     const costKnown = baseCents != null;
     const costDeposit = report.costDeposits?.get(row);
-    const costBasis = salesCents == null ? null : salesCents + (costDeposit?.amount ?? 0);
+    const voucherLimit = dashboardRevenue && !charge && quantity > 0 && salesCents > 0 && Number.isFinite(raw)
+      ? Math.max(0, Math.round(raw * 100) - salesCents - (costDeposit?.amount ?? 0)) : 0;
+    const voucherDecision = decisions.get('V:' + lineKey);
+    const voucherCents = Number.isSafeInteger(voucherDecision?.voucherCents) &&
+      voucherDecision.voucherCents > 0 && voucherDecision.voucherCents <= voucherLimit ? voucherDecision.voucherCents : 0;
+    const costBasis = salesCents == null ? null : salesCents + (costDeposit?.amount ?? 0) + voucherCents;
     const rateKnown = canPrice && (!historicalConflict && matchingRates.size === 1 || Boolean(decision)) && Number.isFinite(net);
     let baseIssue = '';
     let baseNeedsReview = false;
@@ -336,6 +342,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         baseIssue = unitOverCost
           ? 'ต้นทุนต่อหน่วย ' + amount(Math.round(unitCost * 100)) + ' บาท สูงกว่าราคาเทียบต่อหน่วย ' + amount(unitPrice) + ' บาท'
           : 'ต้นทุน ' + amount(baseCents) + ' บาท สูงกว่ายอดขายสุทธิก่อน VAT' +
+          (voucherCents ? ' รวมเงินชดเชย Sigenergy' : '') +
           (costDeposit ? ' รวมมัดจำจาก ' + costDeposit.receipts.join(', ') : ' หลังส่วนลด') +
           ' ' + amount(costBasis) + ' บาท · ส่วนต่าง ' + amount(baseCents - costBasis) + ' บาท';
         issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
@@ -363,7 +370,8 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       baseComplete = false;
     } else {
       if (salesCents != null) {
-        sales += salesCents;
+        sales += salesCents + voucherCents;
+        voucherTotal += voucherCents;
         knownSales++;
       }
       else salesComplete = false;
@@ -404,8 +412,9 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       }),
       payment, decision, pricingContext, priceEdition: edition?.revision, matchedPriceEdition: matchedEdition?.revision, sourceQuote, needsQuote,
       reviewProblem: decisions.get('R:' + lineKey), savedTier: saved, unitCost, baseCents, baseIssue, baseNeedsReview, depositQuote, costDeposit, costBasis,
-      canWaiveCommission, commissionWaived,
+      canWaiveCommission, commissionWaived, voucherLimit, voucherCents, voucherDecision,
       reviewNotes: [
+        ...(voucherCents ? [['voucher', 'รับเงินชดเชย Sigenergy · ' + voucherDecision.reference]] : []),
         ...(commissionWaived ? [['C', 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น']] : []),
         ...(confirmedCost ? [['B', 'ยืนยัน DDP Thailand (บาท) · ' + savedCost.reference]] : []),
         ...(saved ? [['C', 'ยืนยันกลุ่มราคา · ' + saved.reference]] : []),
@@ -430,5 +439,5 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     matchedDdp: ddpLines ? ddpTotal : null, ddpMissing,
     sales: salesComplete || dashboardRevenue && knownSales ? sales : null, base: baseComplete ? base : null,
     commission: commissionComplete ? commission : null,
-    pendingTotals, matchedBase: costLines || pendingTotals ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
+    voucherTotal, pendingTotals, matchedBase: costLines || pendingTotals ? base : null, matchedCommission: commissionLines ? commission : null, referenceCostLines, issues, commissionItems};
 }

@@ -664,6 +664,10 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
           if (label.startsWith('E ·')) addNote(row.cells[1], recordedSalaryMonths === salesMonths.length
             ? 'ยอดที่แอดมินบันทึกตามวันที่จ่าย' : recordedSalaryMonths
               ? 'ยอดบางส่วน · ยังบันทึกไม่ครบทุกเดือน' : 'ยังไม่มีเงินเดือนที่แอดมินบันทึก');
+          if (label === 'A · ยอดขาย') {
+            const voucherTotal = selected.reduce((total, period) => total + period.voucherTotal, 0);
+            if (voucherTotal) addNote(row.cells[1], 'รวมเงินชดเชยจาก Sigenergy ' + showMoney(voucherTotal) + ' บาท');
+          }
           if (label === 'C · ค่าคอมมิชชัน') commissionReview(row.cells[1], selected, 'sales');
           if (label !== baseLabel) continue;
           if (monthly.base == null) {
