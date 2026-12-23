@@ -77,6 +77,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     select.setAttribute('aria-label', 'ปัญหาที่ต้องตรวจ');
     select.required = true;
     select.replaceChildren(new Option('เลือกปัญหา', ''), ...Object.entries(commissionProblems)
+      .filter(([value]) => value !== 'resolved' || item.reviewProblem)
       .map(([value, label]) => new Option(label, value)));
     select.value = item.reviewProblem?.problem ?? '';
     const details = document.createElement('textarea');
@@ -89,10 +90,12 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       details.hidden = select.value !== 'other';
       details.required = !details.hidden;
     }
-    select.onchange = updateDetails;
-    updateDetails();
+    select.onchange = () => {
+      updateDetails();
+      save.textContent = select.value === 'resolved' ? 'บันทึกว่าแก้ไขเรียบร้อยแล้ว' : 'บันทึกปัญหา';
+    };
     const save = document.createElement('button');
-    save.textContent = 'บันทึกปัญหา';
+    select.onchange();
     const status = document.createElement('small');
     status.setAttribute('role', 'status');
     status.textContent = commissionProblemText(item.reviewProblem);
@@ -222,9 +225,10 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     if (item.costChoices?.length) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
       'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
     const canEditTier = !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
-    if (item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection(
-      item.reviewProblem ? '⚠ บันทึกปัญหาแล้ว · แก้ไขเหตุผล' : 'บันทึกเหตุผลที่รอตรวจ',
-      'เก็บหมายเหตุให้แอดมินตรวจต่อ รายการจะอยู่ในคิวจนกว่าข้อมูลครบ', problemAction(item)));
+    if (item.reviewProblem || item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection(
+      item.reviewProblem?.problem === 'resolved' ? '✓ แก้ไขปัญหาเรียบร้อยแล้ว' :
+        item.reviewProblem ? '⚠ บันทึกปัญหาแล้ว · แก้ไขเหตุผล' : 'บันทึกเหตุผลที่รอตรวจ',
+      'เลือกแก้ไขเรียบร้อยแล้วเพื่อปิดปัญหาที่บันทึกไว้และนำออกจากการแจ้งเตือน', problemAction(item)));
     if (!canEditTier && !item.needsQuote && !(deposit && item.unitPrice == null)) return wrapper;
     const key = docKey(item);
     const quotes = quotesByDocument.get(key);

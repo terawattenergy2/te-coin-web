@@ -576,7 +576,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {
         for (const item of periods.flatMap(row => row.commissionItems)) {
           const pending = issueRows.get(item.lineKey);
-          if (pending && item.reviewProblem) pending.reasons.set('admin', commissionProblemText(item.reviewProblem));
+          if (pending && item.reviewProblem && item.reviewProblem.problem !== 'resolved') pending.reasons.set('admin', commissionProblemText(item.reviewProblem));
           if (!item.reviewNotes.length || pending || reviewedRows.has(item.lineKey)) continue;
           reviewedRows.set(item.lineKey, {...item, view, documentKey: item.source + ':' + item.id,
             reasons: new Map(item.reviewNotes)});

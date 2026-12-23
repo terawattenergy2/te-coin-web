@@ -25,6 +25,7 @@ export function createIssueNotifications(readDecisions) {
 
   function render() {
     const issues = [...new Map([...saved, ...local.values()].map(issue => [issue.entry.key, issue])).values()]
+      .filter(({entry}) => entry.problem !== 'resolved')
       .sort((a, b) => String(b.entry.updatedAt ?? '').localeCompare(String(a.entry.updatedAt ?? '')));
     badge.hidden = !issues.length;
     badge.textContent = issues.length.toLocaleString('th-TH');
