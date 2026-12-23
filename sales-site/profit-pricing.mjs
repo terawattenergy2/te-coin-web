@@ -413,6 +413,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       ],
       hasProductMapping: Boolean(mapping),
       costChoices: hasSoldUnits && !excludeCost && ((baseNeedsReview && costChoices.length > 0) || confirmedCost || needsQuote) ? costChoices : [],
+      hasSavedCost: Boolean(savedCost?.choice),
       costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
       unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,

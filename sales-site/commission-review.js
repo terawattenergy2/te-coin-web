@@ -138,7 +138,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       const current = item.unitCost == null ? 'ยังไม่มีต้นทุนที่ใช้คำนวณ' : unit(item.unitCost);
       preview.textContent = 'ต้นทุนปัจจุบัน · ' + current + (choice ? ' → ต้นทุนที่เลือก · ' + unit(choice.cost) : '');
     }
-    select.onchange = previewCost;
+
     const reference = document.createElement('input');
     reference.placeholder = 'เลขเอกสารอ้างอิง';
     reference.setAttribute('aria-label', 'เลขเอกสารอ้างอิง DDP Thailand (บาท)');
@@ -152,18 +152,35 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     reference.value = confirmed?.reference ?? item.decision?.reference ?? '';
     if (confirmed) status.textContent = '✓ ยืนยันแล้ว · ' + confirmed.revision + ' · ' + confirmed.reference;
     previewCost();
-    const buttonLabel = 'บันทึกต้นทุน B';
-    save.textContent = buttonLabel;
-    form.append(select, preview, reference, save, status);
+    let clearing = false;
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'ล้างฉบับราคาที่บันทึก';
+    function updateForm() {
+      select.required = reference.required = !clearing;
+      save.textContent = clearing ? 'บันทึกการล้างต้นทุน B' : 'บันทึกต้นทุน B';
+      if (clearing) preview.textContent = 'เมื่อบันทึก ระบบจะคำนวณต้นทุน B จากฉบับราคาอัตโนมัติ';
+      else previewCost();
+    }
+    select.onchange = () => { clearing = false; updateForm(); };
+    clear.onclick = () => {
+      clearing = true;
+      select.value = reference.value = '';
+      updateForm();
+    };
+    updateForm();
+    form.append(select, preview, reference);
+    if (item.hasSavedCost) form.append(clear);
+    form.append(save, status);
     form.onsubmit = async event => {
       event.preventDefault();
-      if (!select.value || !reference.value.trim()) return;
+      if (!clearing && (!select.value || !reference.value.trim())) return;
       const version = epoch;
-      select.disabled = reference.disabled = save.disabled = true;
+      select.disabled = reference.disabled = save.disabled = clear.disabled = true;
       save.textContent = 'กำลังบันทึก…';
       try {
         const {decisions} = await read();
-        const saved = await saveDecision({key:item.lineKey, choice:select.value, reference:reference.value.trim()});
+        const saved = await saveDecision({key:item.lineKey, choice:clearing ? null : select.value, reference:reference.value.trim()});
         if (version !== epoch) return;
         decisions.set(saved.key, saved);
         onItemSaved(item);
@@ -172,8 +189,8 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
         if (version === epoch) status.textContent = error.message;
       } finally {
         if (version === epoch) {
-          select.disabled = reference.disabled = save.disabled = false;
-          save.textContent = buttonLabel;
+          select.disabled = reference.disabled = save.disabled = clear.disabled = false;
+          updateForm();
         }
       }
     };
@@ -222,7 +239,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.textContent = deposit.number;
       wrapper.append(link);
     }
-    if (item.costChoices?.length) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
+    if (item.costChoices?.length || item.hasSavedCost) wrapper.append(reviewSection('เลือกฉบับต้นทุน B',
       'เลือกฉบับ DDP Thailand ที่ใช้คำนวณ BaseCost ของสินค้าบรรทัดนี้', costAction(item)));
     const canEditTier = !item.commissionWaived && (item.needsReview || Boolean(item.savedTier && item.candidates.length));
     if (item.reviewProblem || item.baseNeedsReview || item.commissionCents == null) wrapper.append(reviewSection(
