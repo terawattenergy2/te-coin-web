@@ -187,7 +187,7 @@ const commissionUI = createCommissionUI({
     saveMapping: async mapping => (await json(await reportRequest('save-commission-product', 'POST', undefined, mapping))).mapping,
   },
   getDecisions: getCommissionDecisions,
-  checkQuotes: async (source, id) => (await json(await reportRequest('commission-quotes', 'GET', id, undefined, source))).quotes,
+  checkQuotes: async (source, id, models) => (await json(await reportRequest('commission-quotes', 'GET', id, undefined, source, false, models))).quotes,
   saveDecision: async decision => {
     const epoch = loginEpoch;
     const saved = (await json(await reportRequest('save-commission-decision', 'POST', undefined, decision))).decision;
@@ -703,7 +703,7 @@ function tokenRequest(grant, body) {
   return fetch(authUrl + '/auth/v1/token?grant_type=' + grant, {method:'POST',
     headers:{apikey:publishableKey,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(json);
 }
-async function reportRequest(route, method = 'GET', id, payload, source = selectedSource, refresh = false) {
+async function reportRequest(route, method = 'GET', id, payload, source = selectedSource, refresh = false, models = []) {
   if (!session?.access_token) throw Error('กรุณาเข้าสู่ระบบ');
   if (session.expires_at * 1000 <= Date.now() + 30000) {
     const epoch = loginEpoch;
@@ -714,6 +714,7 @@ async function reportRequest(route, method = 'GET', id, payload, source = select
   }
   const params = new URLSearchParams({route});
   if (refresh) params.set('refresh', '1');
+  for (const model of models) params.append('model', model);
   if (id) params.set('id', id);
   if (source === 'invoices' || source === 'completed') params.set('source', source);
   const headers = {Authorization:'Bearer '+session.access_token};

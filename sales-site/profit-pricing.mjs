@@ -197,7 +197,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const listedWithoutDdp = catalog?.version === '20261109' && missingDdpKeys.has(compactKey(model));
     const charge = row[21];
     const deposit = charge === 'เงินมัดจำ';
-    const quotes = quotesByDocument.get(source + ':' + id);
+    const quotes = quotesByDocument.get(lineKey) ?? quotesByDocument.get(source + ':' + id);
     const [snapshotNumber, snapshotId, snapshotPrice] = row[25] ?? [];
     const quoteNumbers = [...new Set(String(description ?? '').toUpperCase().match(/\bQT[A-Z0-9-]{5,25}\b/g) ?? [])];
     const quoteNumber = snapshotNumber || (quoteNumbers.length === 1 ? quoteNumbers[0] : '');

@@ -55,7 +55,12 @@ export default async function handler(req, res) {
     source.searchParams.set('month', month);
   }
   if (route === 'sale-success' && url.searchParams.get('refresh') === '1') source.searchParams.set('refresh', '1');
-  if (route === 'commission-quotes') source.searchParams.set('source', url.searchParams.get('source') === 'invoices' ? 'invoices' : 'receipts');
+  if (route === 'commission-quotes') {
+    source.searchParams.set('source', url.searchParams.get('source') === 'invoices' ? 'invoices' : 'receipts');
+    const models = url.searchParams.getAll('model');
+    if (models.length > 2 || models.some(model => model.length > 300)) return res.status(400).json({message:'ชื่อสินค้าไม่ถูกต้อง'});
+    for (const model of models) source.searchParams.append('model', model);
+  }
   if (['deposit', 'receipt-items', 'commission-quotes'].includes(route)) {
     const id = url.searchParams.get('id');
     if (!/^\d{1,20}$/.test(id ?? '')) return res.status(400).json({message: 'รหัสใบเสร็จไม่ถูกต้อง'});

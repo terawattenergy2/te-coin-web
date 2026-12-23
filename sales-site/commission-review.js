@@ -9,7 +9,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
   const quotesByDocument = new Map();
   const checking = new Map();
   const errors = new Map();
-  const docKey = item => item.source + ':' + item.id;
+  const docKey = item => item.lineKey;
   const amount = cents => new Intl.NumberFormat('th-TH', {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   }).format(cents / 100);
@@ -29,7 +29,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     checking.set(key, version);
     errors.delete(key);
     try {
-      const quotes = await checkQuotes(item.source, item.id);
+      const quotes = await checkQuotes(item.source, item.id, [...new Set([item.model, item.matchedModel].filter(Boolean))]);
       if (version !== epoch) return false;
       quotesByDocument.set(key, quotes);
       return true;
@@ -309,7 +309,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     button.type = 'button';
     if (!quotes && (item.needsQuote || !item.decision && !item.savedTier)) {
       status.textContent = checking.has(key) ? 'กำลังตรวจใบเสนอราคาต้นทาง…' : errors.get(key) ?? '';
-      button.textContent = 'ตรวจใบเสนอราคา';
+      button.textContent = 'ตรวจ INV / QT ของสินค้านี้';
       button.disabled = checking.has(key);
       button.onclick = () => check(item, button, status);
       wrapper.append(button);
@@ -319,7 +319,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
     }
     const references = quotes ?? [];
     status.textContent = references.length ? 'ตรวจใบเสนอราคาแล้ว' :
-      quotes ? 'ยังไม่พบใบเสนอราคาต้นทางที่ยืนยันได้' : '';
+      quotes ? 'ยังไม่พบ QT ที่ยืนยันได้สำหรับสินค้านี้' : '';
     for (const quote of references) {
       if (!/^\d+$/.test(quote.id)) continue;
       const link = document.createElement('a');
@@ -327,6 +327,12 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = quote.number;
+      if (quote.invoice?.number && /^\d+$/.test(quote.invoice.id)) {
+        const invoice = link.cloneNode();
+        invoice.href = 'https://advance.flowaccount.com/N355072/business/invoices/' + quote.invoice.id;
+        invoice.textContent = quote.invoice.number;
+        wrapper.append(invoice, ' → ');
+      }
       wrapper.append(link, ' ');
     }
     if (!canEditTier) return wrapper;

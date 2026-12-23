@@ -547,7 +547,9 @@ export async function handler(req,res){
    const id = u.searchParams.get('id') ?? '';
    const source = u.searchParams.get('source');
    if (!/^\d{1,20}$/.test(id) || !['receipts', 'invoices'].includes(source)) return reply(400, {message: 'เอกสารไม่ถูกต้อง'});
-   return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id)});
+   const models = u.searchParams.getAll('model').map(model => model.trim()).filter(Boolean);
+   if (models.length > 2 || models.some(model => model.length > 300)) return reply(400, {message:'ชื่อสินค้าไม่ถูกต้อง'});
+   return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id, models)});
   }
   if (route === '/sales-review/commission-decisions') {
    // Keep prior confirmations available for audit while this review round starts empty.
