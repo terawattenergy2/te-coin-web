@@ -102,3 +102,23 @@ test('monthly wages for a roster member are found on general service accounts', 
   assert.deepEqual(salary.recipients, ['ฐิตวันต์ อุทยานานนท์']);
   assert.equal(report.payrollAudit['2026-09'][1].matched, false);
 });
+
+test('F includes matching FlowAccount lines by document date and excludes them from paid G', async () => {
+  const shipping = {nameLocal:'ค่าขนส่งสินค้า/ลอจิสติกส์', description:'เคลียตู้ BU SIG -IV26090235', total:'12800'};
+  const tax = {nameLocal:'ภาษีและทะเบียน', description:'ภาษี BU SIG', total:'300'};
+  const list = [
+    {documentId:1, documentSerial:'EXP2026120023', publishedOn:'2026-12-01', statusString:'awaiting',
+      projectName:'ค่าเคลียตู้ BU SIG (IV26090235)', totalAfterDiscount:'12800', grandTotal:'13696', items:[shipping]},
+    {documentId:2, documentSerial:'EXP2', publishedOn:'2026-11-30', statusString:'paid',
+      projectName:'BU SIG', totalAfterDiscount:'360', payments:{paymentDate:'2026-12-01', collected:'380'},
+      items:[tax,{nameLocal:shipping.nameLocal, description:'จัดส่งภายในประเทศ', total:'100'}]},
+    {documentId:3, documentSerial:'EXP3', publishedOn:'2026-12-01', statusString:'cancelled', items:[shipping]},
+    {documentId:4, documentSerial:'EXP4', publishedOn:'2026-12-01', statusString:'awaiting',
+      items:[{...tax, nameLocal:shipping.nameLocal}]},
+  ];
+  const {months} = await readProfitExpenses(async () => ({data:{list, totalDocument:list.length}}), {includePayroll:false});
+  assert.deepEqual(months['2026-12'].importExpenses.map(({number, group, cents}) => [number, group, cents]),
+    [['EXP2026120023', 'เคลียตู้ BU SIG', 1280000]]);
+  assert.equal(months['2026-11'].importExpenses[0].cents, 27000);
+  assert.deepEqual(months['2026-12'].expenses.map(({number, cents}) => [number,cents]), [['EXP2',10000]]);
+});

@@ -32,8 +32,54 @@ export function parseProfitCatalog(value) {
 }
 
 const isSig = value => /\bBU[\s_-]*SIG\b/i.test(String(value ?? '').replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, ''));
-const isPaid = doc => ['paid', 'paidByPaymentSlip'].includes(doc.statusString) &&
-  ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag)));
+const truthyFlag = value => /^(true|1)$/i.test(String(value));
+const isActiveExpense = doc => ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(truthyFlag) &&
+  !/cancel|void|delet|draft/i.test(doc.statusString ?? '');
+const isPaid = doc => ['paid', 'paidByPaymentSlip'].includes(doc.statusString) && isActiveExpense(doc);
+
+function importExpenseGroup(item, project) {
+  const category = String(item.nameLocal ?? '').normalize('NFKC').trim();
+  const hasLabel = pattern => [item.description, project].some(value =>
+    pattern.test(String(value ?? '').normalize('NFKC')));
+  if (/^ภาษีและทะเบียน(?:\s*[/–-]|$)/.test(category) && hasLabel(/ภาษี\s*BU[\s_-]*SIG\b/i)) {
+    return 'ภาษี BU SIG';
+  }
+  if (/^ค่าขนส่งสินค้า(?:\s*[/–-]|$)/.test(category) && hasLabel(/เคลีย(?:ร์)?ตู้\s*BU[\s_-]*SIG\b/i)) {
+    return 'เคลียตู้ BU SIG';
+  }
+  return '';
+}
+
+function importExpenseLines(doc, items, groups) {
+  const numeric = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+  const documentNet = numeric(doc.totalAfterDiscount);
+  const beforeVat = items.map(item => {
+    const total = numeric(item.total);
+    if (total === null) return null;
+    const rate = numeric(item.vatRate);
+    if (truthyFlag(doc.isVatInclusive) && truthyFlag(doc.isVat)) return rate === null ? null : total / (1 + rate / 100);
+    return total;
+  });
+  const weight = beforeVat.every(Number.isFinite) ? beforeVat.reduce((sum, value) => sum + value, 0) : null;
+  let cumulative = 0;
+  let allocated = 0;
+  return items.flatMap((item, index) => {
+    const net = beforeVat[index];
+    let cents = net === null ? null : Math.round(net * 100);
+    if (documentNet !== null) {
+      if (items.length === 1) cents = Math.round(documentNet * 100);
+      else if (weight) {
+        cumulative += net;
+        const throughLine = Math.round(documentNet * 100 * cumulative / weight);
+        cents = throughLine - allocated;
+        allocated = throughLine;
+      } else if (weight === null || documentNet !== 0) cents = null;
+    }
+    return groups[index] ? [{number: doc.documentSerial, date: String(doc.publishedOn ?? '').slice(0, 10),
+      status: doc.statusString, group: groups[index], category: item.nameLocal, project: doc.projectName,
+      description: item.description, cents}] : [];
+  });
+}
 
 const payrollTextKey = value => String(value ?? '').normalize('NFKC').replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, '');
 const wageWords = /เงนเดอน|คาจาง|คาแรง|payroll|salary/i;
@@ -122,10 +168,16 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
           (payrollAudit[month] ??= []).push(candidate);
         }
       }
+      const monthOf = date => months[date.slice(0, 7)] ??= {salary: [], expenses: [], importExpenses: []};
+      const canIncludeImport = isActiveExpense(doc) && validPriceDate(documentDate);
+      const importGroups = items.map((item, index) =>
+        canIncludeImport && !evidence[index] ? importExpenseGroup(item, doc.projectName) : '');
+      if (importGroups.some(Boolean)) {
+        monthOf(documentDate).importExpenses.push(...importExpenseLines(doc, items, importGroups));
+      }
       if (!paid) continue;
       const wholeSig = isSig(doc.projectName);
-      const sig = items.filter(item => !salary.includes(item) && (wholeSig || isSig(item.description)));
-      const monthOf = date => months[date.slice(0, 7)] ??= {salary: [], expenses: []};
+      const sig = items.filter((item, index) => !evidence[index] && !importGroups[index] && (wholeSig || isSig(item.description)));
       const amount = lines => {
         const collected = Number(doc.payments?.collected);
         if (lines.length === items.length && collected > 0) return Math.round(collected * 100);

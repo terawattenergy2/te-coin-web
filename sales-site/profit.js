@@ -598,9 +598,9 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
           const excluded = new Set(priced.excludedExpenseNumbers ?? []);
           const expenses = (costs?.months[month]?.expenses ?? []).filter(doc =>
             matchesDateRange(doc.date, cashFrom, cashTo) && !excluded.has(doc.number?.toUpperCase()));
-          const importCosts = !individual && containsFullMonth(month, cashFrom, cashTo) ? {} :
-            Object.fromEntries(importFields.map(field => [field, null]));
-          return {...priced, ...importCosts, expenses: costs && !individual ? expenses : null};
+          const importExpenses = costs && !individual ? (costs.months[month]?.importExpenses ?? [])
+            .filter(doc => matchesDateRange(doc.date, cashFrom, cashTo)) : null;
+          return {...priced, importExpenses, expenses: costs && !individual ? expenses : null};
         });
         const result = calculateProfit({...monthly, salary: recordedSalaryMonths === salesMonths.length ? salarySubtotal : null}, cashMonths);
         const operating = $('profit-operating');
@@ -686,13 +686,28 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
           return known.length ? sumKnown(known) : null;
         };
         const cashCommission = (row, periods) => row.commission ?? knownSubtotal(periods.map(period => period.matchedCommission));
-        const cashRow = (label, row, periods, month, total = false) => {
+        const cashRow = (label, row, periods, month, importExpenses, total = false) => {
           const shownCommission = cashCommission(row, periods);
           const rendered = appendRow(cash, [label, ...[row.sales, shownCommission, row.importCost, row.expenses].map(showMoney)], total);
           commissionReview(rendered.cells[2], periods, 'cash', month);
+          if (!importExpenses.length) return;
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = 'ดูรายละเอียด F (' + importExpenses.length.toLocaleString('th-TH') + ' บรรทัด)';
+          const list = document.createElement('ul');
+          for (const doc of importExpenses) {
+            const item = document.createElement('li');
+            const status = {awaiting: 'รอดำเนินการ', paid: 'จ่ายแล้ว', paidByPaymentSlip: 'จ่ายแล้ว'}[doc.status] ?? doc.status;
+            item.textContent = [doc.group, doc.number, doc.date, status, doc.category, doc.project, doc.description,
+              showMoney(doc.cents) + (doc.cents == null ? '' : ' บาทก่อน VAT')].filter(Boolean).join(' · ');
+            list.append(item);
+          }
+          details.append(summary, list);
+          rendered.cells[3].append(details);
         };
-        months.forEach((key, i) => cashRow(key, result.cash[i], [cashPricing[i]], key));
-        cashRow('รวมช่วงที่เลือก', result.cashTotals, cashPricing, undefined, true);
+        months.forEach((key, i) => cashRow(key, result.cash[i], [cashPricing[i]], key, cashMonths[i].importExpenses ?? []));
+        cashRow('รวมช่วงที่เลือก', result.cashTotals, cashPricing, undefined,
+          cashMonths.flatMap(row => row.importExpenses ?? []), true);
         const cashNet = $('profit-cash-net');
         const cashSales = result.cashTotals.sales ?? knownSubtotal(result.cash.map(row => row.sales));
         const cashCosts = result.cashTotals.importCost ?? knownSubtotal(result.cash.map(row => row.importCost));

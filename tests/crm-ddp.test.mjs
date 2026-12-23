@@ -14,7 +14,7 @@ test('DDP uses sold units within cash filters and excludes deposits and excluded
  const p=price([row(),row(5,'2026-11-11'),row(1,'2026-11-12','B'),row(1,'2026-12-10'),deposit,excluded,row(0)]);
  assert.equal(p.ddpCost,24069);
  assert.equal(p.base,24069);
- const r=calculateProfit({},[{...p,commission:100,expenses:[{cents:25}],cif:800,duty:1,excise:2,vat:3,operations:4}]);
+ const r=calculateProfit({},[{...p,commission:100,expenses:[{cents:25}],importExpenses:[{cents:810}]}]);
  assert.equal(r.cashTotals.importCost,810);
  assert.equal(r.cashNet,p.sales-810-100-25);
 });
