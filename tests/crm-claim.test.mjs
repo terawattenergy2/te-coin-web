@@ -68,3 +68,16 @@ test('individual rates override document rates including explicit zero',()=>{
   assert.deepEqual(parseClaim(doc,21470),doc);
   assert.equal(parseClaim({...doc,type:'cash'},21470),null);
 });
+
+test('PR computes quantity times price, keeps the workbook gross total and rejects changed amounts',()=>{
+  const doc={type:'pr',number:'SIG20260053',vendor:'Sample',date:'2026-12-17',pricing:{fee:10,vat:7,withholding:1,discount:0},
+    lines:[[30,850],[1,5000],[1,8000],[1,3500]].map(([qty,price])=>({qty,price,cents:qty*price*100,unit:'ชุด',description:'A\nB'}))};
+  const totals=breakdown(doc);
+  assert.equal(totals.net,4943400);
+  assert.equal(totals.withholding,46200);
+  const record=mergeExpenseClaim(null,'2026-12',{index:-1,revision:null,item:{...item,claimForm:doc,cents:totals.net}});
+  assert.deepEqual(record.expenseItems[0].claimForm,doc);
+  assert.equal(parseClaim({...doc,lines:[...doc.lines,{}]},totals.net),null);
+  doc.lines[0].qty=31;
+  assert.equal(parseClaim(doc,totals.net),null);
+});

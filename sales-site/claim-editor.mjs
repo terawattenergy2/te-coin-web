@@ -1,12 +1,12 @@
 import {buSigSellers} from './profit-sellers.mjs';
-import {template,company,roles,fuelColumns,fuelNumbers,fuelFields,fuelTotal,columns,titles,limits,lineLimits,totalCents,breakdown,rateLabels,money,parseClaim} from './claim-data.mjs';
+import {prColumns,prAmount,prContact,prLimits,template,company,roles,fuelColumns,fuelNumbers,fuelFields,fuelTotal,columns,titles,limits,lineLimits,totalCents,breakdown,rateLabels,money,parseClaim} from './claim-data.mjs';
 import {drawClaim,claimPdf} from './claim-pdf.mjs';
 
 const names=[...buSigSellers.map(([,name])=>name),'นายชวนันท์ ทองผา','นายชัยยศ ทองแพง'];
 const logoUrl=new URL('./claim-logo.png',import.meta.url).href;
 export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
   const type=seed.type ?? saved?.type ?? 'cash';
-  const fuel=type==='fuel';
+  const fuel=type==='fuel',pr=type==='pr';
   const {heading,address,department,notes}=template(type);
   const dialog=document.createElement('dialog');
   dialog.className='claim-dialog';
@@ -51,16 +51,28 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
   const initial=saved ?? {name:seed.name,date:seed.date,budget:seed.budget,requester:seed.name,
     reviewer:'นายชวนันท์ ทองผา',reviewerTitle:'Head of Inverter BU',approver:'นายชัยยศ ทองแพง',approverTitle:'กรรมการผู้จัดการ',
     month:seed.month,lines:[{no:'1',date:seed.date,description:seed.description,cents:seed.cents}]};
+  if (pr) {
+    paper.classList.add('pr-form');
+    find('.claim-head div').append(document.createElement('br'),prContact);
+    find('table').innerHTML='<colgroup>'+[7,40,10,10,16,17].map(w=>'<col style="width:'+w+'%">').join('')+
+      '</colgroup><thead><tr>'+prColumns.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody></tbody><tfoot><tr><th colspan="5">มูลค่าสินค้า / Sub Total</th><th><output></output></th></tr></tfoot>';
+    find('.claim-notes').replaceChildren();
+    if (!saved) {
+      initial.approver='';
+      initial.pricing=seed.cents==null?{fee:10,vat:7,withholding:0}:{};
+      initial.lines=Array.from({length:4},(_,i)=>({no:String(i+1),...(i===0 && {description:seed.description,qty:seed.cents==null?'':1,price:seed.cents==null?'':seed.cents/100})}));
+    }
+  }
   const controls={};
   function field(container,caption,key,options) {
     const group=document.createElement('div');
     const label=document.createElement('label');
     label.textContent=caption;
     const input=document.createElement('input');
-    input.maxLength=limits[key] ?? (key==='plate'?30:60);
+    input.maxLength=(pr?prLimits:limits)[key] ?? (key==='plate'?30:60);
     if(key==='month') Object.assign(input,{type:'month',min:'2026-01',max:'2099-12',required:true});
     input.setAttribute('aria-label',caption);
-    if (key==='date') Object.assign(input,{type:'date',min:'2026-01-01',max:'2099-12-31'});
+    if (key==='date'||key.endsWith('Date')) Object.assign(input,{type:'date',min:'2026-01-01',max:'2099-12-31'});
     let select;
     if (options) {
       select=document.createElement('select');
@@ -87,6 +99,20 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     container.append(group);
   }
   const info=find('.claim-info');
+  if (pr) {
+    field(info,'วันที่','date');
+    field(info,'เลขที่เอกสาร','number');
+    field(info,'ผู้ขาย / Vendor','vendor');
+    field(info,'ผู้ขอซื้อ','name',names);
+    field(find('.claim-notes'),'หมายเหตุ','remark');
+    ['requester','reviewer','approver'].forEach((key,i)=>{
+      const section=document.createElement('section');
+      const title=['ผู้จัดทำ','ผู้ตรวจสอบ','ผู้อนุมัติ'][i];
+      field(section,title,key,names);
+      field(section,'วันที่'+title,['preparedDate','reviewDate','approvedDate'][i]);
+      find('.claim-sign').append(section);
+    });
+  } else {
   field(info,'ชื่อ-สกุล','name',fuel?[...names,...buSigSellers.map(([, ,en])=>en)]:names);
   field(info,'ตำแหน่ง','position',titles);
   if (fuel) field(info,'ประจำเดือน','month'); else field(info,'วันที่เบิก','date');
@@ -105,7 +131,9 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     field(section,'ตำแหน่ง'+roles[i],key+'Title',titles);
     find('.claim-sign').append(section);
   });
+  }
   for (const [source,target] of [['name','requester'],['position','requesterTitle']]) {
+    if (!controls[source]) continue;
     let previous=controls[source].input.value;
     controls[source].input.oninput=()=>{
       const value=controls[source].input.value;
@@ -113,30 +141,34 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       previous=value;
     };
   }
-  const rows=Array.from({length:fuel?24:11},(_,i)=>{
+  const rows=Array.from({length:fuel?24:pr?4:11},(_,i)=>{
     const tr=find('tbody').insertRow();
     const line=initial.lines[i] ?? {};
     const cells={};
-    const keys=fuel?[...Object.keys(fuelFields),'out','back','distance','rate','toll','amount']:[...Object.keys(lineLimits),'cents'];
+    const keys=fuel?[...Object.keys(fuelFields),'out','back','distance','rate','toll','amount']:pr?['no','description','qty','unit','price','amount']:[...Object.keys(lineLimits),'cents'];
     keys.forEach((key,j)=>{
       const cell=tr.insertCell();
       if (key==='distance' || key==='amount') {
         cell.append(document.createElement('output'));
         return;
       }
-      const el=document.createElement('input');
-      el.setAttribute('aria-label',(fuel?fuelColumns:columns)[j]+' แถว '+(i+1));
+      const el=document.createElement(pr && key==='description'?'textarea':'input');
+      el.setAttribute('aria-label',(fuel?fuelColumns:pr?prColumns:columns)[j]+' แถว '+(i+1));
       if (key==='date') Object.assign(el,{type:'date',min:'2026-01-01',max:'2099-12-31'});
-      if (fuel && Object.hasOwn(fuelNumbers,key)) Object.assign(el,{type:'number',min:0,max:fuelNumbers[key],step:0.01,value:line[key] ?? (key==='rate'?5.5:'')});
+      if (pr) {
+        if (key==='price'||key==='qty') Object.assign(el,{type:'number',min:0,max:1e8,step:.01});
+        else el.maxLength=key==='description'?1800:key==='unit'?30:4;
+        el.value=line[key]??'';
+      } else if (fuel && Object.hasOwn(fuelNumbers,key)) Object.assign(el,{type:'number',min:0,max:fuelNumbers[key],step:0.01,value:line[key] ?? (key==='rate'?5.5:'')});
       else if (key==='cents') Object.assign(el,{type:'number',min:0,max:100000000,step:0.01,value:line.cents==null?'':(line.cents/100).toFixed(2)});
       else {el.maxLength=(fuel?fuelFields:lineLimits)[key];el.value=line[key] ?? '';}
-      if (!fuel && j>=3 && j<=6) el.setAttribute('list','evidence-marks');
+      if (!fuel && !pr && j>=3 && j<=6) el.setAttribute('list','evidence-marks');
       cell.append(el);
       cells[key]=el;
     });
     return cells;
   });
-  const purchase=type==='purchase';
+  const purchase=pr || type==='purchase';
   const rateKeys=Object.keys(rateLabels);
   const overrides=[];
   let pricing=()=>undefined;
@@ -144,7 +176,7 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     const panel=document.createElement('section');
     panel.className='claim-pricing';
     const rates=rateKeys.map(key=>'<label>'+rateLabels[key]+' (%)<input type="number" min="0" max="100" step=".01" data-rate="'+key+'"></label>').join('');
-    panel.innerHTML='<strong>อัตราทั้งใบ</strong><div>'+rates+'<label>ส่วนลด (บาท)<input type="number" min="0" step=".01" data-discount></label></div>'+
+    panel.innerHTML=(pr?'<p>ยอดบันทึกเข้า CRM เป็นยอดรวมภาษีตามใบ PR ก่อนหัก ณ ที่จ่าย</p>':'')+'<strong>อัตราทั้งใบ</strong><div>'+rates+'<label>ส่วนลด (บาท)<input type="number" min="0" step=".01" data-discount></label></div>'+
       '<details><summary>กำหนดอัตราเฉพาะรายการ · เว้นว่างเพื่อใช้อัตราทั้งใบ</summary></details>'+
       '<div data-totals aria-live="polite"></div>';
     find('.claim-table-wrap').after(panel);
@@ -172,6 +204,7 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       const cents=fuelTotal(line);
       if (cents!=null) line.cents=cents;
     }
+    if (pr && line.qty!=null && line.price!=null) line.cents=prAmount(line);
     if (purchase && line.cents!=null) {
       const rates=overrides[i]();
       if (Object.keys(rates).length) line.rates=rates;
@@ -194,8 +227,11 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       find('#fuel-tolls').textContent=money(tolls);
     }
     if (purchase) {
-      const b=breakdown({lines:items,pricing:pricing()});
-      find('[data-totals]').textContent='ค่าจัดการ '+money(b.fee)+' • ก่อนภาษี '+money(b.base)+' • หัก ณ ที่จ่าย '+money(b.withholding)+' • VAT '+money(b.vat)+' • สุทธิ '+money(b.net)+' บาท';
+      if (pr) items.forEach((item,i)=>{
+        find('tbody').rows[i].querySelector('output').textContent=item.cents==null?'':money(item.cents);
+      });
+      const b=breakdown({type,lines:items,pricing:pricing()});
+      find('[data-totals]').textContent='ค่าจัดการ '+money(b.fee)+' • ก่อนภาษี '+money(b.base)+' • หัก ณ ที่จ่าย '+money(b.withholding)+' • VAT '+money(b.vat)+' • รวมภาษี '+money(b.net)+' บาท'+(pr?' • จ่ายหลังหัก '+money(b.net-b.withholding)+' บาท':'');
     }
     find('tfoot output').textContent=money(totalCents(items));
   };
@@ -206,6 +242,9 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     const data=Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,control.input.value]));
     data.type=type;
     data.lines=lines();
+    if (pr && data.lines.some(l=>(l.qty!=null || l.price!=null || l.description || l.unit) && l.cents==null)) {
+      message.textContent='กรอกจำนวนและราคาต่อหน่วยให้ครบทุกแถวที่มีสินค้า';return;
+    }
     if (purchase) data.pricing=pricing();
     const {net:total,base}=breakdown(data);
     if (base<0) {message.textContent='ส่วนลดเกินยอดรวมค่าจัดการ';return;}
@@ -277,7 +316,7 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       if (download) {
         const link=document.createElement('a');
         link.href=URL.createObjectURL(claimPdf(canvas));
-        link.download=(purchase?'ขอซื้อ-':'')+heading+'-'+(data.date || 'A4')+'-'+(data.name || 'BU SIGENERGY')+'.pdf';
+        link.download=pr?'PR-'+(data.number||data.date||'A4')+'.pdf':(purchase?'ขอซื้อ-':'')+heading+'-'+(data.date || 'A4')+'-'+(data.name || 'BU SIGENERGY')+'.pdf';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         exported=data;

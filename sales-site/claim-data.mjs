@@ -39,15 +39,16 @@ function fields(input, lengths) {
 }
 export function parseClaim(input, expected) {
   if (input?.type!=null && !Object.hasOwn(claimTypes,input.type)) return null;
-  const fuel=input?.type==='fuel';
-  const form=fields(input,fuel?{...limits,month:7,vehicle:60,plate:30}:limits);
-  if (!form || !Array.isArray(input?.lines) || !input.lines.length || input.lines.length>(fuel?24:11)) return null;
+  const fuel=input?.type==='fuel',pr=input?.type==='pr';
+  if (pr && !input.pricing) return null;
+  const form=fields(input,fuel?{...limits,month:7,vehicle:60,plate:30}:pr?prLimits:limits);
+  if (!form || !Array.isArray(input?.lines) || !input.lines.length || input.lines.length>(fuel?24:pr?4:11)) return null;
   if (input.type) form.type=input.type;
   if (fuel && (!/^20\d\d-(0[1-9]|1[0-2])$/.test(form.month) || form.month<'2026-01')) return null;
   form.lines=[];
   for (const row of input.lines) {
     if (!row || typeof row!=='object' || Array.isArray(row)) return null;
-    const line=fields(row,fuel?fuelFields:lineLimits);
+    const line=fields(row,fuel?fuelFields:pr?prFields:lineLimits);
     if (!line) return null;
     if (fuel) {
       for (const [key,max] of Object.entries(fuelNumbers)) {
@@ -59,6 +60,14 @@ export function parseClaim(input, expected) {
       if ((line.out || line.back) && line.rate==null) return null;
       const cents=fuelTotal(line);
       if (cents!=null) line.cents=cents;
+    } else if (pr) {
+      if (row.qty!=null || row.price!=null || row.cents!=null) {
+        if (![row.qty,row.price].every(n=>Number.isFinite(n)&&n>=0&&n<=1e8&&Math.round(n*100)/100===n)) return null;
+        line.qty=row.qty;
+        line.price=row.price;
+        line.cents=prAmount(row);
+        if (line.cents>1e10 || row.cents!==line.cents) return null;
+      }
     } else if (row.cents!=null) {
       if (!Number.isSafeInteger(row.cents) || row.cents<0 || row.cents>1e10) return null;
       line.cents=row.cents;
@@ -69,7 +78,7 @@ export function parseClaim(input, expected) {
     form.lines.push(line);
   }
   if (input.pricing!=null) {
-    if (input.type!=='purchase' || !(form.pricing=parseRates(input.pricing))) return null;
+    if ((!pr && input.type!=='purchase') || !(form.pricing=parseRates(input.pricing))) return null;
     const discount=input.pricing.discount??0;
     if (!Number.isSafeInteger(discount)||discount<0||discount>1e10) return null;
     form.pricing.discount=discount;
@@ -79,11 +88,13 @@ export function parseClaim(input, expected) {
 }
 
 export const claimTypes = {
-  purchase:'ขอซื้อของ / อุปกรณ์ / ค่าใช้จ่ายทั่วไป',
+  pr:'ใบขอซื้อ PR / สินค้าและอุปกรณ์',
+  purchase:'แบบขอซื้อเดิม',
   fuel:'ค่าน้ำมัน / ค่าทางด่วน',
   cash:'เงินสดย่อย / ที่พัก / ค่าใช้จ่ายทริป',
 };
 export function template(type) {
+  if (type==='pr') return {heading:'ใบขอซื้อ • Purchase Requisition',address:'9/1 ถนนเสรีไทย แขวงรามอินทรา เขตคันนายาว กรุงเทพมหานคร',notes:[]};
   if (type==='fuel') return {
     heading:'แบบฟอร์มเบิกค่าน้ำมัน', department:'BU Sig',
     address:'239/103 ถนนกาญจนาภิเษก แขวงดอกไม้ เขตประเวศ กรุงเทพมหานคร 10250',
@@ -105,7 +116,7 @@ export const monthLabel=value=>value?new Intl.DateTimeFormat('th-TH-u-ca-buddhis
 
 // Rates are percentages with up to two decimal places. Amounts are satang.
 export const rateLabels={fee:'Management Fee',withholding:'หัก ณ ที่จ่าย',vat:'ภาษีมูลค่าเพิ่ม'};
-export function breakdown({lines,pricing={}}) {
+export function breakdown({lines,pricing={},type}) {
   const subtotal=totalCents(lines);
   const discount=pricing.discount ?? 0;
   const percent=(base,rate)=>Math.round(base*Math.round((rate??0)*100)/10000);
@@ -133,7 +144,7 @@ export function breakdown({lines,pricing={}}) {
     return part;
   });
   const withholding=calculate('withholding',allocated),vat=calculate('vat',allocated);
-  return {subtotal,fee,discount,base,withholding,vat,net:base+vat-withholding};
+  return {subtotal,fee,discount,base,withholding,vat,net:base+vat-(type==='pr'?0:withholding)};
 }
 function parseRates(input) {
   if (!input || typeof input!=='object' || Array.isArray(input)) return null;
@@ -146,3 +157,9 @@ function parseRates(input) {
   }
   return rates;
 }
+
+export const prLimits={name:100,date:10,number:60,vendor:200,remark:300,requester:100,reviewer:100,approver:100,preparedDate:10,reviewDate:10,approvedDate:10};
+export const prFields={no:4,description:1800,unit:30};
+export const prAmount=row=>Math.round(Math.round(row.qty*100)*Math.round(row.price*100)/100);
+export const prColumns=['ลำดับที่ / No.','รายการสินค้า / Description','จำนวน / Qty','หน่วย / Unit','ราคา/หน่วย / Unit Price (Est.)','จำนวนเงิน / Amount (THB)'];
+export const prContact='เลขประจำตัวผู้เสียภาษี 0115566037525   โทร. 089-1159393';

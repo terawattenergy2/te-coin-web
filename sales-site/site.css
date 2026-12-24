@@ -1007,3 +1007,10 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
   .claim-actions button { flex:auto; }
 }
 #quick-expense { background:#edf4fc; color:#174981; margin:0 0 12px; }
+.pr-form thead th,.pr-form .claim-head h2 { color:white; background:#325f91; }
+.pr-form textarea { width:100%; min-height:88px; font:inherit; padding:8px; resize:vertical; background:#fffb79; border:0; }
+.pr-form tbody td { background:#fffb79; }
+.pr-form td:last-child { text-align:right; padding:6px; font-weight:bold; }
+.pr-form .claim-notes > div { width:100%; }
+.pr-form .claim-sign { border-top:6px solid #325f91; padding-top:14px; }
+.pr-form .claim-info label { grid-template-columns:110px minmax(0,1fr); }

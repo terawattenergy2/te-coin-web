@@ -201,7 +201,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     row.querySelector('select').focus();
   };
   const newType=$('new-claim-type');
-  for (const [key,label] of Object.entries(claimTypes)) newType.add(new Option(label,key));
+  for (const [key,label] of Object.entries(claimTypes)) if (key!=='purchase') newType.add(new Option(label,key));
   $('new-claim').onclick=()=>{
     const month=editMonth.value,version=editVersion;
     openClaim(null,{type:newType.value,month,groups:expenseCategories},async(data,total,choice)=>{
@@ -281,7 +281,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       const heading=document.createElement('strong');
       heading.textContent=[row.recordIndex<0?'รอบันทึก':(claimTypes[doc?.type] || 'ค่าใช้จ่าย'),description.value,showMoney(Math.round(Number(amount.value)*100))+' บาท'].join(' • ');
       const detail=document.createElement('span');
-      detail.textContent=[doc?.name || row.claimMeta.claimant,thaiDate(doc?.date || date.value),doc?.budget || doc?.lines.find(l=>l.description)?.description || doc?.lines.find(l=>l.place)?.place,
+      detail.textContent=[doc?.name || row.claimMeta.claimant,thaiDate(doc?.date || date.value),doc?.number,doc?.vendor,doc?.budget || doc?.lines.find(l=>l.description)?.description || doc?.lines.find(l=>l.place)?.place,
         doc ? doc.lines.filter(line=>line.cents!=null).length+' รายการ' : row.claimMeta.claimTitle]
         .filter(Boolean).join(' · ') || 'เลือกประเภทเอกสารเพื่อเริ่มกรอก';
       summary.replaceChildren(heading,detail);
@@ -293,12 +293,12 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     }
     const type=document.createElement('select');
     type.setAttribute('aria-label','ประเภทเอกสารเบิก');
-    for (const [key,label] of Object.entries(claimTypes)) type.add(new Option(label,key));
+    for (const [key,label] of Object.entries(claimTypes)) if (key!=='purchase' || item.claimForm?.type==='purchase') type.add(new Option(label,key));
     type.value=row.claimForm?.type ?? (row.claimForm?'cash': /น้ำมัน|ทางด่วน/.test(description.value)?'fuel':
-      /ที่พัก|ทริป|เดินทาง/.test(description.value)?'cash':'purchase');
+      /ที่พัก|ทริป|เดินทาง/.test(description.value)?'cash':'pr');
     edit.onclick = () => {
       const existing=row.claimForm;
-      const changed=existing && ((existing.type==='fuel') !== (type.value==='fuel') || (existing.pricing && type.value!=='purchase'));
+      const changed=existing && ((existing.type==='pr') !== (type.value==='pr') || (existing.type==='fuel') !== (type.value==='fuel') || (existing.pricing && type.value!==existing.type));
       if (changed && !confirm('การใช้แบบใหม่จะแทนที่รายละเอียดแบบเดิมเมื่อเลือกบันทึกเข้า CRM ต้องการเปิดแบบใหม่หรือไม่')) return;
       const version=editVersion;
       openClaim(changed?null:existing, {

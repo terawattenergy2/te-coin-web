@@ -1,4 +1,4 @@
-import {breakdown,template,company,roles,monthLabel,money,thaiDate,totalCents} from './claim-data.mjs';
+import {prContact,prColumns,breakdown,template,company,roles,monthLabel,money,thaiDate,totalCents} from './claim-data.mjs';
 
 // Use the browser's Thai shaping engine for both the preview and the single-page PDF.
 export function drawClaim(canvas,logo,form) {
@@ -33,6 +33,7 @@ export function drawClaim(canvas,logo,form) {
       ctx.font=(bold?'bold ':'')+size+'px Tahoma, "Thonburi", "Noto Sans Thai", sans-serif';
       lines=[''];
       for (const {segment} of words.segment(str)) {
+        if (segment.includes('\n')) { lines.push('');continue; }
         if (lines.at(-1) && ctx.measureText(lines.at(-1)+segment).width>width) lines.push('');
         if (!lines.at(-1) && !segment.trim()) continue;
         if (ctx.measureText(segment).width<=width) lines[lines.length-1]+=segment;
@@ -45,6 +46,66 @@ export function drawClaim(canvas,logo,form) {
     }
     if (size<8) throw Error('ข้อความยาวเกินช่อง กรุณาย่อข้อความ “'+str.slice(0,22)+'…”');
     lines.forEach((line,i)=>ctx.fillText(line,left,y+h/2+(i-(lines.length-1)/2)*size*1.35));
+  }
+  if (form.type==='pr') {
+    ctx.drawImage(logo,32,34,124,59);
+    text(company,165,28,425,23,15,true,'left');
+    text(address,165,51,425,23,12,false,'left');
+    text(prContact,165,74,425,23,12,false,'left');
+    box(598,32,164,54,blue);
+    text('ใบขอซื้อ\nPurchase Requisition',598,32,164,54,15,true,'center','white');
+    field('วันที่',thaiDate(form.date),32,99,320,60);
+    field('เลขที่เอกสาร',form.number,360,99,402,108);
+    field('Vendor / Supplier',form.vendor,32,136,730,145);
+    field('ผู้ขอซื้อ',form.name,32,173,730,100);
+    const widths=[48,309,66,63,120,124];
+    function row(y,h,values,header=false) {
+      let x=32;
+      values.forEach((value,i)=>{
+        box(x,y,widths[i],h,header?blue:null);
+        text(value,x,y,widths[i],h,header?11:13,header,header?'center':i===1?'left':i>=4?'right':'center',header?'white':ink);
+        x+=widths[i];
+      });
+    }
+    row(220,44,prColumns.map(c=>c.replace(' / ','\n')),true);
+    const weights=form.lines.map(l=>(l.description||'').split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/38)),0));
+    let y=264;
+    const sum=weights.reduce((a,b)=>a+b,0);
+    form.lines.forEach((l,i)=>{
+      const h=30+(420-30*weights.length)*weights[i]/sum;
+      row(y,h,[l.no,l.description,String(l.qty??''),l.unit,l.price==null?'':money(Math.round(l.price*100)),l.cents==null?'':money(l.cents)]);
+      y+=h;
+    });
+    const b=breakdown(form);
+    const rate=key=>(form.pricing[key]??0)+'%';
+    const labels=['มูลค่าสินค้า / Sub Total','Management Fee '+rate('fee'),'ส่วนลด / Discount','มูลค่าก่อนภาษี / Total without VAT','หัก ณ ที่จ่าย '+rate('withholding'),'ภาษีมูลค่าเพิ่ม '+rate('vat'),'ยอดที่ต้องชำระรวมภาษี / Net Total','จ่ายหลังหัก ณ ที่จ่าย'];
+    [b.subtotal,b.fee,b.discount,b.base,b.withholding,b.vat,b.net,b.net-b.withholding].forEach((amount,i)=>{
+      const top=684+i*24,fill=i===6?'#d9ebff':null;
+      box(325,top,313,24,fill);
+      box(638,top,124,24,fill);
+      text(labels[i],325,top,313,24,12,i===6,'right');
+      text(money(amount),638,top,124,24,13,i===6,'right');
+    });
+    if (form.lines.some(l=>l.rates)) {
+      text('อัตราเฉพาะแถว • ค่าจัดการ / หัก ณ ที่จ่าย / VAT',32,700,290,28,12,true);
+      form.lines.forEach((l,i)=>{
+        if (l.rates) text('แถว '+(i+1)+'   '+['fee','withholding','vat'].map(k=>(l.rates[k]??form.pricing[k]??0)+'%').join(' / '),32,730+i*25,290,25,12);
+      });
+    }
+    text('หมายเหตุ',32,882,95,60,13,true);
+    box(127,882,635,60,'#f3f6fa');
+    text(form.remark,127,882,635,60,13,false,'left');
+    ctx.fillStyle=blue;
+    ctx.fillRect(32,956,730,7);
+    ['ผู้จัดทำ','ผู้ตรวจสอบ','ผู้อนุมัติ'].forEach((role,i)=>{
+      const x=32+246*i;
+      text(form[['requester','reviewer','approver'][i]],x,971,238,34,13);
+      ctx.fillStyle=ink;
+      ctx.fillRect(x+16,1030,206,1);
+      text('วันที่ '+(thaiDate(form[['preparedDate','reviewDate','approvedDate'][i]])||'............................'),x,1034,238,24,12);
+      text(role,x,1059,238,25,14,true);
+    });
+    return canvas;
   }
   ctx.drawImage(logo,38,47,119,56);
   ctx.fillStyle='#c6eaf6';
