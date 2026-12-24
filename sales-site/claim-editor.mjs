@@ -1,5 +1,5 @@
 import {buSigSellers} from './profit-sellers.mjs';
-import {template,company,roles,fuelColumns,fuelNumbers,fuelFields,fuelTotal,columns,titles,limits,lineLimits,totalCents,money,parseClaim} from './claim-data.mjs';
+import {template,company,roles,fuelColumns,fuelNumbers,fuelFields,fuelTotal,columns,titles,limits,lineLimits,totalCents,breakdown,rateLabels,money,parseClaim} from './claim-data.mjs';
 import {drawClaim,claimPdf} from './claim-pdf.mjs';
 
 const names=[...buSigSellers.map(([,name])=>name),'นายชวนันท์ ทองผา','นายชัยยศ ทองแพง'];
@@ -18,7 +18,9 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     <p role="status">กรอกช่องสีเหลือง แล้วกด Export PDF จากนั้นเลือกว่าจะบันทึกเข้า CRM หรือไม่</p>
     <div class="claim-decision" hidden>
       <strong>ดาวน์โหลด PDF แล้ว ต้องการบันทึกใบเบิกนี้เข้า CRM ด้วยหรือไม่?</strong>
-      <span></span><div><button type="button" data-only>เฉพาะ PDF ไม่บันทึกเข้า CRM</button>
+      <span></span>
+      <div data-classify hidden><label>หมวดหลัก<select></select></label><label>รายการย่อย<select></select></label></div>
+      <div><button type="button" data-only>เฉพาะ PDF ไม่บันทึกเข้า CRM</button>
       <button type="button" data-save>บันทึกเข้า CRM ด้วย</button>
       <button type="button" data-return>กลับไปแก้ไข</button></div>
       <div role="alert"></div>
@@ -26,12 +28,12 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     <div class="claim-scroll"><article class="claim-paper">
       <div class="claim-head"><img alt="Terawatt Energy"><div><h2>${heading}</h2><strong>${company}</strong><div>${address}</div></div></div>
       <div class="claim-info"></div>
-      <table><colgroup>${[5,13,22,7,7,7,7,13,19].map(w=>'<col style="width:'+w+'%">').join('')}</colgroup>
+      <div class="claim-table-wrap"><table><colgroup>${[5,13,22,7,7,7,7,13,19].map(w=>'<col style="width:'+w+'%">').join('')}</colgroup>
         <thead><tr><th rowspan="2">ลำดับ</th><th rowspan="2">วันที่จ่าย</th><th rowspan="2">รายการเบิก</th>
         <th colspan="4">หลักฐานประกอบการเบิก</th><th rowspan="2">หมายเหตุ</th><th rowspan="2">จำนวนเงิน</th></tr>
         <tr>${columns.slice(3,7).map(c=>'<th>'+c+'</th>').join('')}</tr></thead>
         <tbody></tbody><tfoot><tr><th colspan="8">รวม</th><th><output></output></th></tr></tfoot>
-      </table>
+      </table></div>
       <div class="claim-notes"><b>หมายเหตุ</b><ol>${notes.map(note=>'<li>'+note+'</li>').join('')}</ol></div>
       <div class="claim-sign"></div>
     </article><canvas hidden></canvas></div>
@@ -134,7 +136,33 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     });
     return cells;
   });
-  const lines=()=>rows.map(cells=>{
+  const purchase=type==='purchase';
+  const rateKeys=Object.keys(rateLabels);
+  const overrides=[];
+  let pricing=()=>undefined;
+  if (purchase) {
+    const panel=document.createElement('section');
+    panel.className='claim-pricing';
+    const rates=rateKeys.map(key=>'<label>'+rateLabels[key]+' (%)<input type="number" min="0" max="100" step=".01" data-rate="'+key+'"></label>').join('');
+    panel.innerHTML='<strong>อัตราทั้งใบ</strong><div>'+rates+'<label>ส่วนลด (บาท)<input type="number" min="0" step=".01" data-discount></label></div>'+
+      '<details><summary>กำหนดอัตราเฉพาะรายการ · เว้นว่างเพื่อใช้อัตราทั้งใบ</summary></details>'+
+      '<div data-totals aria-live="polite"></div>';
+    find('.claim-table-wrap').after(panel);
+    const inputs=panel.querySelectorAll('[data-rate]');
+    inputs.forEach(el=>el.value=initial.pricing?.[el.dataset.rate]??0);
+    find('[data-discount]').value=(initial.pricing?.discount??0)/100;
+    const readRates=elements=>Object.fromEntries([...elements].filter(el=>el.value!=='').map(el=>[el.dataset.rate,Number(el.value)]));
+    pricing=()=>({...readRates(inputs),discount:Math.round(Number(find('[data-discount]').value)*100)});
+    rows.forEach((row,i)=>{
+      const group=document.createElement('div');
+      group.innerHTML='<b>แถว '+(i+1)+'</b>'+rates;
+      panel.querySelector('details').append(group);
+      const fields=group.querySelectorAll('input');
+      fields.forEach(el=>el.value=initial.lines[i]?.rates?.[el.dataset.rate]??'');
+      overrides.push(()=>readRates(fields));
+    });
+  }
+  const lines=()=>rows.map((cells,i)=>{
     const line={};
     for (const [key,input] of Object.entries(cells)) {
       if (input.value.trim()) line[key]=key==='cents'?Math.round(input.valueAsNumber*100):input.type==='number'?input.valueAsNumber:input.value.trim();
@@ -143,6 +171,10 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       if (Object.keys(line).every(key=>key==='rate')) return {};
       const cents=fuelTotal(line);
       if (cents!=null) line.cents=cents;
+    }
+    if (purchase && line.cents!=null) {
+      const rates=overrides[i]();
+      if (Object.keys(rates).length) line.rates=rates;
     }
     return line;
   });
@@ -161,6 +193,10 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       find('#fuel-distance').textContent=Number(distance.toFixed(2));
       find('#fuel-tolls').textContent=money(tolls);
     }
+    if (purchase) {
+      const b=breakdown({lines:items,pricing:pricing()});
+      find('[data-totals]').textContent='ค่าจัดการ '+money(b.fee)+' • ก่อนภาษี '+money(b.base)+' • หัก ณ ที่จ่าย '+money(b.withholding)+' • VAT '+money(b.vat)+' • สุทธิ '+money(b.net)+' บาท';
+    }
     find('tfoot output').textContent=money(totalCents(items));
   };
   form.oninput=update;
@@ -170,7 +206,9 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     const data=Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,control.input.value]));
     data.type=type;
     data.lines=lines();
-    const total=totalCents(data.lines);
+    if (purchase) data.pricing=pricing();
+    const {net:total,base}=breakdown(data);
+    if (base<0) {message.textContent='ส่วนลดเกินยอดรวมค่าจัดการ';return;}
     const result=parseClaim(data,total);
     if (!result) message.textContent='ตรวจวันที่ อัตราต่อกิโลเมตร และยอดรวม ต้องไม่เกิน 100,000,000 บาท';
     return result;
@@ -179,7 +217,18 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
   const decision=find('.claim-decision');
   const preview=find('[data-preview]');
   let exported, busy=false;
+  const classify=find('[data-classify]');
+  const [category,description]=classify.querySelectorAll('select');
+  if (seed.groups) {
+    category.add(new Option('เลือกหมวดหลัก',''));
+    for (const key of seed.groups.keys()) category.add(new Option(key,key));
+    category.onchange=()=>description.replaceChildren(new Option('เลือกรายการย่อย',''),
+      ...(seed.groups.get(category.value)??[]).map(key=>new Option(key,key)));
+    category.onchange();
+  }
   function choosing(active) {
+    classify.hidden=true;
+    find('[data-save]').textContent='บันทึกเข้า CRM ด้วย';
     decision.hidden=!active;
     find('.claim-actions').hidden=message.hidden=active;
     find('.claim-scroll').inert=active;
@@ -195,11 +244,20 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
     if (busy || !exported) return;
     const error=find('[role=alert]');
     if (!exported.lines.some(line=>line.cents!=null)) {error.textContent='กรุณากลับไปกรอกจำนวนเงินอย่างน้อยหนึ่งรายการ';return;}
+    if (seed.groups && classify.hidden) {
+      classify.hidden=false;
+      find('[data-save]').textContent='ยืนยันบันทึกเข้า CRM';
+      category.focus();
+      return;
+    }
+    if (seed.groups && (!category.value || !description.value)) {
+      error.textContent='กรุณาเลือกหมวดหลักและรายการย่อย';return;
+    }
     busy=true;
     for (const button of decision.querySelectorAll('button')) button.disabled=true;
     error.textContent='กำลังบันทึก…';
     try {
-      await apply(exported,totalCents(exported.lines));
+      await apply(exported,breakdown(exported).net,{category:category.value,description:description.value});
       dialog.close();
     } catch(e) {error.textContent='ยังไม่ได้บันทึกใน CRM • '+e.message;}
     finally {
@@ -219,12 +277,12 @@ export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
       if (download) {
         const link=document.createElement('a');
         link.href=URL.createObjectURL(claimPdf(canvas));
-        link.download=heading+'-'+(data.date || 'A4')+'-'+(data.name || 'BU SIGENERGY')+'.pdf';
+        link.download=(purchase?'ขอซื้อ-':'')+heading+'-'+(data.date || 'A4')+'-'+(data.name || 'BU SIGENERGY')+'.pdf';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         exported=data;
         find('[role=alert]').textContent='';
-        find('.claim-decision span').textContent=[data.name,seed.month,money(totalCents(data.lines))+' บาท',
+        find('.claim-decision span').textContent=[data.name,seed.month,money(breakdown(data).net)+' บาท',
           seed.replacing?'แทนที่รายการเดิม':'เพิ่มรายการใหม่'].filter(Boolean).join(' · ');
         choosing(true);
       } else {

@@ -420,7 +420,7 @@ function showView(view) {
   $('company-expenses').hidden = $('company-expense-tabs').hidden = !companyExpenses;
   $('commission-admin').hidden = !commissionAdmin;
   if (commissionAdmin) commissionUI.openAdmin();
-  if (companyExpenses) profit.showCompanyExpenses('summary');
+  if (companyExpenses) profit.showCompanyExpenses('entry');
   else if (profitView || profitAdmin) profit.open(profitAdmin);
   const measuring = view === 'success';
   $('title').textContent = views.querySelector('[aria-current="page"]').textContent;

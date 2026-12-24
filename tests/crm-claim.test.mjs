@@ -50,3 +50,21 @@ test('single claim replaces only its original row, preserving unrelated monthly 
   assert.equal(mergeExpenseClaim(initial,initial.month,{...change,revision:'old'}),null);
   assert.equal(mergeExpenseClaim(null,initial.month,{index:-1,revision:null,item}).bu,620000);
 });
+
+import {breakdown} from '../sales-site/claim-data.mjs';
+test('purchase fees, discount, withholding and VAT survive CRM validation',()=>{
+  const doc={type:'purchase',lines:[{cents:4200000}],pricing:{fee:10,withholding:0,vat:7,discount:0}};
+  assert.equal(breakdown(doc).net,4943400);
+  assert.deepEqual(save([{...item,cents:4943400,claimForm:doc}]).expenseItems[0].claimForm,doc);
+  doc.pricing.withholding=1;
+  assert.equal(breakdown(doc).net,4897200);
+  assert.equal(parseClaim(doc,4943400),null);
+  doc.pricing.discount=20000;
+  assert.equal(breakdown(doc).net,4876000);
+  for (const fee of [-1,101,0.001,'3']) assert.equal(parseClaim({...doc,pricing:{fee}},4200000),null);
+});
+test('individual rates override document rates including explicit zero',()=>{
+  const doc={type:'purchase',lines:[{cents:10000},{cents:10000,rates:{fee:0,vat:0,withholding:3}}],pricing:{fee:10,vat:7,discount:0}};
+  assert.deepEqual(parseClaim(doc,21470),doc);
+  assert.equal(parseClaim({...doc,type:'cash'},21470),null);
+});

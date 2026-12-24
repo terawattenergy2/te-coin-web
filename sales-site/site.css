@@ -972,3 +972,38 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 .claim-decision button { margin:3px; }
 .claim-decision :is([data-only],[data-return]) { background:#e8f0fa; color:#154375; }
 .claim-decision [role=alert] { color:#a73619; }
+
+.claim-start,.claim-pricing { padding:18px; border:1px solid #cfdfef; border-radius:12px; background:#f4f8ff; margin:0 0 16px; }
+.claim-start { display:flex; align-items:end; flex-wrap:wrap; gap:14px; }
+.claim-start > div { flex:1 1 320px; }
+.claim-start h2 { margin:0; font-size:20px; }
+.claim-start small { color:#476482; }
+.claim-start label,[data-classify] label,.claim-paper .claim-pricing label { display:grid; gap:4px; grid-template-columns:minmax(0,1fr); min-width:0; }
+.claim-start select,[data-classify] select { width:100%; min-width:0; }
+.claim-start button { min-height:42px; }
+#company-expense-rows { grid-template-columns: minmax(0,1fr); }
+.company-expense-row:not(.managing) > :is(label,button),.company-expense-row:not(.managing) .claim-bar select { display:none; }
+.company-expense-row:not(.managing) .claim-bar { border:0; padding:0; align-items:center; }
+.claim-bar button:last-child { color:#174981; background:#eef4fc; }
+.claim-overview strong { font-size:16px; }
+.claim-decision { overflow:auto; flex-shrink:0; max-height:80dvh; }
+.claim-scroll[inert] { display:none; }
+[data-classify],.claim-pricing > div,.claim-pricing details div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); gap:10px; margin-top:10px; align-items:end; }
+.claim-pricing { margin:14px 0; }
+.claim-pricing summary { cursor:pointer; padding:12px 0; color:#144987; }
+.claim-pricing [data-totals] { font-weight:bold; color:#164778; }
+.claim-info > div:last-child:nth-child(5) { grid-column:1/-1; }
+@media(max-width:760px) {
+  .claim-start > *,.claim-bar .claim-overview { flex:1 1 100%; min-width:0; }
+  .claim-bar button { flex:auto; }
+  .claim-paper { min-width:0; padding:10px; }
+  .claim-info,.claim-sign,.claim-head { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .claim-head img { width:80px; margin:auto; }
+  .claim-head h2 { font-size:16px; }
+  .claim-table-wrap { overflow:auto; max-height:55dvh; }
+  .claim-paper table { min-width:960px; }
+  .claim-paper thead { position:sticky; top:0; z-index:2; }
+  .claim-paper .claim-pricing { padding:10px; }
+  .claim-actions button { flex:auto; }
+}
+#quick-expense { background:#edf4fc; color:#174981; margin:0 0 12px; }

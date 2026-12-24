@@ -102,27 +102,9 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       edit.onclick = () => groupEditor.edit(category);
       heading.append(edit);
     }
-    const actions = document.createElement('div');
-    actions.className = 'company-expense-actions';
     const rows = document.createElement('div');
     rows.className = 'company-expense-items';
-    for (const description of descriptions) {
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.textContent = '+ ' + description;
-      add.setAttribute('aria-label', 'เพิ่ม' + description + ' · ' + category);
-      add.onclick = () => {
-        if (expenseRowList().length >= 100) {
-          saveStatus.textContent = 'เพิ่มได้สูงสุด 100 รายการต่อเดือน';
-          return;
-        }
-        const row = addExpenseRow({category, description});
-        renderExpenseChart();
-        row.querySelector('.claim-bar select').focus();
-      };
-      actions.append(add);
-    }
-    section.append(heading, actions, rows);
+    section.append(heading, rows);
     expenseRows.append(section);
     return rows;
   }
@@ -181,6 +163,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     $('company-expense-confirm-empty').hidden = expenseRowList().length > 0 || !$('company-expense-legacy').hidden;
     legacyExpenseRows.parentElement.hidden = !legacyExpenseRows.children.length;
     const items = expenseItems();
+    for (const rows of expenseGroups.values()) rows.parentElement.hidden=!rows.children.length;
+    $('claim-empty').hidden=!!items.length || !!editorData?.bu;
     $('company-expense-batch').textContent = items.length + ' รายการในเดือนนี้';
     const groups = new Map();
     for (const {category, cents} of items) {
@@ -190,6 +174,48 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     const total = [...groups.values()].reduce((sum, value) => sum + value, 0);
     $('company-expense-total').textContent = groups.size ? 'ยอดรวมในฟอร์ม ' + showMoney(total) + ' บาท' : '';
   }
+
+  async function persistClaim(month,version,index,category,description,date,data,total) {
+    if (saving || loadedMonth!==month || version!==editVersion) throw Error('กรุณาโหลดเดือนที่ต้องการอีกครั้ง');
+    const lines=data.lines.filter(line=>line.cents!=null);
+    const firstDate=[data.date,...lines.map(line=>line.date)].find(d=>d?.startsWith(month+'-'));
+    const meta={claimant:data.name ?? '',claimTitle:claimTypes[data.type],
+      claimPurpose:(data.type==='fuel'?lines.map(l=>l.purpose).filter(Boolean).join(' · '):data.budget ?? '').slice(0,250),
+      claimDetails:lines.map(l=>l.place || l.description).filter(Boolean).join(' · ').slice(0,500)};
+    const next={category,description,date:date || firstDate || '',
+      cents:total,claimForm:data,...meta};
+    if (!parseExpenseItems([next],month)) throw Error('กรุณาตรวจหมวดและรายการย่อยก่อนบันทึก');
+    const saveClaim={index,revision:editorData?.updatedAt ?? null,item:next};
+    const record=await saveRecord(month,{month,saveClaim});
+    if (version!==editVersion) return;
+
+    editorData=record;
+    records.delete(month);
+    return {meta,next};
+  }
+  $('quick-expense').onclick=()=>{
+    if (expenseRowList().length>=100) { saveStatus.textContent='เพิ่มได้สูงสุด 100 รายการต่อเดือน'; return; }
+    const row=addExpenseRow({category:'',description:''});
+    row.querySelector('.claim-bar button:last-child').click();
+    renderExpenseChart();
+    row.querySelector('select').focus();
+  };
+  const newType=$('new-claim-type');
+  for (const [key,label] of Object.entries(claimTypes)) newType.add(new Option(label,key));
+  $('new-claim').onclick=()=>{
+    const month=editMonth.value,version=editVersion;
+    openClaim(null,{type:newType.value,month,groups:expenseCategories},async(data,total,choice)=>{
+      const saved=await persistClaim(month,version,-1,choice.category,choice.description,'',data,total);
+      if (!saved) return;
+      const row=addExpenseRow({...saved.next,recordIndex:editorData.expenseItems.length-1});
+      form.elements.bu.value='';
+      $('company-expense-zero').checked=false;
+      summaryMonth.value=month;
+      renderExpenseChart();
+      saveStatus.textContent='บันทึกใบเบิกเข้า CRM แล้ว';
+      row.scrollIntoView?.({block:'nearest'});
+    },()=>{saveStatus.textContent='ส่งออก PDF เท่านั้น ไม่ได้บันทึกเข้า CRM';});
+  };
 
   function addExpenseRow(item) {
     const row = document.createElement('div');
@@ -253,9 +279,9 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       amount.readOnly=Boolean(doc);
       if (doc) amount.title='แก้ยอดในแบบเบิก';
       const heading=document.createElement('strong');
-      heading.textContent='ข้อมูลการเบิก';
+      heading.textContent=[row.recordIndex<0?'รอบันทึก':(claimTypes[doc?.type] || 'ค่าใช้จ่าย'),description.value,showMoney(Math.round(Number(amount.value)*100))+' บาท'].join(' • ');
       const detail=document.createElement('span');
-      detail.textContent=[doc?.name || row.claimMeta.claimant,doc?.date && thaiDate(doc.date),
+      detail.textContent=[doc?.name || row.claimMeta.claimant,thaiDate(doc?.date || date.value),doc?.budget || doc?.lines.find(l=>l.description)?.description || doc?.lines.find(l=>l.place)?.place,
         doc ? doc.lines.filter(line=>line.cents!=null).length+' รายการ' : row.claimMeta.claimTitle]
         .filter(Boolean).join(' · ') || 'เลือกประเภทเอกสารเพื่อเริ่มกรอก';
       summary.replaceChildren(heading,detail);
@@ -272,7 +298,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       /ที่พัก|ทริป|เดินทาง/.test(description.value)?'cash':'purchase');
     edit.onclick = () => {
       const existing=row.claimForm;
-      const changed=existing && ((existing.type==='fuel') !== (type.value==='fuel'));
+      const changed=existing && ((existing.type==='fuel') !== (type.value==='fuel') || (existing.pricing && type.value!=='purchase'));
       if (changed && !confirm('การใช้แบบใหม่จะแทนที่รายละเอียดแบบเดิมเมื่อเลือกบันทึกเข้า CRM ต้องการเปิดแบบใหม่หรือไม่')) return;
       const version=editVersion;
       openClaim(changed?null:existing, {
@@ -280,21 +306,10 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         date:date.value,budget:category.value,description:description.value,
         cents:amount.value===''?null:Math.round(Number(amount.value)*100),
       }, async (data,total) => {
-        if (saving || loadedMonth!==month || version!==editVersion) throw Error('กรุณาโหลดเดือนที่ต้องการอีกครั้ง');
-        const lines=data.lines.filter(line=>line.cents!=null);
-        const firstDate=[data.date,...lines.map(line=>line.date)].find(d=>d?.startsWith(month+'-'));
-        const meta={claimant:data.name ?? '',claimTitle:claimTypes[data.type],
-          claimPurpose:(data.type==='fuel'?lines.map(l=>l.purpose).filter(Boolean).join(' · '):data.budget ?? '').slice(0,250),
-          claimDetails:lines.map(l=>l.place || l.description).filter(Boolean).join(' · ').slice(0,500)};
-        const next={category:category.value,description:description.value,date:date.value || firstDate || '',
-          cents:total,claimForm:data,...meta};
-        if (!parseExpenseItems([next],month)) throw Error('กรุณาตรวจหมวดและรายการย่อยก่อนบันทึก');
-        const saveClaim={index:row.recordIndex,revision:editorData?.updatedAt ?? null,item:next};
-        const record=await saveRecord(month,{month,saveClaim});
-        if (version!==editVersion) return;
-        if (row.recordIndex===-1) row.recordIndex=record.expenseItems.length-1;
-        editorData=record;
-        records.delete(month);
+        const saved=await persistClaim(month,version,row.recordIndex,category.value,description.value,date.value,data,total);
+        if (!saved) return;
+        const {meta,next}=saved;
+        if (row.recordIndex===-1) row.recordIndex=editorData.expenseItems.length-1;
         row.claimForm=data;
         row.claimMeta=meta;
         date.value=next.date;
@@ -312,7 +327,19 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     };
     const bar=document.createElement('div');
     bar.className='claim-bar';
-    bar.append(summary,type,edit);
+    const settings=document.createElement('button');
+    settings.type='button';
+    settings.textContent='จัดการ';
+    settings.setAttribute('aria-expanded','false');
+    settings.onclick=()=>{
+      const open=row.classList.toggle('managing');
+      settings.setAttribute('aria-expanded',String(open));
+      settings.textContent=open?'ปิด':'จัดการ';
+      syncClaim();
+    };
+    row.refreshSummary=syncClaim;
+    row.addEventListener('change',syncClaim);
+    bar.append(summary,type,edit,settings);
     row.append(bar);
     syncClaim();
     (expenseGroups.get(item.category) ?? legacyExpenseRows).append(row);
@@ -992,6 +1019,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         const item = items[invalid];
         const missing = item.category ? item.description ? 'input[type="number"]' : '.expense-description' :
           '.company-expense-category-field select';
+        if (!row.classList.contains('managing')) row.querySelector('.claim-bar button:last-child').click();
         row.querySelector(missing).focus();
         saveStatus.textContent = 'กรุณาเลือกหมวด รายการย่อย และกรอกจำนวนเงินให้ครบในรายการที่ ' + (invalid + 1);
         return;
@@ -1030,7 +1058,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       editorData = data;
       if (company && data.expenseItems.length) {
         form.elements.bu.value = '';
-        expenseRowList().forEach((row,index)=>{row.recordIndex=index;});
+        expenseRowList().forEach((row,index)=>{row.recordIndex=index;row.refreshSummary();});
       }
       if (!company) {
         fromField.value = month + '-01';

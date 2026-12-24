@@ -1,4 +1,4 @@
-import {template,company,roles,monthLabel,money,thaiDate,totalCents} from './claim-data.mjs';
+import {breakdown,template,company,roles,monthLabel,money,thaiDate,totalCents} from './claim-data.mjs';
 
 // Use the browser's Thai shaping engine for both the preview and the single-page PDF.
 export function drawClaim(canvas,logo,form) {
@@ -122,17 +122,37 @@ export function drawClaim(canvas,logo,form) {
       text(a,xs[i+3],b?312:320,55,19,10,true);
       text(b,xs[i+3],330,55,19,10,true);
     });
+    const h=form.pricing?32:36;
     for (let i=0;i<11;i++) {
       const r=form.lines[i] ?? {};
       [r.no,thaiDate(r.date),r.description,r.quote,r.slip,r.tax,r.bill,r.note,r.cents==null?'':money(r.cents)]
-        .forEach((value,j)=>cell(j,354+i*36,36,value,null,j===8?'right':[2,7].includes(j)?'left':'center',j===1?11:12,j===8));
+        .forEach((value,j)=>cell(j,354+i*h,h,value,null,j===8?'right':[2,7].includes(j)?'left':'center',j===1?11:12,j===8));
     }
+    if (form.pricing) {
+      const b=breakdown(form);
+      const rate=key=>(form.pricing[key]??0)+'%';
+      const labels=['รวม','Management Fee '+rate('fee'),'ส่วนลด / Discount','มูลค่าก่อนภาษี','หัก ณ ที่จ่าย '+rate('withholding'),'ภาษีมูลค่าเพิ่ม '+rate('vat'),'ยอดสุทธิ / Net Total'];
+      ['subtotal','fee','discount','base','withholding','vat','net'].forEach((key,i)=>{
+        const y=706+18*i;
+        box(374,y,284,18,gray);
+        text(labels[i],374,y,284,18,11,true,'right');
+        cell(8,y,18,money(b[key]),gray,'right',11,true);
+      });
+      text('อัตราเฉพาะแถว (ค่าจัดการ / หัก ณ ที่จ่าย / VAT)',32,706,340,20,11,true);
+      form.lines.forEach((line,i)=>{
+        if (!line.rates) return;
+        const values=['fee','withholding','vat'].map(key=>(line.rates[key]??form.pricing[key]??0)+'%');
+        text('แถว '+(i+1)+'  '+values.join(' / '),32+i%2*169,727+17*Math.floor(i/2),169,17,10);
+      });
+    } else {
     box(32,750,626,36,gray);
     text('รวม',32,750,626,36,15,true,'right');
     cell(8,750,36,money(totalCents(form.lines)),gray,'right',14,true);
+    }
   }
-  text('หมายเหตุ',32,800,96,28,14,true,'left',blue);
-  notes.forEach((s,i)=>text((i+1)+')  '+s,120,800+28*i,642,28,13,false,'left'));
+  const noteY=form.pricing?835:800;
+  text('หมายเหตุ',32,noteY,96,28,14,true,'left',blue);
+  notes.forEach((s,i)=>text((i+1)+')  '+s,120,noteY+24*i,642,24,13,false,'left'));
   const keys=['requester','reviewer','approver'];
   roles.forEach((role,i)=>{
     const x=32+246*i;

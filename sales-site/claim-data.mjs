@@ -63,9 +63,19 @@ export function parseClaim(input, expected) {
       if (!Number.isSafeInteger(row.cents) || row.cents<0 || row.cents>1e10) return null;
       line.cents=row.cents;
     }
+    if (row.rates!=null) {
+      if (!input.pricing || row.cents==null || !(line.rates=parseRates(row.rates))) return null;
+    }
     form.lines.push(line);
   }
-  return totalCents(form.lines)===expected && expected<=1e10 ? form : null;
+  if (input.pricing!=null) {
+    if (input.type!=='purchase' || !(form.pricing=parseRates(input.pricing))) return null;
+    const discount=input.pricing.discount??0;
+    if (!Number.isSafeInteger(discount)||discount<0||discount>1e10) return null;
+    form.pricing.discount=discount;
+  }
+  const {base,net}=breakdown(form);
+  return base>=0 && net===expected && expected<=1e10 ? form : null;
 }
 
 export const claimTypes = {
@@ -81,7 +91,7 @@ export function template(type) {
       'ควรมีภาพโรงงาน/ออฟฟิส ป้ายชื่อบริษัท หรือภาพลูกค้า แนบไว้ในเอกสารแนบเบิก',
       'ควรส่งแผนการเดินทางให้ทราบล่วงหน้า เว้นแต่กรณีนัดเร่งด่วน'],
   };
-  return {heading:type==='purchase'?'แบบฟอร์มขออนุมัติซื้อสินค้าและบริการ':heading,department,address,notes};
+  return {heading,department,address,notes};
 }
 export const fuelColumns=['ลำดับ','วันที่','สถานที่ไป','วัตถุประสงค์ / ผลการติดต่อ','ขาไป','ขากลับ','รวม (กม.)','บาท/กม.','ทางด่วน (บาท)','จำนวนเงิน'];
 export const fuelFields={no:4,date:10,place:64,purpose:72};
@@ -92,3 +102,47 @@ export function fuelTotal(row) {
   return Math.round(distance*Math.round((row.rate??0)*100)/100)+Math.round((row.toll??0)*100);
 }
 export const monthLabel=value=>value?new Intl.DateTimeFormat('th-TH-u-ca-buddhist',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T00:00:00Z')):'';
+
+// Rates are percentages with up to two decimal places. Amounts are satang.
+export const rateLabels={fee:'Management Fee',withholding:'หัก ณ ที่จ่าย',vat:'ภาษีมูลค่าเพิ่ม'};
+export function breakdown({lines,pricing={}}) {
+  const subtotal=totalCents(lines);
+  const discount=pricing.discount ?? 0;
+  const percent=(base,rate)=>Math.round(base*Math.round((rate??0)*100)/10000);
+  const amounts=lines.map(l=>l.cents??0);
+  function calculate(key,bases) {
+    const grouped=new Map();
+    bases.forEach((base,i)=>{
+      const rate=lines[i].rates?.[key] ?? pricing[key] ?? 0;
+      grouped.set(rate,(grouped.get(rate)??0)+base);
+    });
+    return [...grouped].reduce((sum,[rate,base])=>sum+percent(base,rate),0);
+  }
+  const fee=calculate('fee',amounts);
+  const base=subtotal+fee-discount;
+  // Allocate rounded fees and discounts by cumulative share, preserving the exact total.
+  let cumulative=0,previous=0;
+  const bases=amounts.map((amount,i)=>{
+    cumulative+=amount*(10000+Math.round((lines[i].rates?.fee??pricing.fee??0)*100));
+    return cumulative;
+  });
+  const allocated=bases.map(share=>{
+    const next=cumulative?Math.round(base*(share/cumulative)):0;
+    const part=next-previous;
+    previous=next;
+    return part;
+  });
+  const withholding=calculate('withholding',allocated),vat=calculate('vat',allocated);
+  return {subtotal,fee,discount,base,withholding,vat,net:base+vat-withholding};
+}
+function parseRates(input) {
+  if (!input || typeof input!=='object' || Array.isArray(input)) return null;
+  const rates={};
+  for (const key of Object.keys(rateLabels)) {
+    if (!(key in input)) continue;
+    const value=input[key];
+    if (!Number.isFinite(value)||value<0||value>100||Math.round(value*100)/100!==value) return null;
+    rates[key]=value;
+  }
+  return rates;
+}
