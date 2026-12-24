@@ -86,7 +86,7 @@
     <div id="payment-modes" class="dashboard-actions" aria-label="ประเภทของยอดรายงาน" hidden>
       <button type="button" data-payment-mode="complete" aria-pressed="true" class="primary">ยอดที่ชำระครบ</button>
       <button type="button" data-payment-mode="received" aria-pressed="false">ยอดรายรับทั้งหมด</button>
-      <button type="button" id="payment-details">ตรวจ INV / RE</button>
+      <button type="button" id="payment-details">ตรวจยอดพัก INV / RE</button>
     </div>
     <p id="payment-basis" class="dashboard-caption" hidden></p>
     <div id="dashboardKpis" class="dashboard-kpis"></div>
@@ -614,15 +614,14 @@
         doc.cents == null ? 'รอตรวจ' : money(doc.cents / 100)]));
   }
 
-  function showPaymentJob(id) {
-    const job = paymentJobs.get(id);
+  function showPaymentJob(job) {
     if (!job) return;
     const fmt = value => value == null ? 'รอตรวจ' : money(value / 100);
     $('dashboardDetailTitle').textContent = job.number + ' · ' + job.customer;
     const invoices = paymentDocuments('ใบกำกับภาษี (INV)', job.invoices);
     const receipts = paymentDocuments('ใบเสร็จรับเงิน (RE)', job.receipts);
     $('dashboardDetailBody').innerHTML = '<p>เรียกเก็บ ' + fmt(job.billed) + ' · รับแล้ว ' + fmt(job.received) +
-      ' · เหลือรับ ' + fmt(job.remaining) + ' บาท ก่อน VAT</p><p>' + E(job.reason || 'รับครบ') + '</p>' +
+      ' · เหลือรับ ' + fmt(job.remaining) + ' บาท ก่อน VAT</p><p>' + E(job.reason || (job.archived ? 'ไม่พบในรายการพักยอดล่าสุด' : 'รับครบ')) + '</p>' +
       '<div class="payment-document-pair">' + (paymentDocumentSource === 'invoices' ?
         '<section>' + invoices + '</section><section>' + receipts + '</section>' :
         '<section>' + receipts + '</section><section>' + invoices + '</section>') + '</div>' +
@@ -637,37 +636,141 @@
       paymentMode = mode;
       updatePaymentMode();
     });
-    $('payment-details').onclick = () => {
-      $('dashboardDetailTitle').textContent = 'ตรวจยอดเรียกเก็บและรับเงิน';
-      $('dashboardReceiptsBack').hidden = true;
-      $('dashboardDetailExport').hidden = true;
-      $('dashboardDetailBody').innerHTML = '<label>ค้นหา QT / INV / RE หรือลูกค้า <input id="payment-job-search" type="search"></label><div id="payment-job-results"></div>';
-      const renderJobs = () => {
-        const query = searchKey($('payment-job-search').value);
-        const matched = [...paymentJobs.entries()].filter(([, job]) => !query ||
-          [job.number, job.customer, ...job.invoices.map(doc => doc.number), ...job.receipts.map(doc => doc.number),
-            ...job.billing.map(doc => doc.number)].some(value => searchKey(value).includes(query)));
-        $('payment-job-results').innerHTML = '<p>พบ ' + num(matched.length) + ' งาน · แสดงสูงสุด 30 งาน</p>' +
-          '<div class="scroll"><table><thead><tr><th>QT</th><th>ลูกค้า</th><th>สถานะ</th></tr></thead><tbody>' +
-          matched.slice(-30).reverse().map(([id, job]) => '<tr><td><button type="button" data-payment-job="' +
-            E(id) + '">' + E(job.number) + '</button></td><td>' + E(job.customer) +
-            '</td><td>' + E(job.reason || 'รับครบ') + '</td></tr>').join('') + '</tbody></table></div>';
-      };
-      $('payment-job-search').oninput = renderJobs;
-      renderJobs();
-      detailDialog.showModal();
-      parent.postMessage({type: 'crm-dashboard-detail', open: true}, '*');
-    };
-    $('dashboardDetailBody').addEventListener('click', event => {
-      const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
-      if (id) {
-        showPaymentJob(id);
-        $('dashboardDetailBody').insertAdjacentHTML('afterbegin','<button type="button" id="payment-back">กลับไปค้นหางาน</button>');
-        $('payment-back').onclick = () => {
-          detailDialog.close();
-          $('payment-details').click();
-        };
+    const body = $('dashboardDetailBody');
+    const cases = new Map([...paymentJobs, ...(DATA.unmatchedPayments ?? []).map(job => [job.id,job])]);
+    const notes = new Map();
+    const requests = new Map();
+    let serial = 0;
+    const state = {query:'', scope:'filtered', status:'held', page:0};
+    const fmt = value => value == null ? '—' : money(value / 100);
+    const documents = job => [...job.invoices,...job.receipts,...job.billing];
+    const statusOf = id => !notes.has(id) ? 'new' : notes.get(id).problem === 'resolved' ? 'resolved' : 'open';
+    const labels = {new:'ยังไม่แจ้ง',open:'แจ้งแล้ว',resolved:'ปิดปัญหาแล้ว'};
+    function request(issue) {
+      return new Promise((resolve,reject) => {
+        const requestId = ++serial;
+        const timer = setTimeout(() => {
+          requests.delete(requestId);
+          reject(Error('หมดเวลารอข้อมูล กรุณาเปิดรายการใหม่เพื่อตรวจสอบ'));
+        },60000);
+        requests.set(requestId, data => {
+          clearTimeout(timer);
+          if (data.error) return reject(Error(data.error));
+          for (const entry of data.entries) {
+            const id = entry.key.slice(2);
+            notes.set(id,entry);
+            // Keep an issue accessible after the next sync links an orphan to a job.
+            if (!cases.has(id)) cases.set(id,{number:entry.number,date:entry.date,archived:true,
+              customer:'ไม่พบในรายการพักยอดล่าสุด',invoices:[],receipts:[],billing:[]});
+          }
+          resolve();
+        });
+        parent.postMessage({type:'crm-hold-review',requestId,issue},'*');
+      });
+    }
+    window.addEventListener('message', event => {
+      if (event.source !== parent || event.data?.type !== 'crm-hold-result') return;
+      const id = event.data.requestId;
+      requests.get(id)?.(event.data);
+      requests.delete(id);
+    });
+    function scopedDocuments() {
+      const inv = paymentDocumentSource === 'invoices';
+      let rows = R.filter(row => !row[14] && (inv ? String(row[0]).startsWith('inv:') : !String(row[0]).includes(':')));
+      if (inv && invoiceStatus.value) rows = rows.filter(row => row[13] === invoiceStatus.value);
+      for (const field of multiFilterIds) {
+        const values = new Set(selectedValues(field));
+        if (values.size) rows = rows.filter(row => values.has(facetValue[field](row)));
       }
+      return new Set(filterReportSearch(rows).map(row => String(row[0])));
+    }
+    function openQueue() {
+      $('dashboardDetailTitle').textContent = 'ตรวจยอดพัก INV / RE';
+      $('dashboardReceiptsBack').hidden = $('dashboardDetailExport').hidden = true;
+      const inv = paymentDocumentSource === 'invoices';
+      const ids = scopedDocuments();
+      body.innerHTML = `<div class="hold-controls">
+        <label>ค้นหาเอกสาร ลูกค้า หรือปัญหา<input type="search" id="hold-query" placeholder="QT / BL / INV / RE"></label>
+        <label>ขอบเขต<select id="hold-scope"><option value="filtered">ตามตัวกรอง ${inv?'INV':'RE'} บนแดชบอร์ด</option>
+        <option value="all">ทุกงาน INV และ RE รวมเอกสารที่ไม่มีคู่</option></select></label>
+        <label>สถานะ<select id="hold-status"><option value="held">ยอดพักทั้งหมด</option><option value="new">ยังไม่แจ้ง</option>
+        <option value="open">แจ้งแล้ว</option><option value="resolved">ปิดปัญหาแล้ว</option></select></label></div>
+        <div id="hold-results" aria-live="polite">กำลังอ่านปัญหาที่บันทึกไว้…</div>`;
+      const results = $('hold-results');
+      function render() {
+        const terms = searchKey(state.query).split(/\s+/).filter(Boolean);
+        const matches = [...cases].filter(([id,job]) => {
+          if (state.status === 'held' ? !job.reason : statusOf(id) !== state.status || (!job.reason && !notes.has(id))) return false;
+          if (state.scope === 'filtered' && !(inv ? job.invoices : job.receipts).some(doc => ids.has((inv?'inv:':'')+doc.id))) return false;
+          const text = searchKey([job.number,job.customer,job.reason,notes.get(id)?.details,...documents(job).map(d=>d.number)].join(' '));
+          return terms.every(term=>text.includes(term));
+        }).sort((a,b)=>String(b[1].date).localeCompare(String(a[1].date)));
+        const pages = Math.max(1,Math.ceil(matches.length/25));
+        state.page = Math.min(state.page,pages-1);
+        results.innerHTML = `<p>พบ ${num(matches.length)} รายการ · ยอดก่อน VAT · การปิดปัญหาไม่มีผลต่อยอดขาย</p>` +
+          (matches.length ? `<div class="scroll"><table class="hold-table"><thead><tr><th>เอกสาร / วันที่</th><th>ลูกค้า</th><th>เรียกเก็บ</th><th>รับแล้ว</th><th>เหตุผลที่พักยอด</th><th>สถานะ</th></tr></thead><tbody>` +
+          matches.slice(state.page*25,state.page*25+25).map(([id,job]) => `<tr><td><button type="button" data-payment-job="${E(id)}">${E(job.number)}</button><br>${E(job.date)}</td>
+          <td>${E(job.customer)}<small>${E(documents(job).map(d=>d.number).filter(n=>n!==job.number).join(' · '))}</small></td>
+          <td>${fmt(job.billed)}</td><td>${fmt(job.received)}</td><td>${E(job.reason || (job.archived ? 'ตรวจเอกสารอีกครั้ง' : 'รับครบแล้ว'))}</td>
+          <td><button type="button" data-payment-job="${E(id)}" class="${notes.has(id)?'':'primary'}">${notes.has(id)?labels[statusOf(id)]:'ตรวจ / แจ้งปัญหา'}</button></td></tr>`).join('')+
+          `</tbody></table></div><div class="dashboard-actions"><button id="hold-prev" ${state.page?'':'disabled'}>ก่อนหน้า</button> หน้า ${state.page+1} / ${pages} <button id="hold-next" ${state.page+1<pages?'':'disabled'}>ถัดไป</button></div>` :
+          '<p>ไม่พบรายการ ลองเลือกทุกงาน INV และ RE เพื่อดูเอกสารที่ไม่มีคู่หรืออยู่นอกตัวกรอง</p>');
+        for (const [name,delta] of [['prev',-1],['next',1]]) {
+          const button = $('hold-'+name);
+          if (button) button.onclick = () => { state.page+=delta; render(); body.scrollTop=0; };
+        }
+      }
+      for (const field of ['query','scope','status']) {
+        const el = $('hold-'+field);
+        el.value = state[field];
+        el.oninput = () => { state[field]=el.value; state.page=0; render(); };
+      }
+      render();
+      body.scrollTop=0;
+    }
+    $('payment-details').onclick = async () => {
+      state.page=0; state.query=''; state.status='held'; state.scope='filtered';
+      $('dashboardDetailTitle').textContent='ตรวจยอดพัก INV / RE';
+      $('dashboardReceiptsBack').hidden = $('dashboardDetailExport').hidden = true;
+      body.innerHTML='<p role="status">กำลังอ่านปัญหาที่บันทึกไว้…</p>';
+      const loading=body.firstChild;
+      detailDialog.showModal();
+      parent.postMessage({type:'crm-dashboard-detail',open:true},'*');
+      try { await request(); if (loading.isConnected) openQueue(); }
+      catch(error) { loading.textContent=error.message+' · ปิดแล้วลองใหม่'; }
+    };
+    body.addEventListener('click', event => {
+      const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
+      const job = cases.get(id);
+      if (!job) return;
+      showPaymentJob(job);
+      body.scrollTop=0;
+      body.insertAdjacentHTML('afterbegin','<button type="button" id="payment-back">กลับไปรายการพักยอด</button>');
+      $('payment-back').onclick = openQueue;
+      if (!job.reason && !notes.has(id)) return;
+      body.insertAdjacentHTML('beforeend',`<div class="hold-edit"><label>รายละเอียดปัญหาสำหรับแอดมิน<textarea rows="3" maxlength="1000" id="hold-text" placeholder="เช่น ยังขาดใบเสร็จงวดสุดท้าย ระบุเลขเอกสารที่ต้องตรวจ"></textarea></label>
+        <div class="dashboard-actions"><button type="button" class="primary" id="hold-save">บันทึกและแจ้งปัญหา</button>
+        <button type="button" id="hold-close">ปิดปัญหา</button><span role="status" id="hold-message"></span></div>
+        <small>บันทึกลงกระดิ่งแจ้งเตือนของ CRM เท่านั้น การปิดปัญหาไม่เปลี่ยนสถานะการชำระเงิน</small></div>`);
+      const text=$('hold-text'),message=$('hold-message'),save=$('hold-save'),close=$('hold-close'),back=$('payment-back');
+      text.value=notes.get(id)?.details ?? '';
+      function updateStatus() {
+        close.hidden=statusOf(id)!=='open';
+        message.textContent=labels[statusOf(id)] + (notes.has(id)?' · '+new Date(notes.get(id).updatedAt).toLocaleString('th-TH'):'');
+      }
+      updateStatus();
+      async function record(problem) {
+        if (problem==='other' && !text.value.trim()) {message.textContent='กรุณากรอกรายละเอียดปัญหา';text.focus();return;}
+        save.disabled=close.disabled=text.disabled=back.disabled=true;
+        message.textContent='กำลังบันทึก…';
+        try {
+          await request({id,problem,details:text.value.trim(),date:job.date,number:job.number});
+          updateStatus();
+        } catch(error) {message.textContent=error.message;}
+        finally {save.disabled=close.disabled=text.disabled=back.disabled=false;}
+      }
+      save.onclick=()=>record('other');
+      close.onclick=()=>record('resolved');
     });
     detailDialog.addEventListener('close', () => { $('dashboardDetailExport').hidden = false; });
   }

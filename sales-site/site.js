@@ -993,6 +993,25 @@ $('refresh').onclick = async () => {
 };
 window.addEventListener('message', async event => {
   if (event.source !== frame.contentWindow || !session) return;
+  if (selectedView === 'dashboard' && event.data?.type === 'crm-hold-review') {
+    const epoch = loginEpoch;
+    const {requestId, issue} = event.data;
+    const send = payload => {
+      if (epoch === loginEpoch && event.source === frame.contentWindow)
+        event.source.postMessage({type:'crm-hold-result',requestId,...payload}, '*');
+    };
+    try {
+      if (issue) {
+        const {decision} = await json(await reportRequest('save-commission-decision','POST',undefined,{paymentIssue:issue}));
+        if (epoch === loginEpoch) notifications.record(decision);
+        send({entries:[decision]});
+      } else {
+        const entries = (await getCommissionDecisions()).filter(item => item.key.startsWith('H:'));
+        send({entries});
+      }
+    } catch (error) { send({error:error.message}); }
+    return;
+  }
   if (selectedView === 'dashboard' && event.data?.type === 'crm-dashboard-height') {
     const {height} = event.data;
     if (Number.isInteger(height) && height > 0 && height <= 50000) {

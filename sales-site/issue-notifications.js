@@ -1,6 +1,7 @@
 import {commissionProblemText, commissionProblems} from './commission-problems.mjs';
 
 function savedIssue(entry) {
+  if (entry?.key?.startsWith('H:')) return {entry,number:entry.number,date:entry.date,model:'ตรวจยอดพัก INV / RE'};
   if (!entry?.key?.startsWith('R:') || !Object.hasOwn(commissionProblems, entry.problem)) return null;
   try {
     const [, , number, date, model] = JSON.parse(entry.key.slice(2));
@@ -39,7 +40,7 @@ export function createIssueNotifications(readDecisions) {
       const heading = document.createElement('strong');
       heading.textContent = [number, model].filter(Boolean).join(' · ');
       const detail = document.createElement('p');
-      detail.textContent = commissionProblemText(entry);
+      detail.textContent = entry.key.startsWith('H:') ? entry.details : commissionProblemText(entry);
       const documentDate = document.createElement('small');
       documentDate.textContent = date ? 'วันที่เอกสาร ' + date : '';
       item.append(heading, detail, documentDate);

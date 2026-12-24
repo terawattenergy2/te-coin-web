@@ -1,3 +1,4 @@
+import {paymentIssue} from './payment-review.mjs';
 import {crmDate, crmDocument, newestFirst} from './crm-period.mjs';
 import {defaultCommissionExclusions, parseCommissionExclusions} from '../sales-site/commission-exclusions.mjs';
 import {randomUUID} from 'node:crypto';
@@ -567,7 +568,14 @@ export async function handler(req,res){
     return reply(200, {decisions});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const {key, group, level, reference, choice, pricingContext, problem, details, noCommission, voucherCents} = await body(req) ?? {};
+   const payload = await body(req) ?? {};
+   if (payload.paymentIssue) {
+    const decision = paymentIssue(payload.paymentIssue, user.id);
+    if (!decision) return reply(400, {message:'ตรวจสอบเอกสารและรายละเอียดปัญหา'});
+    await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(decision.key).digest('hex'), decision);
+    return reply(200,{decision});
+   }
+   const {key, group, level, reference, choice, pricingContext, problem, details, noCommission, voucherCents} = payload;
    const confirmsCost = choice !== undefined;
    const resetsCost = choice === null;
    const recordsProblem = problem !== undefined;

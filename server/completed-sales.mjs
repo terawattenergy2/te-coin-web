@@ -1,3 +1,4 @@
+import {unmatchedPayments} from './payment-review.mjs';
 import {allocate, classify, depositPattern, flowDocumentTotal, receiptNetBeforeVat, shippingPattern} from './sales-review-data.mjs';
 
 const cents = value => value == null || value === '' || !Number.isFinite(Number(value))
@@ -98,6 +99,7 @@ export function dashboardPaymentData(saved, invoiceReport) {
   }
   return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows, ...invoice.rows],
     completedGross: [...completedGross, ...invoice.gross], invoiceJobReferences: invoice.references,
+    unmatchedPayments: unmatchedPayments(completedSales?.jobs ?? [],invoiceReport?.receiptTotals ?? [],receipts.receiptTotals),
     profitInvoiceTotals: invoiceReport?.receiptTotals,
     completedSales: completedSales ? {jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
     meta: {...saved.meta, source: 'completed'}};
