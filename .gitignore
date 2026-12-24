@@ -33,4 +33,5 @@ yarn-error.log*
 /.env.flowaccount.before-production
 
 /server/sales-review-paid-receipts-private.html
+/server/sales-review-paid-receipts-2026-private.html
 /server/sales-review-receipts-private.html

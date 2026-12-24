@@ -138,7 +138,7 @@ export function createSaleSuccess(request, canonicalSeller, readCache, showRecei
   const receiptBasis = $('success-basis').textContent;
 
   function render() {
-    const invalidRange = Boolean(from.value && to.value && from.value > to.value);
+    const invalidRange = from.validity.rangeUnderflow || to.validity.rangeUnderflow || Boolean(from.value && to.value && from.value > to.value);
     $('success-date-error').hidden = !invalidRange;
     for (const field of [from, to]) field.setAttribute('aria-invalid', String(invalidRange));
     const inRange = date => !invalidRange && matchesDateRange(date, from.value, to.value);

@@ -1,7 +1,7 @@
 import {containsFullMonth, matchesDateRange} from './date-range.mjs';
 export const importFields = ['cif', 'duty', 'excise', 'vat', 'operations'];
 export const inputFields = ['base', 'commission', 'bu', 'salary', ...importFields];
-export const validMonth = month => typeof month === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
+export const validMonth = month => typeof month === 'string' && month >= '2026-01' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 
 export function quarterMonths(month) {
   const [year, end] = month.split('-').map(Number);

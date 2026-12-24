@@ -7,7 +7,13 @@ import unicodedata
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
-docs = json.load(sys.stdin)
+def in_period(doc):
+ try:
+  return datetime.strptime(str(doc.get('publishedOn') or doc.get('documentDate') or '')[:10], '%Y-%m-%d') >= datetime(2026, 1, 1)
+ except ValueError:
+  return False
+
+docs = [doc for doc in json.load(sys.stdin) if in_period(doc)]
 def classify(name):
  s=unicodedata.normalize('NFC',name).strip().lower();s=re.sub(r'\s+',' ',s)
  sig=bool(re.search(r'sigenergy|sigen|ซิกเอน|ซิเจน',s))

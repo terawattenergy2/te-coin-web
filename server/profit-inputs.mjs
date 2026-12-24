@@ -1,3 +1,4 @@
+import {crmDocument} from './crm-period.mjs';
 import {calculateImportEntry, calculateImportProduct, importProductUnits, parseExpenseItems} from '../sales-site/company-expenses.mjs';
 import {inputFields, validMonth} from '../sales-site/profit-calculation.mjs';
 
@@ -64,7 +65,7 @@ export async function resolveProfitExpenses(flow, month, numbers) {
     const result = await flow('expenses?' + query);
     const list = result.data?.list;
     if (result.status === false || !Array.isArray(list)) throw Error('อ่านเอกสารค่าใช้จ่ายไม่สำเร็จ');
-    const matches = list.filter(row => row.documentSerial?.toUpperCase() === number);
+    const matches = list.filter(row => crmDocument(row) && row.documentSerial?.toUpperCase() === number);
     const doc = matches.length === 1 ? matches[0] : null;
     const paid = doc?.payments?.collected;
     const date = String(doc?.payments?.paymentDate ?? '').slice(0, 10);

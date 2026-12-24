@@ -1,3 +1,4 @@
+import {crmDate, crmDocument, newestFirst} from './crm-period.mjs';
 import {defaultCommissionExclusions, parseCommissionExclusions} from '../sales-site/commission-exclusions.mjs';
 import {randomUUID} from 'node:crypto';
 import {payrollSellerId} from '../sales-site/profit-sellers.mjs';
@@ -76,6 +77,7 @@ async function flow(path){
  if (r.status === 429) checkFlowRateLimit(r);
  if(!r.ok)throw Error(`FlowAccount HTTP ${r.status}${r.status===401?' — Token หมดอายุ ให้เปลี่ยน Token ฝั่งเซิร์ฟเวอร์':''}`);return r.json();
 }
+const crmList = newestFirst(flow);
 let profitExpensesPending;
 let profitExpensesCache;
 let invoiceReport;
@@ -84,10 +86,10 @@ async function invoiceData(refresh = false) {
  if (!refresh && invoiceReport && Date.now() - Date.parse(invoiceReport.meta.loadedAt) < 300000) return invoiceReport;
  if (!invoicePending) {
   invoicePending = (async () => {
-   const stored = hosted && !refresh ? await hostedReview.data('tax-invoices') : null;
+   const stored = hosted && !refresh ? await hostedReview.data('tax-invoices-2026') : null;
    if (stored) return JSON.parse(stored);
-   const data = await loadInvoiceReview(flow);
-   if (hosted) await hostedReview.saveSnapshot('tax-invoices', data);
+   const data = await loadInvoiceReview(crmList);
+   if (hosted) await hostedReview.saveSnapshot('tax-invoices-2026', data);
    return data;
   })().then(data => (invoiceReport = data)).finally(() => { invoicePending = undefined; });
  }
@@ -99,11 +101,11 @@ async function saleSuccessData(refresh = false) {
  if (!refresh && saleSuccessCache && Date.now() - Date.parse(saleSuccessCache.loadedAt) < 300000) return saleSuccessCache;
  if (!saleSuccessPending) {
   saleSuccessPending = (async () => {
-   const stored = hosted && !refresh ? await hostedReview.data('sale-success-v1') : null;
+   const stored = hosted && !refresh ? await hostedReview.data('sale-success-2026-v1') : null;
    if (stored) return JSON.parse(stored);
    const snapshot = hosted ? JSON.parse(await hostedReview.data()) : null;
-   const data = await loadSaleSuccess(flow, snapshot?.meta.receiptNetVersion === 1 ? snapshot.receiptTotals : [], {trace: true});
-   if (hosted) await hostedReview.saveSnapshot('sale-success-v1', data);
+   const data = await loadSaleSuccess(crmList, snapshot?.meta.receiptNetVersion === 1 ? snapshot.receiptTotals : [], {trace: true});
+   if (hosted) await hostedReview.saveSnapshot('sale-success-2026-v1', data);
    return data;
   })().then(data => (saleSuccessCache = data)).finally(() => { saleSuccessPending = undefined; });
  }
@@ -117,26 +119,26 @@ async function profitExpenseData() {
    const fresh = data => Date.now() - Date.parse(data?.loadedAt) < 300000;
    if (!profitExpensesPending && !fresh(profitExpensesCache)) {
     profitExpensesPending = (async () => {
-     const name = 'profit-expenses-no-payroll-v2';
+     const name = 'profit-expenses-no-payroll-2026-v2';
      if (hosted) {
       const snapshot = await hostedReview.data(name).then(raw => raw && JSON.parse(raw)).catch(() => null);
       if (snapshot?.months && fresh(snapshot)) return snapshot;
      }
-     const data = await readProfitExpenses(flow, {includePayroll:false});
+     const data = await readProfitExpenses(crmList, {includePayroll:false});
      if (hosted) await hostedReview.saveSnapshot(name, data).catch(() => {});
      return data;
     })().then(data => (profitExpensesCache = data)).finally(() => { profitExpensesPending = undefined; });
    }
    return profitExpensesPending ? await profitExpensesPending : profitExpensesCache;
 }
-const reportPath = config.FLOWACCOUNT_SALES_REVIEW_PATH || new URL('./sales-review-paid-receipts-private.html', import.meta.url);
+const reportPath = config.FLOWACCOUNT_SALES_REVIEW_PATH || new URL('./sales-review-paid-receipts-2026-private.html', import.meta.url);
 const hostedReview = createHostedReview({
- flow, url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source,
+ flow: crmList, url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source,
 });
 const productGroups = createProductGroupStore({url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source});
 const sellerGroups = createSellerGroupStore({url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source});
 const reviewSync = createReviewSync({
- flow, path: reportPath, enabled: environment === 'v1' && Boolean(source),
+ flow: crmList, path: reportPath, enabled: environment === 'v1' && Boolean(source),
 });
 
 async function fetchSalesPage(path, page, pageSize) {
@@ -492,7 +494,7 @@ export async function handler(req,res){
    if (req.method === 'GET') {
     const keys = await hostedReview.listSnapshots(folder, pattern);
     const entries = await Promise.all(keys.map(async key => JSON.parse(await hostedReview.data(folder + '/' + key))));
-    return reply(200, {entries: entries.filter(Boolean)});
+    return reply(200, {entries: entries.filter(entry => crmDate(entry?.date))});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    const input = await body(req);
@@ -503,7 +505,7 @@ export async function handler(req,res){
      return reply(400, {message: 'กรุณาระบุเลข INV'});
     const key = folder + '/' + id;
     const record = JSON.parse(await hostedReview.data(key));
-    if (!record) return reply(404, {message: 'ไม่พบรายการบัญชี'});
+    if (!crmDate(record?.date)) return reply(404, {message: 'ไม่พบรายการบัญชี'});
     const invoices = await invoiceData();
     const invoice = invoices.receiptTotals.find(row => row[1] === serial);
     if (!invoice) return reply(404, {message: 'ไม่พบ INV ที่ยังมีผลในข้อมูล FlowAccount'});
@@ -515,7 +517,7 @@ export async function handler(req,res){
    const customer = String(input.customer ?? '').trim();
    const product = String(input.product ?? '').trim();
    const amount = Number(input.amount);
-   if (!validPriceDate(date) || !customer || customer.length > 250 || !product || product.length > 400 ||
+   if (!crmDate(date) || !customer || customer.length > 250 || !product || product.length > 400 ||
        input.amount === '' || !Number.isFinite(amount) || amount <= 0 || amount > 1e9)
     return reply(400, {message: 'กรุณาระบุวันที่ ลูกค้า สินค้า และยอดก่อน VAT ให้ครบ'});
    const satang = Math.round(amount * 100);
@@ -549,7 +551,7 @@ export async function handler(req,res){
    if (!/^\d{1,20}$/.test(id) || !['receipts', 'invoices'].includes(source)) return reply(400, {message: 'เอกสารไม่ถูกต้อง'});
    const models = u.searchParams.getAll('model').map(model => model.trim()).filter(Boolean);
    if (models.length > 2 || models.some(model => model.length > 300)) return reply(400, {message:'ชื่อสินค้าไม่ถูกต้อง'});
-   return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id, models)});
+   return reply(200, {quotes: await findCommissionQuotes(flow, fetchSalesDocument, source, id, models, crmDocument)});
   }
   if (route === '/sales-review/commission-decisions') {
    // Keep prior confirmations available for audit while this review round starts empty.
@@ -560,7 +562,7 @@ export async function handler(req,res){
     for (let i = 0; i < keys.length; i += 12) {
      const batch = await Promise.all(keys.slice(i, i + 12).map(async key =>
       JSON.parse(await hostedReview.data(folder + '/' + key))));
-     decisions.push(...batch.filter(Boolean));
+     decisions.push(...batch.filter(item => crmDate(item?.updatedAt)));
     }
     return reply(200, {decisions});
    }
@@ -649,7 +651,7 @@ export async function handler(req,res){
     return reply(200, {commissionExclusions});
    }
    const rule = parseCommissionRule(input);
-   if (!rule) return reply(400, {message: 'กรุณาตรวจวันที่และเปอร์เซ็นต์ค่าคอมมิชชัน'});
+   if (!rule || !crmDate(rule.effectiveFrom) || (rule.specialFrom && !crmDate(rule.specialFrom))) return reply(400, {message: 'กรุณาตรวจวันที่และเปอร์เซ็นต์ค่าคอมมิชชัน'});
    await hostedReview.saveSnapshot('commission-rules/' + rule.effectiveFrom,
     {...rule, updatedAt: new Date().toISOString(), updatedBy: user.id});
    return reply(200, {rule});
@@ -677,7 +679,7 @@ export async function handler(req,res){
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
    const catalog = parseProfitCatalog(await body(req, 1500000));
-   if (!catalog) return reply(400, {message: 'ไฟล์ราคาไม่ถูกต้อง'});
+   if (!catalog || !crmDate(catalog.effectiveFrom) || catalog.priceSchedule?.some(row => !crmDate(row.from))) return reply(400, {message: 'ไฟล์ราคาไม่ถูกต้อง'});
    await hostedReview.saveSnapshot('profit-catalog', catalog);
    return reply(200, {catalog});
   }
@@ -801,6 +803,7 @@ export async function handler(req,res){
    const id = u.searchParams.get('id') || '';
    if (!/^\d{1,20}$/.test(id)) return reply(400, {message: 'รหัสใบเสร็จไม่ถูกต้อง'});
    const receipt = await fetchSalesDocument('receipts/' + id, id);
+   if (!crmDocument(receipt)) return reply(404, {message:'ไม่พบใบเสร็จตั้งแต่ปี 2026'});
    if (String(receipt.status) !== '5' || String(receipt.statusString).toLowerCase() !== 'paid') {
     return reply(404, {message: 'ไม่พบใบเสร็จที่ชำระครบ'});
    }
@@ -822,7 +825,7 @@ export async function handler(req,res){
      const [number] = numbers;
      const query = new URLSearchParams({searchString:number, currentPage:'1', pageSize:'20'});
      const result = await flow('quotations?' + query);
-     const matches = documents(result).filter(document => String(document.documentSerial).toUpperCase() === number &&
+     const matches = documents(result).filter(crmDocument).filter(document => String(document.documentSerial).toUpperCase() === number &&
       receipt.contactId != null && String(document.contactId) === String(receipt.contactId) &&
       !/void|cancel|draft/i.test(String(document.statusString ?? '')));
      if (matches.length === 1) {
@@ -843,7 +846,7 @@ export async function handler(req,res){
        for (const id of auditedInvoiceIds) if (/^\d+$/.test(id)) invoiceIds.add(id);
        if (number === 'QT2026100031') invoiceIds.add('98747912');
        const invoiceResults = await Promise.allSettled([...invoiceIds].map(id => fetchSalesDocument('tax-invoices/' + id, id)));
-       const invoices = invoiceResults.flatMap(result => result.status === 'fulfilled' &&
+       const invoices = invoiceResults.flatMap(result => result.status === 'fulfilled' && crmDocument(result.value) &&
         String(result.value.contactId) === String(receipt.contactId) &&
         (invoiceIds.has(String(result.value.documentId ?? result.value.recordId))) &&
         !/void|cancel|draft/i.test(String(result.value.statusString ?? '')) &&
@@ -872,7 +875,7 @@ export async function handler(req,res){
    for (const {type, refId, number} of sources.values()) {
     try {
      const invoice = await fetchSalesDocument(referenceTypes[type] + '/' + refId, refId);
-     addInvoice(invoice, number || refId);
+     if (crmDocument(invoice)) addInvoice(invoice, number || refId);
     } catch (error) {
      if (error.retryAfter) throw error;
      missing.push(number || refId);
@@ -885,7 +888,7 @@ export async function handler(req,res){
     for (const number of [...numbers].filter(number => !seen.has(number)).slice(0, 10)) {
      const query = new URLSearchParams({searchString:number, currentPage:'1', pageSize:'20'});
      const response = await flow('tax-invoices?' + query);
-     const matches = documents(response).filter(invoice => String(invoice.documentSerial).toUpperCase() === number &&
+     const matches = documents(response).filter(crmDocument).filter(invoice => String(invoice.documentSerial).toUpperCase() === number &&
       receipt.contactId != null && String(invoice.contactId) === String(receipt.contactId));
      if (matches.length === 1) addInvoice(matches[0], number);
      else missing.push(number);
@@ -897,6 +900,7 @@ export async function handler(req,res){
    const id = u.searchParams.get('id') || '';
    if (!/^\d{1,20}$/.test(id)) return reply(400, {message: 'รหัสใบเสร็จไม่ถูกต้อง'});
    const receipt = await fetchSalesDocument('receipts/' + id, id);
+   if (!crmDocument(receipt)) return reply(404, {message:'ไม่พบใบเสร็จตั้งแต่ปี 2026'});
    const deposits = (receipt.items || []).filter(item => /มัดจำ|deposit|ชำระล่วงหน้า|เงินล่วงหน้า/i.test(item.name || ''));
    if (!deposits.length || String(receipt.status) !== '5' || String(receipt.statusString).toLowerCase() !== 'paid') {
     return reply(404, {message: 'ไม่พบใบเสร็จมัดจำที่ชำระครบ'});
@@ -907,7 +911,7 @@ export async function handler(req,res){
     const query = new URLSearchParams({searchString: number, currentPage: '1', pageSize: '20'});
     const result = await flow('quotations?' + query);
     if (result.status === false) throw Error('ค้นหาใบเสนอราคาใน FlowAccount ไม่สำเร็จ');
-    const matches = documents(result).filter(doc => String(doc.documentSerial).toUpperCase() === number &&
+    const matches = documents(result).filter(crmDocument).filter(doc => String(doc.documentSerial).toUpperCase() === number &&
       doc.contactId != null && receipt.contactId != null && String(doc.contactId) === String(receipt.contactId));
     const quote = matches.length === 1 ? matches[0] : null;
     return {number, products: [...new Set((quote?.items || []).map(item => String(item.name || '').trim()).filter(Boolean))]};

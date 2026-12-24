@@ -51,7 +51,7 @@ export default async function handler(req, res) {
   }
   if (route === 'profit-inputs' || route === 'save-profit-inputs') {
     const month = url.searchParams.get('id') ?? '';
-    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({message: 'เดือนที่เลือกไม่ถูกต้อง'});
+    if (month < "2026-01" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({message: 'เดือนที่เลือกไม่ถูกต้อง'});
     source.searchParams.set('month', month);
   }
   if (route === 'sale-success' && url.searchParams.get('refresh') === '1') source.searchParams.set('refresh', '1');

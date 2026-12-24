@@ -1,3 +1,4 @@
+import {crmDocument, crmDate} from './crm-period.mjs';
 import {defaultPriceSchedule, validPriceDate} from '../sales-site/price-schedule.mjs';
 import {buSigSellers, payrollSellerId} from '../sales-site/profit-sellers.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -121,6 +122,7 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
   const months = {};
   const payrollAudit = {};
   let expected;
+  let documentsChecked = 0;
   for (let page = 1; page <= 100; page++) {
     if (page > 1) await delay(300);
     let result;
@@ -140,6 +142,8 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
       const id = String(doc.documentId ?? doc.recordId ?? '');
       if (!id || seen.has(id)) throw Error('พบเอกสารค่าใช้จ่ายซ้ำหรือไม่มีรหัส');
       seen.add(id);
+      if (!crmDocument(doc)) continue;
+      documentsChecked++;
       const paymentDate = String(doc.payments?.paymentDate ?? '').slice(0, 10);
       const salaryDate = validPriceDate(paymentDate) ? paymentDate : String(doc.publishedOn ?? '').slice(0, 10);
       const items = doc.items ?? [];
@@ -160,11 +164,11 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
             return wageWords.test(text) || payrollWords.test(text);
           }).map(item => [item.nameLocal,item.debitNameLocal,item.creditNameLocal,item.description].filter(Boolean).join(' · '))].filter(Boolean),
           documentCents:doc.grandTotal != null && Number.isFinite(Number(doc.grandTotal)) ? Math.round(Number(doc.grandTotal) * 100) : null,
-          matched: Boolean(paid && salary.length && validPriceDate(salaryDate)),
+          matched: Boolean(paid && salary.length && crmDate(salaryDate)),
           reason: !paid ? 'ยังไม่อยู่ในสถานะจ่ายแล้ว' : !salary.length ? 'มีคำเกี่ยวกับค่าจ้าง แต่รายการไม่เข้าหลักเกณฑ์บัญชีเงินเดือน' :
             !validPriceDate(salaryDate) ? 'API ไม่มีวันที่ที่ใช้ได้' : '',
         };
-        for (const month of new Set([documentDate, paymentDate].filter(validPriceDate).map(date => date.slice(0, 7)))) {
+        for (const month of new Set([documentDate, paymentDate].filter(crmDate).map(date => date.slice(0, 7)))) {
           (payrollAudit[month] ??= []).push(candidate);
         }
       }
@@ -185,7 +189,7 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
         return lines.reduce((sum, item) => sum + Math.round(Number(item.total) * 100), 0);
       };
       const number = doc.documentSerial;
-      if (includePayroll && salary.length && validPriceDate(salaryDate)) {
+      if (includePayroll && salary.length && crmDate(salaryDate)) {
         const bySeller = new Map();
         for (const item of salary) {
           const sellerId = payrollSellerId(doc.contactName, item.description);
@@ -200,11 +204,11 @@ export async function readProfitExpenses(flow, {includePayroll = true} = {}) {
           dateSource: validPriceDate(paymentDate) ? 'payment' : 'document', cents: amount(salary),
           allocations: [...bySeller].map(([sellerId, lines]) => ({sellerId, recipient:recipientName(sellerId), cents:amount(lines)}))});
       }
-      if (sig.length && validPriceDate(paymentDate)) {
+      if (sig.length && crmDate(paymentDate)) {
         monthOf(paymentDate).expenses.push({number, date:paymentDate, cents:amount(sig)});
       }
     }
-    if (seen.size === total) return {months, ...(includePayroll ? {payrollAudit} : {}), documentsChecked:seen.size, loadedAt: new Date().toISOString()};
+    if (seen.size === total || (result.pastStart && seen.size === page * 200 && seen.size < total)) return {months, ...(includePayroll ? {payrollAudit} : {}), documentsChecked, loadedAt: new Date().toISOString()};
     if (!list.length) break;
   }
   throw Error('จำนวนเอกสารค่าใช้จ่ายไม่ตรงกับ FlowAccount');

@@ -5,10 +5,10 @@ const idOf = doc => String(doc.documentId ?? doc.recordId ?? '');
 const active = doc => !/void|cancel|draft/i.test(doc.statusString ?? '') &&
   ![doc.isDelete, doc.isCancelled, doc.isDeleted].some(flag => /^(true|1)$/i.test(String(flag)));
 
-export async function findCommissionQuotes(flow, fetchDoc, source, id, models = []) {
+export async function findCommissionQuotes(flow, fetchDoc, source, id, models = [], inPeriod = () => true) {
   const endpoint = source === 'invoices' ? 'tax-invoices' : 'receipts';
   const root = await fetchDoc(endpoint + '/' + id, id);
-  if (!active(root) || !root.contactId) return [];
+  if (!inPeriod(root) || !active(root) || !root.contactId) return [];
   const contact = String(root.contactId);
   const modelKeys = new Set(models.map(commissionProductKey));
   const scoped = modelKeys.size > 0;
@@ -22,7 +22,7 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id, models = 
     seen.add(type + ':' + ref);
     if (seen.size > (scoped ? 120 : 30)) throw Error('เอกสารอ้างอิงจำนวนมาก กรุณาลองตรวจทีละเอกสาร');
     const doc = await fetchDoc(type + '/' + ref, ref);
-    if (!active(doc) || String(doc.contactId) !== contact) return;
+    if (!inPeriod(doc) || !active(doc) || String(doc.contactId) !== contact) return;
     if (scoped && (type === 'tax-invoices' || type === 'quotations') &&
         (doc.items ?? []).some(item => item.name?.trim()) && !(doc.items ?? []).some(productMatches)) return;
     queue.push([type, doc, depth, type === 'tax-invoices' ? doc : invoice]);
@@ -58,7 +58,7 @@ export async function findCommissionQuotes(flow, fetchDoc, source, id, models = 
       const target = number.startsWith('QT') ? 'quotations' : number.startsWith('INV') ? 'tax-invoices' : 'billing-notes';
       const result = await flow(target + '?' + new URLSearchParams({searchString:number,currentPage:'1',pageSize:'20'}));
       if (result.status === false || !Array.isArray(result.data?.list)) throw Error('ค้นหาเอกสารใน FlowAccount ไม่สำเร็จ');
-      const exact = result.data.list.filter(row => row.documentSerial === number && active(row) && String(row.contactId) === contact);
+      const exact = result.data.list.filter(row => inPeriod(row) && row.documentSerial === number && active(row) && String(row.contactId) === contact);
       if (exact.length === 1) await add(target, idOf(exact[0]), depth + 1, invoice);
     }
   }

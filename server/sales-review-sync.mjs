@@ -1,3 +1,4 @@
+import {crmDocument} from './crm-period.mjs';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,7 @@ async function fetchReviewReceipts(flow, interval, endpoint = 'receipts') {
       receipts.set(id, { ...receipt, documentId: id });
     }
     if (receipts.size > expected) throw new Error('จำนวนใบเสร็จรับเงินไม่ตรงกับ FlowAccount');
-    if (receipts.size === expected) return [...receipts.values()];
+    if (receipts.size === expected || (response.pastStart && receipts.size === page * pageSize)) return [...receipts.values()].filter(crmDocument);
     if (!data.list.length) break;
     await delay(interval);
   }
@@ -80,7 +81,7 @@ async function findReportDocuments(flow, path, keys, keyOf, matches) {
             !Number.isSafeInteger(count) || count < 0 || !Array.isArray(result.data?.list)) {
           throw Error('เอกสารอ้างอิงจาก FlowAccount ไม่ครบ');
         }
-        return {count, rows: result.data.list};
+        return {count, rows: result.data.list, pastStart: result.pastStart};
       } catch (error) {
         if (!error.retryAfter || error.retryAfter > 75 || attempt >= 1) throw error;
         await delay(error.retryAfter * 1000 + 250);
@@ -89,9 +90,12 @@ async function findReportDocuments(flow, path, keys, keyOf, matches) {
   }
   const first = await pageAt(1);
   const pages = Math.ceil(first.count / pageSize);
-  function add({count, rows}) {
+  let finished = false;
+  function add({count, rows, pastStart}) {
+    finished ||= pastStart;
     if (count !== first.count) throw Error('เอกสารอ้างอิงเปลี่ยนระหว่างดึงข้อมูล กรุณาลองใหม่');
     for (const document of rows) {
+      if (!crmDocument(document)) continue;
       const key = keyOf(document);
       if (matches ? !matches(document) : !keys.has(key)) continue;
       if (found.has(key)) duplicates.add(key);
@@ -99,7 +103,7 @@ async function findReportDocuments(flow, path, keys, keyOf, matches) {
     }
   }
   add(first);
-  for (let page = 2; page <= pages && (matches || found.size < keys.size); page += 6) {
+  for (let page = 2; !finished && page <= pages && (matches || found.size < keys.size); page += 6) {
     const batch = Array.from({length: Math.min(6, pages - page + 1)}, async (_, offset) => {
       if (offset) await delay(offset * 750);
       return pageAt(page + offset);

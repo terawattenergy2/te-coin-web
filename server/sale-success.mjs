@@ -1,3 +1,4 @@
+import {crmDocument, crmDate} from './crm-period.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {saleDocumentTypes, traceSaleDocuments} from './sale-document-trace.mjs';
 
@@ -61,12 +62,18 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
           docs.set(id, row);
         }
       }
+      if (pages.some(result => result.pastStart)) {
+        if (docs.size !== Math.min(expected, page * pageSize)) throw new DocumentListChanged(endpoint);
+        break;
+      }
       const remaining = Math.ceil(expected / pageSize) - page;
       pages = await Promise.all(Array.from({length: Math.min(4, remaining)}, (_, index) =>
         loadPage(endpoint, page + index + 1)));
       page += pages.length;
     }
-    if (docs.size !== expected) throw new DocumentListChanged(endpoint);
+    if (!pages.length && docs.size !== expected) throw new DocumentListChanged(endpoint);
+    // Validate pagination against the upstream total before dropping older documents.
+    for (const [id, doc] of docs) if (!crmDocument(doc)) docs.delete(id);
     return docs;
   }
 
@@ -112,7 +119,7 @@ export async function loadSaleSuccess(flow, receiptTotals = [], {trace = false} 
     idsByNumber.set(number, idsByNumber.has(number) ? null : id);
   }
   const receiptsByQuote = new Map();
-  for (const [receiptId, receiptNumber, , , , , , net, numbers = [], ids = [], invoiceLinks = []] of receiptTotals) {
+  for (const [receiptId, receiptNumber, , , , , , net, numbers = [], ids = [], invoiceLinks = []] of receiptTotals.filter(row => crmDate(row[2]))) {
     if (!Number.isFinite(net)) continue;
     const candidates = new Set([...ids, ...numbers.map(number => idsByNumber.get(number))]
       .filter(id => quotes.has(id)));

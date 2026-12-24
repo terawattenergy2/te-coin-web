@@ -82,7 +82,7 @@
  <div id="invoice-reconciliation-entries"></div>
  <details><summary>เพิ่มบรรทัดบัญชีที่ยังจับคู่ไม่ได้</summary>
   <form id="invoice-reconciliation-add">
-   <label>วันที่<input name="date" type="date" required></label>
+   <label>วันที่<input name="date" type="date" required min="2026-01-01"></label>
    <label>ลูกค้า<input name="customer" maxlength="250" required></label>
    <label>สินค้า<input name="product" maxlength="400" required></label>
    <label>ยอดก่อน VAT<input name="amount" type="number" min="0.01" step="0.01" required></label>
@@ -112,15 +112,15 @@
   <fieldset class="profit-filter-period">
    <legend>ช่วงยอดขาย</legend>
    <div class="profit-date-pair">
-    <label>ตั้งแต่<input type="date" id="profit-from" min="2000-01-01" max="2099-12-31" required></label>
-    <label>ถึง<input type="date" id="profit-to" min="2000-01-01" max="2099-12-31" required></label>
+    <label>ตั้งแต่<input type="date" id="profit-from" min="2026-01-01" max="2099-12-31" required></label>
+    <label>ถึง<input type="date" id="profit-to" min="2026-01-01" max="2099-12-31" required></label>
    </div>
   </fieldset>
   <fieldset class="profit-filter-period">
    <legend>ช่วงรายรับและรายจ่าย</legend>
    <div class="profit-date-pair">
-    <label>ตั้งแต่<input type="date" id="profit-cash-from" min="2000-01-01" max="2099-12-31" required></label>
-    <label>ถึง<input type="date" id="profit-cash-to" min="2000-01-01" max="2099-12-31" required></label>
+    <label>ตั้งแต่<input type="date" id="profit-cash-from" min="2026-01-01" max="2099-12-31" required></label>
+    <label>ถึง<input type="date" id="profit-cash-to" min="2026-01-01" max="2099-12-31" required></label>
    </div>
   </fieldset>
  </div>
@@ -177,7 +177,7 @@
 <dialog id="payroll-detail" aria-labelledby="payroll-title">
  <header class="quote-dialog-header"><h2 id="payroll-title">บันทึกเงินเดือน</h2><form method="dialog"><button>ปิด</button></form></header>
  <form id="payroll-auth" class="payroll-toolbar">
-  <label>เดือนที่จ่าย <input type="month" name="month" required></label>
+  <label>เดือนที่จ่าย <input type="month" name="month" required min="2026-01"></label>
   <label>รหัสผ่าน <input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
   <button type="submit">เปิดรายการ</button>
   <button id="payroll-change" type="button" hidden>ตั้งหรือเปลี่ยนรหัสผ่าน</button>
@@ -258,9 +258,9 @@
    <button type="button" id="commission-product-open">จับคู่สินค้า FlowAccount</button>
   </div>
   <div class="toolbar success-toolbar">
-   <label>Active Date · วันที่เริ่มใช้<input type="date" id="commission-effective" required min="2000-01-01" max="2099-12-31"></label>
-   <label>เรตพิเศษเริ่มวันที่<input type="date" id="commission-special-from"></label>
-   <label>เรตพิเศษถึงวันที่<input type="date" id="commission-special-to"></label>
+   <label>Active Date · วันที่เริ่มใช้<input type="date" id="commission-effective" required min="2026-01-01" max="2099-12-31"></label>
+   <label>เรตพิเศษเริ่มวันที่<input type="date" id="commission-special-from" min="2026-01-01"></label>
+   <label>เรตพิเศษถึงวันที่<input type="date" id="commission-special-to" min="2026-01-01"></label>
   </div>
   <div id="commission-tier-tables"></div>
   <p>รายงานใช้ตารางล่าสุดที่มีผล ณ วันที่เอกสาร ช่องเรตพิเศษที่เว้นว่างจะใช้เรตปกติ</p>
@@ -314,7 +314,7 @@
  <summary>นำเข้าตารางราคา JSON</summary>
  <form id="profit-catalog-form">
   <label>ตารางราคา BaseCost หรือราคาอ้างอิง Q3 (.json)<input type="file" id="profit-catalog-file" accept=".json,application/json" required></label>
-  <label>มีผลตั้งแต่<input type="date" id="profit-catalog-date" value="2026-11-09" required></label>
+  <label>มีผลตั้งแต่<input type="date" id="profit-catalog-date" value="2026-11-09" required min="2026-01-01"></label>
   <button type="submit">นำเข้าตารางราคา</button>
   <p id="profit-catalog-status" role="status"></p>
  </form>
@@ -329,7 +329,7 @@
 <section id="company-expenses" hidden aria-label="ค่าใช้จ่ายบริษัท">
  <section id="expense-summary-panel" aria-label="กราฟสรุปค่าใช้จ่าย">
   <div class="expense-summary-heading">
-   <label>เดือนที่สรุป<input type="month" id="expense-summary-month" min="2000-01" max="2099-12"></label>
+   <label>เดือนที่สรุป<input type="month" id="expense-summary-month" min="2026-01" max="2099-12"></label>
    <div><h2>ยอดค่าใช้จ่ายที่บันทึกแล้ว (D)</h2><p id="expense-summary-total" role="status"></p></div>
   </div>
   <div id="expense-chart-layout" hidden>
@@ -362,7 +362,7 @@
  </section>
 </section>
 <form id="profit-form" hidden>
- <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2000-01" max="2099-12" required></label>
+ <label>เดือนที่บันทึก<input type="month" id="profit-edit-month" min="2026-01" max="2099-12" required></label>
  <fieldset id="company-expense-fields" hidden><legend>รายการค่าใช้จ่าย</legend>
  <div id="company-expense-rows"></div>
 
@@ -433,8 +433,8 @@
 <section id="success" hidden aria-label="Sale Success">
 <p class="success-help">วัดตามชื่อเซลส์บนใบเสนอราคา ปิดได้เมื่อ FlowAccount ระบุว่าอนุมัติและดำเนินการแล้ว ปิดไม่ได้เมื่อถูกปฏิเสธ ใบที่ยังรออนุมัติ รับมัดจำ หรือแบ่งบิลอยู่ในกลุ่มยังเปิดอยู่ เปอร์เซ็นต์คิดจากใบเสนอราคาที่นับทั้งหมด</p>
 <div class="toolbar success-toolbar">
-<label>ตั้งแต่วันที่<input type="date" id="success-from" aria-describedby="success-date-error"></label>
-<label>ถึงวันที่<input type="date" id="success-to" aria-describedby="success-date-error"></label>
+<label>ตั้งแต่วันที่<input type="date" id="success-from" aria-describedby="success-date-error" min="2026-01-01"></label>
+<label>ถึงวันที่<input type="date" id="success-to" aria-describedby="success-date-error" min="2026-01-01"></label>
 <div class="success-seller-field">
 <span id="success-seller-label">เซลส์</span>
 <details id="success-seller" class="success-seller-picker">
@@ -451,7 +451,7 @@
 <button type="button" id="success-refresh">โหลดข้อมูลอีกครั้ง</button>
 </div>
 <div id="success-loading" class="loading-slot" hidden></div>
-<p id="success-date-error" role="status" hidden>วันที่เริ่มต้นต้องอยู่ก่อนหรือเท่ากับวันที่สิ้นสุด</p>
+<p id="success-date-error" role="status" hidden>เลือกวันที่ตั้งแต่ 1 มกราคม 2026 โดยวันเริ่มต้นต้องไม่อยู่หลังวันสิ้นสุด</p>
 <p id="success-status" role="status"></p>
 <p id="success-selected" hidden></p>
 <p id="success-basis">ยอดขายรายเซลส์ใช้ใบเสร็จที่ชำระครบทั้งหมดและชื่อเซลส์บนใบเสร็จ จากชุดข้อมูลเดียวกับแดชบอร์ด (ไม่รวม VAT) ปีที่เลือกใช้วันที่ของเอกสารแต่ละประเภท ช่องค้นหากรองเฉพาะใบเสนอราคา</p><p id="success-receipt-date" class="muted"></p>
