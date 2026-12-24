@@ -1,3 +1,4 @@
+import {gzipSync} from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crmDate, crmDocument} from '../server/crm-period.mjs';
@@ -61,18 +62,13 @@ test('newest first stops on the boundary page while preserving 2028', async () =
   assert.equal((await loadSaleSuccess(flow)).rows.length,2);
   assert.equal((await readProfitExpenses(flow)).documentsChecked,2);
 });
-test('legacy removal requires successful replacement and targets only generated files',async t => {
-  const ops = [];
-  let fail = true;
-  t.mock.method(globalThis,'fetch',async (url,options) => {
-    ops.push(options.method);
-    if (options.method==='DELETE') assert.deepEqual(JSON.parse(options.body).prefixes,['test/tax-invoices.json.gz']);
-    return new Response(null,{status:fail ? 503 : 200});
+test('read only the scoped receipt cache even if the old one is available',async t => {
+  const paths = [];
+  t.mock.method(globalThis,'fetch',async url => {
+    paths.push(new URL(url).pathname);
+    return new Response(gzipSync('{"meta":{"documents":0}}'));
   });
   const store = createHostedReview({url:'https://test.invalid',key:'stub',source:'test'});
-  await assert.rejects(store.saveSnapshot('tax-invoices-2026',{}));
-  fail = false;
-  await store.saveSnapshot('profit-inputs-2026-12',{});
-  await store.saveSnapshot('tax-invoices-2026',{});
-  assert.deepEqual(ops,['POST','POST','POST','DELETE']);
+  assert.equal(JSON.parse(await store.data()).meta.documents,0);
+  assert.deepEqual(paths,['/storage/v1/object/authenticated/teracoin-sales-review/test/paid-receipts-2026.json.gz']);
 });

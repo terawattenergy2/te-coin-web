@@ -37,35 +37,11 @@ export function createHostedReview({ flow, url, key, source }) {
   return response;
  }
 
- // Retire only generated reports after the corresponding scoped replacement is persisted.
- const obsolete = new Map([
-  ['paid-receipts-2026', ['paid-receipts', 'receipts', 'report', 'paid-receipts-cron-status']],
-  ['tax-invoices-2026', ['tax-invoices']],
-  ['sale-success-2026-v1', ['sale-success-v1']],
-  ['profit-expenses-no-payroll-2026-v2', ['profit-expenses-v1', 'profit-expenses-v2',
-   'profit-expenses-v3', 'profit-expenses-v4', 'profit-expenses-v7',
-   'profit-expenses-no-payroll-v1', 'profit-expenses-no-payroll-v2']],
- ]);
- async function retireLegacy(name) {
-  const names = obsolete.get(name);
-  if (!names) return;
-  const prefixes = names.map(old => source + '/' + old + '.json.gz');
-  try {
-   const res = await fetch(url + '/storage/v1/object/' + bucket, {
-    method:'DELETE', headers:{...headers,'Content-Type':'application/json'},
-    body:JSON.stringify({prefixes}), signal:AbortSignal.timeout(15000),
-   });
-   if (!res.ok) throw Error(String(res.status));
-   obsolete.delete(name);
-  } catch { console.error('Unable to retire legacy CRM snapshots for', name); }
- }
-
  async function refresh() {
   if (pending) return pending;
   pending = (async () => {
    const data = await loadSalesReview(flow, 150);
    await storage('POST', await compress(JSON.stringify(data)));
-   await retireLegacy('paid-receipts-2026');
    return {state: 'succeeded', finishedAt: data.meta.loadedAt, depositsAllocated: data.meta.depositsAllocated, depositsUnresolved: data.meta.depositsUnresolved};
   })();
   try { return await pending; }
@@ -129,7 +105,6 @@ export function createHostedReview({ flow, url, key, source }) {
   },
   async saveSnapshot(name, data) {
    await storage('POST', await compress(JSON.stringify(data)), false, name);
-   await retireLegacy(name);
   },
   async data(name) {
    let response = await storage('GET', undefined, false, name);

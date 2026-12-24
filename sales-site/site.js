@@ -38,7 +38,8 @@ async function withLoading(area, title, description, action) {
 }
 
 const storageKey = 'terawatt.sales.session';
-const quoteCacheKey = 'terawatt.crm.sale-success.v3';
+const quoteCacheKey = 'terawatt.crm.sale-success.2026.v1';
+try { sessionStorage.removeItem('terawatt.crm.sale-success.v3'); } catch {}
 const frame = $('frame');
 let session;
 let refreshPromise;
