@@ -20,8 +20,9 @@ export function unmatchedPayments(jobs, invoices, receipts) {
     const payment = payments.get(row);
     const matches = payment.numbers.map(n => byNumber.get(n)).filter(Boolean);
     for (const match of matches) linked.add(match);
-    const reason = !matches.length ? 'ไม่พบ RE ที่จับคู่ได้' : payment.complete ?
-      'ยอด INV และ RE ตรงกัน แต่ยังจับคู่กับงาน QT ไม่ได้' : 'ยอด INV และ RE ยังไม่ตรงกัน';
+    // Mark the receipts as linked before skipping so they cannot reappear as orphans.
+    if (payment.complete) continue;
+    const reason = !matches.length ? 'ไม่พบ RE ที่จับคู่ได้' : 'ยอด INV และ RE ยังไม่ตรงกัน';
     cases.push({id:'inv:'+row[0], number:row[1], customer:row[4], date:row[2], reason,
       billed:payment.expected, received:matches.length ? payment.received : null,
       remaining:matches.length && payment.received != null && payment.expected != null ? Math.max(0,payment.expected-payment.received) : null,

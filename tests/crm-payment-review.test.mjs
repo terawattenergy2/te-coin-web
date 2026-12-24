@@ -25,3 +25,9 @@ test('payment issue has a separate key and never changes payment fields',()=>{
   for (const invalid of [{details:' '},{id:'../1'},{date:'2025-01-01'},{problem:'paid'}])
     assert.equal(paymentIssue({...input,...invalid},'admin'),null);
 });
+test('fully matched INV and RE without QT leave neither invoice nor receipts in review',()=>{
+  const inv=[row('1','INV1',100)];
+  assert.deepEqual(unmatchedPayments([],inv,[row('2','RE2',100,'1')]),[]);
+  assert.deepEqual(unmatchedPayments([],inv,[row('2','RE2',30,'1'),row('3','RE3',70,'1')]),[]);
+  assert.deepEqual(unmatchedPayments([],inv,[row('2','RE2',101,'1')]).map(x=>x.id),['inv:1']);
+});
