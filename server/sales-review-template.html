@@ -76,7 +76,7 @@ for (const [id, jobId] of DATA.invoiceJobReferences ?? []) {
 }
 const paymentJobsFor = row => paymentJobs.has(row[0]) ? [paymentJobs.get(row[0])] : receiptJobs.get(String(row[0])) ?? [];
 const paymentReferences = new Map((meta.source === 'completed' ? R : []).map(row => [row[0], paymentJobsFor(row).flatMap(job =>
-  [job.number, ...job.invoices.map(doc => doc.number), ...job.receipts.map(doc => doc.number), ...job.billing.map(doc => doc.number)])]));
+  [job.number, job.quoteNumber || "", ...job.invoices.map(doc => doc.number), ...job.receipts.map(doc => doc.number), ...job.billing.map(doc => doc.number)])]));
 const invoicePaymentStatus = {
   invoiceReceived: 'เปิดใบเสร็จแล้ว', invoiceDelivered: 'ส่งเอกสารแล้ว',
   awaiting: 'รอดำเนินการ', receiptPartials: 'เปิดใบเสร็จบางส่วน', approvedAndProcessed: 'ดำเนินการแล้ว',

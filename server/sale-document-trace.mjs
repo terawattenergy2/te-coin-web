@@ -271,7 +271,14 @@ export function traceSaleDocuments(groups, {strictContact = false} = {}) {
       ...(doc.type === '7' ? {exclusiveQuote: walk(doc.key, parents).filter(parent => parent.type === '3').length === 1} : {}),
     }));
   }
-  return {newReceipts, splitReceiptIds, issue, paymentAudit, unlinkedReceipts,
+  // Only traverse billing notes for payment evidence. A common quote is not a payment link.
+  function related(doc, type) {
+    return [...new Set([...(parents.get(doc.key)??[]),...(children.get(doc.key)??[])])]
+      .map(key=>docs.get(key)).filter(d=>d.type===type && !cancelled(d) && !/^draft$/i.test(d.statusString)
+        && doc.contactId!=null && String(doc.contactId)===String(d.contactId));
+  }
+  return {related, invoiceDocument:id=>docs.get(keyOf('7',id)),
+    paidReceipts:[...docs.values()].filter(paid), newReceipts, splitReceiptIds, issue, paymentAudit, unlinkedReceipts,
     documentsAfterQuote: id => describe(keyOf('3', id), children),
     documentsBeforeReceipt: id => describe(keyOf('9', id), parents),
   };

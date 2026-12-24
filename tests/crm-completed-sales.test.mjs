@@ -24,28 +24,19 @@ function fixture(includeBalance, invoiceAmount = 80) {
   return buildCompletedSales([quote], invoices, trace);
 }
 
-test('held after deposit, completed once on final paid receipt, allocated across brands', () => {
-  const [pending] = fixture(false).jobs;
-  assert.equal(pending.reason, 'รอรับเงินให้ครบ');
-  assert.equal(pending.received, 2000);
-  assert.equal(pending.remaining, 8000);
-  const result = fixture(true);
-  assert.equal(result.jobs.length, 1);
-  const [closed] = result.jobs;
-  assert.equal(closed.reason, '');
-  assert.equal(closed.date, '2026-02-01');
-  assert.equal(closed.billed, 10000);
-  assert.equal(closed.received, 10000);
-  assert.equal(closed.remaining, 0);
-  assert.deepEqual(closed.lines.map(line => line.cents), [6000,4000]);
-  assert.deepEqual(result.products.map(product => product.brand), ['Sigenergy','AndSolar']);
-  assert.equal(closed.invoices.length, 2);
-  assert.equal(closed.receipts.length, 2);
-  assert.equal(closed.billing.length, 1);
-});
-
-test('holds payment-complete jobs when invoice and quotation totals differ', () => {
-  assert.equal(fixture(true, 85).jobs[0].reason, 'ตรวจยอด INV เทียบกับใบเสนอราคา');
+test('a shared quote allocates products but never couples payment status across invoices',()=>{
+  const [paid,open]=fixture(false).jobs;
+  assert.equal(paid.reason,'');
+  assert.deepEqual(paid.lines.map(l=>l.cents),[1200,800]);
+  assert.equal(open.remaining,8000);
+  assert.equal(open.reason,'ไม่พบ RE ที่จับคู่ได้');
+  const result=fixture(true);
+  assert.deepEqual(result.jobs.map(j=>j.date),['2026-01-01','2026-02-01']);
+  assert.deepEqual(result.jobs.map(j=>j.reason),['','']);
+  assert.deepEqual(result.jobs[1].lines.map(l=>l.cents),[4800,3200]);
+  assert.equal(result.jobs[1].billing.length,1);
+  assert.deepEqual(result.products.map(p=>p.brand),['Sigenergy','AndSolar']);
+  assert.equal(fixture(true,85).jobs[1].remaining,500);
 });
 
 test('dashboard counts received installments separately from the once-per-job total', () => {
@@ -133,4 +124,63 @@ test('profit uses the full paid job and charges each product quantity once on ei
     const pending = {...data, completedSales:{jobs:[{...job, reason:'รอรับเงินให้ครบ'}]}};
     assert.equal(completedProfitReport(pending, source).rows.length, 0);
   }
+});
+
+import {resolveReceiptInvoices} from '../server/sales-review-sync.mjs';
+
+test('one batch RE resolves two invoice serials without QT and counts each amount once',async()=>{
+  const a=document('11','INV2026060221',266000,{grandTotal:284620,items:[{name:'A',total:266000}]});
+  const b=document('12','INV2026060222',4320300,{grandTotal:4622721,items:[{name:'B',total:4320300}]});
+  const bl=document('13','BL2026060126',4586300,{items:[a,b]});
+  const re=document('14','RE2026060314',4907341,{grandTotal:4907341,vatableAmount:4586300,vatAmount:0,
+    documentType:9,isBatchDocument:true,isVat:true,status:5,statusString:'paid',reference:bl.documentSerial,
+    items:[a,b].map(doc=>({documentSerial:doc.documentSerial,documentPaymentAmount:doc.grandTotal}))});
+  const invoices=new Map([['11',a]]);
+  await resolveReceiptInvoices(async path=>{
+    assert.match(path,/searchString=INV2026060222/);
+    return {data:{list:[b]}};
+  },[re],invoices);
+  const run=()=>buildCompletedSales([],invoices,traceSaleDocuments([['7',invoices.values()],['5',[bl]],['9',[re]]],{strictContact:true}));
+  const result=run();
+  assert.deepEqual(result.jobs.map(j=>j.reason),['','']);
+  assert.deepEqual(result.jobs.map(j=>j.received),[26600000,432030000]);
+  const report=dashboardPaymentData({completedSales:result,products:[],rows:[],receiptTotals:[]},{rows:[],products:[]});
+  for (const prefix of ['paid-inv:','qt:']) assert.equal(report.rows.filter(r=>r[0].startsWith(prefix)).reduce((s,r)=>s+r[12],0),4586300);
+  for (const source of ['invoices','receipts']) assert.equal(completedProfitReport(report,source).rows.reduce((s,r)=>s+r[12],0),4586300);
+  re.items[0].documentPaymentAmount=100;
+  assert.ok(run().jobs.every(j=>j.reason));
+});
+
+test('pending QT with a different value supplies products only; partial REs accumulate per INV',()=>{
+  const qt=document('1','QT2026061234',999,{statusString:'awaiting',items:[{name:'Sigen Battery',total:999}]});
+  const inv=document('2','INV2026060001',100,{reference:qt.documentSerial});
+  const receipts=[40,60].map((n,i)=>document(String(i+3),'RE202606000'+i,n,{status:5,statusString:'paid',reference:inv.documentSerial}));
+  const trace=traceSaleDocuments([['3',[qt]],['7',[inv]],['9',receipts]],{strictContact:true});
+  const result=buildCompletedSales([qt],new Map([['2',inv]]),trace);
+  assert.equal(result.jobs[0].reason,'');
+  assert.equal(result.jobs[0].lines[0].cents,10000);
+  assert.equal(result.products[0].brand,'Sigenergy');
+});
+
+test('BL-only link settles both invoices without QT and rejects a different customer',()=>{
+  const inv=[document('1','INV2026060001',40),document('2','INV2026060002',60)];
+  const bl=document('3','BL2026060001',100,{reference:'INV2026060001 INV2026060002'});
+  const receipt=document('4','RE2026060001',100,{status:5,statusString:'paid',reference:bl.documentSerial});
+  const run=()=>buildCompletedSales([],new Map(inv.map(d=>[d.documentId,d])),
+    traceSaleDocuments([['5',[bl]],['7',inv],['9',[receipt]]],{strictContact:true})).jobs;
+  assert.deepEqual(run().map(j=>j.received),[4000,6000]);
+  assert.ok(run().every(j=>!j.reason));
+  receipt.contactId='2';
+  assert.ok(run().every(j=>j.reason && !j.receipts.length));
+});
+
+test('duplicate or missing serial in a batch cannot settle an invoice',()=>{
+  const inv=document('1','INV2026060001',100);
+  const re=document('2','RE2026060001',100,{status:5,statusString:'paid',
+    items:[{documentSerial:inv.documentSerial},{documentSerial:'INV2026069999'}]});
+  const run=()=>buildCompletedSales([],new Map([['1',inv]]),
+    traceSaleDocuments([['7',[inv]],['9',[re]]],{strictContact:true})).jobs[0];
+  assert.ok(run().reason);
+  re.items[1].documentSerial=inv.documentSerial;
+  assert.ok(run().reason);
 });

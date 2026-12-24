@@ -114,6 +114,39 @@ async function findReportDocuments(flow, path, keys, keyOf, matches) {
   return found;
 }
 
+// The invoice list already covers the CRM period. Resolve serial-only batch rows
+// once before both the product lookup and the payment trace consume the receipt.
+export async function resolveReceiptInvoices(flow, receipts, invoices) {
+  const index=new Map();
+  const serial=doc=>String(doc.documentSerial || doc.referenceDocumentSerial || '').trim().toUpperCase();
+  function add(doc) {
+    const number=serial(doc);
+    index.set(number,index.has(number)?null:doc);
+  }
+  for (const doc of invoices.values()) add(doc);
+  for (const receipt of receipts) {
+    for (const item of [...receipt.items,...(receipt.documentReference??[])]) {
+      const number=serial(item);
+      if (!/^INV20[0-9]{8}$/.test(number) || number<'INV2026') continue;
+      if (!index.has(number)) {
+        const query=new URLSearchParams({searchString:number,currentPage:'1',pageSize:'20'});
+        const result=await flow('tax-invoices?'+query);
+        const matches=(result.data?.list??[]).filter(doc=>serial(doc)===number && crmDocument(doc));
+        const found=matches.length===1?matches[0]:null;
+        const id=String(found?.documentId??found?.recordId??'');
+        index.set(number,id && Array.isArray(found.items) && !invoices.has(id)?{...found,documentId:id}:null);
+      }
+      const doc=index.get(number);
+      if (!doc || !receipt.contactId || String(doc.contactId)!==String(receipt.contactId)) continue;
+      const id=String(doc.documentId??doc.recordId);
+      if (item.documentId && String(item.documentId)!==id) continue;
+      invoices.set(id,doc);
+      item.documentType='7';
+      item.documentId=id;
+    }
+  }
+}
+
 export async function loadSalesReview(flow, interval) {
   const allReceipts = await fetchReviewReceipts(flow, interval);
   const receipts = allReceipts.filter(isPaidReceipt);
@@ -130,6 +163,7 @@ export async function loadSalesReview(flow, interval) {
   const inAudit = document => contacts.has(String(document.contactId ?? ''));
   const idOf = document => String(document.documentId ?? document.recordId);
   const invoices = new Map(allInvoices.map(invoice => [idOf(invoice), invoice]));
+  await resolveReceiptInvoices(flow,receipts,invoices);
   const splitReceipts = new Set(installmentReceipts.filter(receipt => splitReceiptExpected(receipt)));
   const numbers = new Set(receipts.flatMap(receipt => receipt.items.filter(item =>
     splitReceipts.has(receipt) || depositPattern.test(String(item.name ?? '') + ' ' + String(item.description ?? '')) || shippingPattern.test(item.name || ''))

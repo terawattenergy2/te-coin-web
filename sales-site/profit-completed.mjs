@@ -34,7 +34,7 @@ export function completedProfitReport(dataset, source, classify = row => row) {
   for (const job of jobs) {
     const documents = [...documentsOf(job)].sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
     for (const doc of documents) claimed.add(String(doc.id));
-    if (job.reason || !documents.length || documents.some(doc => membership.get(String(doc.id)) > 1)) continue;
+    if (job.reason || !documents.length || !job.invoiceBased && documents.some(doc => membership.get(String(doc.id)) > 1)) continue;
     const productLines = new Map();
     for (const line of job.lines) {
       const existing = productLines.get(line.key);
@@ -84,6 +84,7 @@ export function completedProfitReport(dataset, source, classify = row => row) {
       payments.set(classified, {complete:true, date:job.date, numbers:job.receipts.map(doc => doc.number)});
     }
   }
+  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments};
   const standalone = [...groups].filter(([id]) => !claimed.has(id)).flatMap(([, lines]) => lines);
   if (invoices) {
     const unclaimedReceipts = (dataset.receiptTotals ?? []).filter(row => !claimedReceipts.has(String(row[0])));

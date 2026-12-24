@@ -594,8 +594,8 @@
     const complete = paymentMode === 'complete';
     const invoices = paymentDocumentSource === 'invoices';
     const basis = invoices
-      ? (complete ? 'ยอดสุทธิของงานที่ชำระครบ' : 'มูลค่าสินค้าหลังส่วนลด · ใบแบ่งชำระใช้มูลค่างวด') + ' ไม่รวม VAT · ตามวันที่ออก INV'
-      : (complete ? 'ยอดสุทธิไม่รวม VAT · ตามวันที่ออก RE ที่ชำระงวดสุดท้าย'
+      ? (complete ? 'ยอด INV ที่รับชำระครบ' : 'มูลค่าสินค้าหลังส่วนลด · ใบแบ่งชำระใช้มูลค่างวด') + ' ไม่รวม VAT · ตามวันที่ออก INV'
+      : (complete ? 'ยอด INV ที่รับครบ ไม่รวม VAT · ตามวันที่ออก RE งวดสุดท้าย'
         : 'ยอดรับแล้วไม่รวม VAT · รวมมัดจำและแต่ละงวดตามวันที่ออก RE');
     $('amountLabel').textContent = basis;
     $('payment-basis').textContent = basis;
@@ -625,6 +625,7 @@
       '<div class="payment-document-pair">' + (paymentDocumentSource === 'invoices' ?
         '<section>' + invoices + '</section><section>' + receipts + '</section>' :
         '<section>' + receipts + '</section><section>' + invoices + '</section>') + '</div>' +
+      (job.quoteNumber ? '<p>สินค้าอ้างอิงจาก '+E(job.quoteNumber)+'</p>' : '') +
       (job.billing.length ? '<p>ใบวางบิล (BL) ' + E(job.billing.map(doc => doc.number).join(', ')) + '</p>' : '');
   }
 
@@ -637,13 +638,14 @@
       updatePaymentMode();
     });
     const body = $('dashboardDetailBody');
-    const cases = new Map([...paymentJobs, ...(DATA.unmatchedPayments ?? []).map(job => [job.id,job])]);
+    const cases = new Map([...paymentJobs].map(([key,job])=>[job.invoiceBased?'inv:'+job.id:key,job]));
+    for (const job of DATA.unmatchedPayments ?? []) cases.set(job.id,job);
     const notes = new Map();
     const requests = new Map();
     let serial = 0;
     const state = {query:'', scope:'filtered', status:'held', page:0};
     const fmt = value => value == null ? '—' : money(value / 100);
-    const documents = job => [...job.invoices,...job.receipts,...job.billing];
+    const documents = job => [...job.invoices,...job.receipts,...job.billing,...(job.quoteNumber?[{number:job.quoteNumber}]:[])];
     const statusOf = id => !notes.has(id) ? 'new' : notes.get(id).problem === 'resolved' ? 'resolved' : 'open';
     const labels = {new:'ยังไม่แจ้ง',open:'แจ้งแล้ว',resolved:'ปิดปัญหาแล้ว'};
     function request(issue) {
@@ -741,7 +743,7 @@
     };
     body.addEventListener('click', event => {
       const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
-      const job = cases.get(id);
+      const job = cases.get(id) ?? paymentJobs.get(id);
       if (!job) return;
       showPaymentJob(job);
       body.scrollTop=0;
