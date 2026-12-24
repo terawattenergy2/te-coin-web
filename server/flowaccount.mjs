@@ -753,7 +753,7 @@ export async function handler(req,res){
     return reply(200, {record:{...record, manualSalary:salary}});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const input = parseProfitInputs(await body(req));
+   const input = parseProfitInputs(await body(req, 1800000));
    if (!input || input.month !== month) return reply(400, {message: 'ข้อมูลกำไรไม่ถูกต้อง'});
    let expenses;
    try { expenses = await resolveProfitExpenses(flow, month, input.expenseNumbers); }

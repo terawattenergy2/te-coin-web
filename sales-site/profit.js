@@ -1,3 +1,4 @@
+import {openClaim} from './claim-editor.mjs';
 import {createPayrollDialog} from './payroll-dialog.js';
 import {commissionProblemText} from './commission-problems.mjs';
 import {createProductTaxonomy} from './product-taxonomy.mjs';
@@ -171,7 +172,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       const date = row.querySelector('input[type="date"]').value;
       const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
         .map(input => [input.dataset.claimField, input.value.trim()]));
-      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), date, ...claim};
+      return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), date, ...claim, ...(row.claimForm && {claimForm:row.claimForm})};
     });
   }
 
@@ -267,9 +268,33 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     }
     const categoryField = row.querySelector('.company-expense-category-field');
     fields.append(categoryField);
-    disclosure.append(summary, fields);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = 'เปิดแบบเบิก / บันทึก PDF (A4)';
+    row.claimForm = item.claimForm;
+    const name = fields.querySelector('[data-claim-field="claimant"]');
+    function syncClaim() {
+      amount.readOnly = Boolean(row.claimForm);
+      name.disabled = Boolean(row.claimForm);
+      if (row.claimForm) {
+        const saved = row.claimForm.name ?? '';
+        setOptions(name, 'เลือกผู้เบิก', buSigSellers.map(([,th])=>th), saved);
+        amount.title = 'แก้ยอดในแบบเบิก';
+      }
+      updateSummary();
+    }
+    edit.onclick = () => openClaim(row.claimForm, {
+      name:name.value.split(' / ')[0], date:date.value, budget:category.value,
+      description:description.value, cents:amount.value === '' ? null : Math.round(Number(amount.value)*100),
+    }, (data,total) => {
+      row.claimForm=data;
+      amount.value=(total/100).toFixed(2);
+      syncClaim();
+      renderExpenseChart();
+    });
+    disclosure.append(summary, edit, fields);
     row.append(disclosure);
-    updateSummary();
+    syncClaim();
     (expenseGroups.get(item.category) ?? legacyExpenseRows).append(row);
     return row;
   }
@@ -998,7 +1023,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     } finally {
       if (version === editVersion) {
         saving = false;
-        for (const input of expenseRows.querySelectorAll('select, input, textarea, button')) input.disabled = false;
+        for (const input of expenseRows.querySelectorAll('select, input, textarea, button'))
+          input.disabled = input.dataset.claimField === 'claimant' && Boolean(input.closest('.company-expense-row')?.claimForm);
         editMonth.disabled = false;
         for (const control of controls) {
           control.disabled = control.tagName === 'FIELDSET' && control.hidden;

@@ -1,3 +1,4 @@
+import {parseClaim} from './claim-data.mjs';
 export const expenseCategories = new Map([
   ['ค่าใช้จ่าย BU Sig', ['ค่าน้ำมัน', 'ค่าของใช้']],
   ['งบ Marketing', ['ค่าเดินทาง', 'ค่าที่พัก', 'ค่ารับรองลูกค้า', 'ค่าทริป']],
@@ -74,6 +75,10 @@ export function parseExpenseItems(items, month) {
       const value = item[key] ?? '';
       if (typeof value !== 'string' || value.length > limit) return null;
       if (value.trim()) claim[key] = value.trim();
+    }
+    if (item.claimForm != null) {
+      claim.claimForm = parseClaim(item.claimForm, item.cents);
+      if (!claim.claimForm) return null;
     }
     parsed.push({category, description, cents: item.cents, ...(date && {date}), ...claim});
   }
