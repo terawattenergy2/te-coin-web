@@ -1,3 +1,4 @@
+import {claimTypes} from './claim-data.mjs';
 import {openClaim} from './claim-editor.mjs';
 import {createPayrollDialog} from './payroll-dialog.js';
 import {commissionProblemText} from './commission-problems.mjs';
@@ -283,7 +284,17 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       }
       updateSummary();
     }
-    edit.onclick = () => openClaim(row.claimForm, {
+    const type=document.createElement('select');
+    type.setAttribute('aria-label','ประเภทเอกสารเบิก');
+    for (const [key,label] of Object.entries(claimTypes)) type.add(new Option(label,key));
+    type.value=row.claimForm?.type ?? (row.claimForm?'cash': /น้ำมัน|ทางด่วน/.test(description.value)?'fuel':
+      /ที่พัก|ทริป|เดินทาง/.test(description.value)?'cash':'purchase');
+    edit.onclick = () => {
+      const existing=row.claimForm;
+      const changed=existing && ((existing.type==='fuel') !== (type.value==='fuel'));
+      if (changed && !confirm('การใช้แบบใหม่จะแทนที่รายละเอียดแบบเดิมเมื่อกดใช้ข้อมูลในรายการ ต้องการเปิดแบบใหม่หรือไม่')) return;
+      openClaim(changed?null:existing, {
+      type:type.value,month,
       name:name.value.split(' / ')[0], date:date.value, budget:category.value,
       description:description.value, cents:amount.value === '' ? null : Math.round(Number(amount.value)*100),
     }, (data,total) => {
@@ -292,8 +303,12 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       syncClaim();
       renderExpenseChart();
     });
-    disclosure.append(summary, edit, fields);
-    row.append(disclosure);
+    };
+    const bar=document.createElement('div');
+    bar.className='claim-bar';
+    disclosure.append(summary,fields);
+    bar.append(disclosure,type,edit);
+    row.append(bar);
     syncClaim();
     (expenseGroups.get(item.category) ?? legacyExpenseRows).append(row);
     return row;

@@ -1,5 +1,5 @@
 export const heading = 'แบบฟอร์มเบิกเงินสดย่อย หรือขออนุมัติซื้อสินค้าและบริการ';
-export const company = 'บริษัท เทระวัตต์ เอเนอร์จี จำกัด (สำนักงานใหญ่)';
+export const company = 'บริษัท เทระวัตต์ เอนเนอร์จี จำกัด (สำนักงานใหญ่)';
 export const address = '9/1 ถนนเสรีไทย แขวงรามอินทรา เขตคันนายาว กรุงเทพมหานคร 10230';
 export const department = 'BU SIGENERGY';
 export const notes = [
@@ -38,14 +38,28 @@ function fields(input, lengths) {
   return out;
 }
 export function parseClaim(input, expected) {
-  const form=fields(input,limits);
-  if (!form || !Array.isArray(input?.lines) || !input.lines.length || input.lines.length>11) return null;
+  if (input?.type!=null && !Object.hasOwn(claimTypes,input.type)) return null;
+  const fuel=input?.type==='fuel';
+  const form=fields(input,fuel?{...limits,month:7,vehicle:60,plate:30}:limits);
+  if (!form || !Array.isArray(input?.lines) || !input.lines.length || input.lines.length>(fuel?24:11)) return null;
+  if (input.type) form.type=input.type;
+  if (fuel && (!/^20\d\d-(0[1-9]|1[0-2])$/.test(form.month) || form.month<'2026-01')) return null;
   form.lines=[];
   for (const row of input.lines) {
     if (!row || typeof row!=='object' || Array.isArray(row)) return null;
-    const line=fields(row,lineLimits);
+    const line=fields(row,fuel?fuelFields:lineLimits);
     if (!line) return null;
-    if (row.cents!=null) {
+    if (fuel) {
+      for (const [key,max] of Object.entries(fuelNumbers)) {
+        const value=row[key];
+        if (value==null) continue;
+        if (!Number.isFinite(value) || value<0 || value>max || Math.round(value*100)/100!==value) return null;
+        line[key]=value;
+      }
+      if ((line.out || line.back) && line.rate==null) return null;
+      const cents=fuelTotal(line);
+      if (cents!=null) line.cents=cents;
+    } else if (row.cents!=null) {
       if (!Number.isSafeInteger(row.cents) || row.cents<0 || row.cents>1e10) return null;
       line.cents=row.cents;
     }
@@ -53,3 +67,28 @@ export function parseClaim(input, expected) {
   }
   return totalCents(form.lines)===expected && expected<=1e10 ? form : null;
 }
+
+export const claimTypes = {
+  purchase:'ขอซื้อของ / อุปกรณ์ / ค่าใช้จ่ายทั่วไป',
+  fuel:'ค่าน้ำมัน / ค่าทางด่วน',
+  cash:'เงินสดย่อย / ที่พัก / ค่าใช้จ่ายทริป',
+};
+export function template(type) {
+  if (type==='fuel') return {
+    heading:'แบบฟอร์มเบิกค่าน้ำมัน', department:'BU Sig',
+    address:'239/103 ถนนกาญจนาภิเษก แขวงดอกไม้ เขตประเวศ กรุงเทพมหานคร 10250',
+    notes:['ต้องแนบหลักฐานอ้างอิงระยะทาง (Google Map)',
+      'ควรมีภาพโรงงาน/ออฟฟิส ป้ายชื่อบริษัท หรือภาพลูกค้า แนบไว้ในเอกสารแนบเบิก',
+      'ควรส่งแผนการเดินทางให้ทราบล่วงหน้า เว้นแต่กรณีนัดเร่งด่วน'],
+  };
+  return {heading:type==='purchase'?'แบบฟอร์มขออนุมัติซื้อสินค้าและบริการ':heading,department,address,notes};
+}
+export const fuelColumns=['ลำดับ','วันที่','สถานที่ไป','วัตถุประสงค์ / ผลการติดต่อ','ขาไป','ขากลับ','รวม (กม.)','บาท/กม.','ทางด่วน (บาท)','จำนวนเงิน'];
+export const fuelFields={no:4,date:10,place:64,purpose:72};
+export const fuelNumbers={out:99999,back:99999,rate:9999,toll:100000000};
+export function fuelTotal(row) {
+  if (row.out==null && row.back==null && row.toll==null) return null;
+  const distance=Math.round((row.out??0)*100)+Math.round((row.back??0)*100);
+  return Math.round(distance*Math.round((row.rate??0)*100)/100)+Math.round((row.toll??0)*100);
+}
+export const monthLabel=value=>value?new Intl.DateTimeFormat('th-TH-u-ca-buddhist',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T00:00:00Z')):'';

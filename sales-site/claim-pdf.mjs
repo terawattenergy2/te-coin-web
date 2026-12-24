@@ -1,7 +1,9 @@
-import {heading,company,address,department,roles,notes,money,thaiDate,totalCents} from './claim-data.mjs';
+import {template,company,roles,monthLabel,money,thaiDate,totalCents} from './claim-data.mjs';
 
 // Use the browser's Thai shaping engine for both the preview and the single-page PDF.
 export function drawClaim(canvas,logo,form) {
+  const {heading,address,department,notes}=template(form.type);
+  const fuel=form.type==='fuel';
   const scale=3;
   canvas.width=794*scale;
   canvas.height=1123*scale;
@@ -60,33 +62,75 @@ export function drawClaim(canvas,logo,form) {
   }
   field('ชื่อ-สกุล',form.name,32,149,340,78);
   field('ตำแหน่ง',form.position,387,149,375,70);
-  field('วันที่เบิก',thaiDate(form.date),32,188,340,78);
+  field(fuel?'ประจำเดือน':'วันที่เบิก',fuel?monthLabel(form.month):thaiDate(form.date),32,188,340,84);
   field('แผนก',department,387,188,375,70);
-  field('งบที่เบิก',form.budget,32,227,730,78);
-  const widths=[46,80,176,55,55,55,55,104,104];
-  const xs=widths.map((_,i)=>32+widths.slice(0,i).reduce((a,b)=>a+b,0));
-  function cell(i,y,h,value,fill,align='center',size=12,bold=false) {
-    box(xs[i],y,widths[i],h,fill);
-    text(value,xs[i],y,widths[i],h,size,bold,align);
+  if (fuel) {
+    field('ยี่ห้อรถ',form.vehicle,32,227,340,78);
+    field('ทะเบียนรถ',form.plate,387,227,375,92);
+    const widths=[31,70,122,133,50,50,58,53,75,88];
+    const xs=widths.map((_,i)=>32+widths.slice(0,i).reduce((a,b)=>a+b,0));
+    const gray='#edf1f5';
+    function cell(i,y,h,value,header=false) {
+      box(xs[i],y,widths[i],h,header?gray:null);
+      text(value,xs[i],y,widths[i],h,header?10:10.5,header||i===9,header?'center':i>=4?'right':i>=2?'left':'center');
+    }
+    ['ลำดับ','วันที่','สถานที่ไป','วัตถุประสงค์ / ผลการติดต่อ','','','','บาท/กม.','ค่าทางด่วน','จำนวนเงิน'].forEach((v,i)=>{if(v)cell(i,276,48,v,true);});
+    box(xs[4],276,158,24,gray);
+    text('ระยะทาง (อ้างอิงตาม GPS)',xs[4],276,158,24,10,true);
+    ['ขาไป','ขากลับ','รวม กม.'].forEach((v,i)=>cell(4+i,300,24,v,true));
+    let distance=0,tolls=0;
+    // Borrow space from blank lines when a destination or purpose wraps.
+    ctx.font='10.5px Tahoma, "Thonburi", "Noto Sans Thai", sans-serif';
+    const heights=Array.from({length:24},(_,i)=>{
+      const line=form.lines[i];
+      if (!line || !Object.keys(line).length) return 0;
+      return 18*Math.max(1,Math.ceil(ctx.measureText(line.place??'').width/108),
+        Math.ceil(ctx.measureText(line.purpose??'').width/117));
+    });
+    const empty=heights.filter(h=>!h).length;
+    const factor=Math.min(1,(432-12*empty)/heights.reduce((a,b)=>a+b,0));
+    const blankHeight=empty?(432-heights.reduce((a,b)=>a+b*factor,0))/empty:0;
+    let y=324;
+    for (let i=0;i<24;i++) {
+      const height=heights[i]*factor || blankHeight;
+      const r=form.lines[i] ?? {};
+      const km=Number(((r.out??0)+(r.back??0)).toFixed(2));
+      distance+=km;
+      tolls+=Math.round((r.toll??0)*100);
+      [r.no,thaiDate(r.date),r.place,r.purpose,r.out,r.back,r.cents==null?'':km,r.rate,r.toll,r.cents==null?'':money(r.cents)]
+        .forEach((value,j)=>cell(j,y,height,value==null?'':String(value)));
+      y+=height;
+    }
+    box(32,756,xs[6]-32,30,gray);
+    text('รวม',32,756,xs[6]-32,30,13,true,'right');
+    [String(Number(distance.toFixed(2))),'',money(tolls),money(totalCents(form.lines))].forEach((v,i)=>cell(6+i,756,30,v,true));
+  } else {
+    field('งบที่เบิก',form.budget,32,227,730,78);
+    const widths=[46,80,176,55,55,55,55,104,104];
+    const xs=widths.map((_,i)=>32+widths.slice(0,i).reduce((a,b)=>a+b,0));
+    function cell(i,y,h,value,fill,align='center',size=12,bold=false) {
+      box(xs[i],y,widths[i],h,fill);
+      text(value,xs[i],y,widths[i],h,size,bold,align);
+    }
+    const gray='#edf1f5';
+    for (const [i,label] of [[0,'ลำดับ'],[1,'วันที่จ่าย'],[2,'รายการเบิก'],[7,'หมายเหตุ'],[8,'จำนวนเงิน']])
+      cell(i,282,72,label,gray,'center',i===0?11:13,true);
+    box(xs[3],282,220,27,gray);
+    text('หลักฐานประกอบการเบิก',xs[3],282,220,27,12,true);
+    [['ใบเสนอ','ราคา'],['สลิป','โอนเงิน'],['ใบเสร็จ /','ใบกำกับภาษี'],['บิลเงินสด','']].forEach(([a,b],i)=>{
+      box(xs[i+3],309,55,45,gray);
+      text(a,xs[i+3],b?312:320,55,19,10,true);
+      text(b,xs[i+3],330,55,19,10,true);
+    });
+    for (let i=0;i<11;i++) {
+      const r=form.lines[i] ?? {};
+      [r.no,thaiDate(r.date),r.description,r.quote,r.slip,r.tax,r.bill,r.note,r.cents==null?'':money(r.cents)]
+        .forEach((value,j)=>cell(j,354+i*36,36,value,null,j===8?'right':[2,7].includes(j)?'left':'center',j===1?11:12,j===8));
+    }
+    box(32,750,626,36,gray);
+    text('รวม',32,750,626,36,15,true,'right');
+    cell(8,750,36,money(totalCents(form.lines)),gray,'right',14,true);
   }
-  const gray='#edf1f5';
-  for (const [i,label] of [[0,'ลำดับ'],[1,'วันที่จ่าย'],[2,'รายการเบิก'],[7,'หมายเหตุ'],[8,'จำนวนเงิน']])
-    cell(i,282,72,label,gray,'center',i===0?11:13,true);
-  box(xs[3],282,220,27,gray);
-  text('หลักฐานประกอบการเบิก',xs[3],282,220,27,12,true);
-  [['ใบเสนอ','ราคา'],['สลิป','โอนเงิน'],['ใบเสร็จ /','ใบกำกับภาษี'],['บิลเงินสด','']].forEach(([a,b],i)=>{
-    box(xs[i+3],309,55,45,gray);
-    text(a,xs[i+3],b?312:320,55,19,10,true);
-    text(b,xs[i+3],330,55,19,10,true);
-  });
-  for (let i=0;i<11;i++) {
-    const r=form.lines[i] ?? {};
-    [r.no,thaiDate(r.date),r.description,r.quote,r.slip,r.tax,r.bill,r.note,r.cents==null?'':money(r.cents)]
-      .forEach((value,j)=>cell(j,354+i*36,36,value,null,j===8?'right':[2,7].includes(j)?'left':'center',j===1?11:12,j===8));
-  }
-  box(32,750,626,36,gray);
-  text('รวม',32,750,626,36,15,true,'right');
-  cell(8,750,36,money(totalCents(form.lines)),gray,'right',14,true);
   text('หมายเหตุ',32,800,96,28,14,true,'left',blue);
   notes.forEach((s,i)=>text((i+1)+')  '+s,120,800+28*i,642,28,13,false,'left'));
   const keys=['requester','reviewer','approver'];
@@ -96,6 +140,7 @@ export function drawClaim(canvas,logo,form) {
     text('ลงชื่อ',x,973,46,24,12);
     ctx.fillStyle=ink;
     ctx.fillRect(x+45,993,182,.75);
+    if (fuel && !i && form.date) text('วันที่ '+thaiDate(form.date),x,943,238,24,12);
     text(form[keys[i]],x,1000,238,35,14,true);
     text(form[keys[i]+'Title'],x,1035,238,42,12);
   });

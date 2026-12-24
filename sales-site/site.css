@@ -963,3 +963,12 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 .claim-sign strong { margin-bottom:24px; }
 .claim-sign label { grid-template-columns:1fr; text-align:left; font-size:13px; }
 @media(max-width:650px) { .claim-actions { gap:4px; padding:8px; } .claim-actions button { font-size:12px; padding:6px 8px; } .claim-actions strong { width:100%; } }
+.claim-bar { grid-column:1/-1; display:flex; align-items:flex-start; gap:8px; flex-wrap:wrap; border-top:1px solid #d3dfed; padding-top:10px; }
+.claim-bar .company-expense-claim { flex:1 1 150px; min-width:0; border:0; padding:0; }
+.claim-bar summary { padding:8px 0; }
+.claim-bar > select { flex:1 1 195px; max-width:290px; }
+.claim-bar > button { font-size:14px; min-height:40px; padding:7px 12px; }
+.claim-bar:has(details[open]) details { flex-basis:100%; }
+.claim-paper .fuel-table td input { padding:2px; font-size:12px; appearance:textfield; }
+.fuel-table input::-webkit-inner-spin-button { appearance:none; }
+.fuel-table td:has(output) { text-align:right; padding:3px; background:white; }

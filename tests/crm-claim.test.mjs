@@ -23,3 +23,17 @@ test('reject invalid dates, invalid amounts and oversized forms',()=>{
   for (const change of [{date:'2025-12-31'},{date:'2027-02-29'},{lines:Array(12).fill({})},{lines:[{cents:-1}]},{lines:[{cents:1.2}]}])
     assert.equal(parseClaim({...claimForm,...change},620000),null);
 });
+test('fuel uses round trip distance and tolls on every line, including toll-only trips',()=>{
+  const form={type:'fuel',month:'2026-11',plate:'กข 1234',vehicle:'รถตัวอย่าง',lines:[
+    {out:242,back:245,rate:5.5,toll:0},{out:216,back:216,rate:5.5,toll:40},{toll:20}]};
+  const parsed=parseClaim(form,511450);
+  assert.deepEqual(parsed.lines.map(r=>r.cents),[267850,241600,2000]);
+  assert.equal(save([{...item,claimForm:parsed,cents:511450}]).bu,511450);
+  assert.equal(parseClaim({...form,month:'2025-12'},511450),null);
+  assert.equal(parseClaim(form,500000),null);
+  assert.equal(parseClaim({...form,lines:[{out:10}]},0),null);
+});
+test('purchase and cash form types survive saving and unsupported types fail',()=>{
+  for (const type of ['purchase','cash']) assert.equal(parseClaim({...claimForm,type},620000).type,type);
+  assert.equal(parseClaim({...claimForm,type:'invalid'},620000),null);
+});
