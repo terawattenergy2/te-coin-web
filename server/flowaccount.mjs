@@ -12,7 +12,7 @@ import {createHash} from 'node:crypto';
 import {commissionGroups, commissionLevels} from '../sales-site/commission-rules.mjs';
 import {parseCommissionRule} from '../sales-site/commission-rules.mjs';
 import {parseProfitCatalog, readProfitExpenses} from './profit-sources.mjs';
-import {parseProfitInputs, resolveProfitExpenses} from './profit-inputs.mjs';
+import {parseProfitInputs, resolveProfitExpenses, mergeExpenseClaim} from './profit-inputs.mjs';
 import {validMonth} from '../sales-site/profit-calculation.mjs';
 import {createSellerGroupStore, parseSellerGroup} from './seller-groups.mjs';
 import {createProductGroupStore, parseProductGroup} from './product-groups.mjs';
@@ -753,7 +753,17 @@ export async function handler(req,res){
     return reply(200, {record:{...record, manualSalary:salary}});
    }
    if (req.method !== 'POST') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   const input = parseProfitInputs(await body(req, 1800000));
+   const payload = await body(req, 1800000);
+   if (payload?.saveClaim) {
+    const raw = await hostedReview.data(name);
+    const current = raw ? JSON.parse(raw) : null;
+    const merged = mergeExpenseClaim(current,month,payload.saveClaim);
+    if (!merged) return reply(409,{message:'บันทึกไม่ได้ กรุณาตรวจเดือน หมวด ยอดเดิม และโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง'});
+    const record = {...merged,updatedAt:new Date().toISOString(),updatedBy:user.id};
+    await hostedReview.saveSnapshot(name,record);
+    return reply(200,{record});
+   }
+   const input = parseProfitInputs(payload);
    if (!input || input.month !== month) return reply(400, {message: 'ข้อมูลกำไรไม่ถูกต้อง'});
    let expenses;
    try { expenses = await resolveProfitExpenses(flow, month, input.expenseNumbers); }

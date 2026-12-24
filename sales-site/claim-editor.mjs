@@ -4,7 +4,7 @@ import {drawClaim,claimPdf} from './claim-pdf.mjs';
 
 const names=[...buSigSellers.map(([,name])=>name),'นายชวนันท์ ทองผา','นายชัยยศ ทองแพง'];
 const logoUrl=new URL('./claim-logo.png',import.meta.url).href;
-export function openClaim(saved,seed,apply) {
+export function openClaim(saved,seed,apply,pdfOnly=()=>{}) {
   const type=seed.type ?? saved?.type ?? 'cash';
   const fuel=type==='fuel';
   const {heading,address,department,notes}=template(type);
@@ -13,9 +13,16 @@ export function openClaim(saved,seed,apply) {
   dialog.setAttribute('aria-label',heading);
   dialog.innerHTML=`<form class="claim-workspace">
     <div class="claim-actions"><strong>แบบเบิกเงิน • A4 แนวตั้ง</strong>
-      <button type="button" data-preview>ดูตัวอย่าง</button><button type="button" data-download>บันทึก PDF</button>
-      <button type="submit">ใช้ข้อมูลในรายการ</button><button type="button" data-cancel>ยกเลิก</button></div>
-    <p role="status">กรอกช่องสีเหลือง กดใช้ข้อมูลในรายการ แล้วกดบันทึกทั้งหมดเพื่อเก็บใน CRM</p>
+      <button type="button" data-preview>ดูตัวอย่าง</button><button type="button" data-download>Export PDF</button>
+      <button type="button" data-cancel>ยกเลิก</button></div>
+    <p role="status">กรอกช่องสีเหลือง แล้วกด Export PDF จากนั้นเลือกว่าจะบันทึกเข้า CRM หรือไม่</p>
+    <div class="claim-decision" hidden>
+      <strong>ดาวน์โหลด PDF แล้ว ต้องการบันทึกใบเบิกนี้เข้า CRM ด้วยหรือไม่?</strong>
+      <span></span><div><button type="button" data-only>เฉพาะ PDF ไม่บันทึกเข้า CRM</button>
+      <button type="button" data-save>บันทึกเข้า CRM ด้วย</button>
+      <button type="button" data-return>กลับไปแก้ไข</button></div>
+      <div role="alert"></div>
+    </div>
     <div class="claim-scroll"><article class="claim-paper">
       <div class="claim-head"><img alt="Terawatt Energy"><div><h2>${heading}</h2><strong>${company}</strong><div>${address}</div></div></div>
       <div class="claim-info"></div>
@@ -168,8 +175,38 @@ export function openClaim(saved,seed,apply) {
     if (!result) message.textContent='ตรวจวันที่ อัตราต่อกิโลเมตร และยอดรวม ต้องไม่เกิน 100,000,000 บาท';
     return result;
   }
-  if (fuel && !saved && seed.cents) message.textContent='ยอดเดิม '+money(seed.cents)+' บาท • กรอกระยะทางและค่าทางด่วนเพื่อคำนวณยอดใหม่ก่อนกดใช้ข้อมูล';
+  if (fuel && !saved && seed.cents) message.textContent='ยอดเดิม '+money(seed.cents)+' บาท • กรอกระยะทางและค่าทางด่วนเพื่อคำนวณยอดใหม่ก่อนส่งออก';
+  const decision=find('.claim-decision');
   const preview=find('[data-preview]');
+  let exported, busy=false;
+  function choosing(active) {
+    decision.hidden=!active;
+    find('.claim-actions').hidden=message.hidden=active;
+    find('.claim-scroll').inert=active;
+    if (active) find('[data-only]').focus();
+  }
+  find('[data-only]').onclick=()=>{pdfOnly();dialog.close();};
+  find('[data-return]').onclick=()=>{
+    choosing(false);
+    if (paper.hidden) show(false);
+  };
+  dialog.oncancel=event=>{if (busy) event.preventDefault();};
+  find('[data-save]').onclick=async()=>{
+    if (busy || !exported) return;
+    const error=find('[role=alert]');
+    if (!exported.lines.some(line=>line.cents!=null)) {error.textContent='กรุณากลับไปกรอกจำนวนเงินอย่างน้อยหนึ่งรายการ';return;}
+    busy=true;
+    for (const button of decision.querySelectorAll('button')) button.disabled=true;
+    error.textContent='กำลังบันทึก…';
+    try {
+      await apply(exported,totalCents(exported.lines));
+      dialog.close();
+    } catch(e) {error.textContent='ยังไม่ได้บันทึกใน CRM • '+e.message;}
+    finally {
+      busy=false;
+      for (const button of decision.querySelectorAll('button')) button.disabled=false;
+    }
+  };
   async function show(download) {
     if (!download && paper.hidden) {
       paper.hidden=false;canvas.hidden=true;preview.textContent='ดูตัวอย่าง';return;
@@ -185,7 +222,11 @@ export function openClaim(saved,seed,apply) {
         link.download=heading+'-'+(data.date || 'A4')+'-'+(data.name || 'BU SIGENERGY')+'.pdf';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-        message.textContent='สร้าง PDF แล้ว หากต้องการเก็บใน CRM ให้กดใช้ข้อมูลในรายการ แล้วบันทึกทั้งหมด';
+        exported=data;
+        find('[role=alert]').textContent='';
+        find('.claim-decision span').textContent=[data.name,seed.month,money(totalCents(data.lines))+' บาท',
+          seed.replacing?'แทนที่รายการเดิม':'เพิ่มรายการใหม่'].filter(Boolean).join(' · ');
+        choosing(true);
       } else {
         paper.hidden=true;canvas.hidden=false;preview.textContent='กลับไปแก้ไข';
         find('.claim-scroll').scrollTo(0,0);
@@ -194,14 +235,7 @@ export function openClaim(saved,seed,apply) {
   }
   preview.onclick=()=>show(false);
   find('[data-download]').onclick=()=>show(true);
-  form.onsubmit=event=>{
-    event.preventDefault();
-    const data=read();
-    if (!data) return;
-    if (!data.lines.some(line=>line.cents!=null)) {message.textContent='กรุณากรอกจำนวนเงินอย่างน้อยหนึ่งรายการ';return;}
-    apply(data,totalCents(data.lines));
-    dialog.close();
-  };
+  form.onsubmit=event=>event.preventDefault();
   find('[data-cancel]').onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
   document.body.append(dialog);

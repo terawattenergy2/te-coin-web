@@ -1,4 +1,4 @@
-import {claimTypes} from './claim-data.mjs';
+import {claimTypes,thaiDate} from './claim-data.mjs';
 import {openClaim} from './claim-editor.mjs';
 import {createPayrollDialog} from './payroll-dialog.js';
 import {commissionProblemText} from './commission-problems.mjs';
@@ -118,7 +118,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         }
         const row = addExpenseRow({category, description});
         renderExpenseChart();
-        row.querySelector('input[type="number"]').focus();
+        row.querySelector('.claim-bar select').focus();
       };
       actions.append(add);
     }
@@ -168,11 +168,10 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
   function expenseItems() {
     return expenseRowList().map(row => {
       const category = row.querySelector('.company-expense-category-field select').value;
-      const description = row.querySelector(':scope > label select').value;
+      const description = row.querySelector('.expense-description').value;
       const amount = row.querySelector('input[type="number"]').value;
       const date = row.querySelector('input[type="date"]').value;
-      const claim = Object.fromEntries([...row.querySelectorAll('[data-claim-field]')]
-        .map(input => [input.dataset.claimField, input.value.trim()]));
+      const claim = {...row.claimMeta,recordIndex:row.recordIndex};
       return {category, description, cents: amount === '' ? null : Math.round(Number(amount) * 100), date, ...claim, ...(row.claimForm && {claimForm:row.claimForm})};
     });
   }
@@ -197,6 +196,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     row.className = 'company-expense-row';
     const category = document.createElement('select');
     const description = document.createElement('select');
+    description.className='expense-description';
     const amount = document.createElement('input');
     const date = document.createElement('input');
     const month = $('profit-edit-month').value;
@@ -240,49 +240,30 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     remove.textContent = 'เอาออก';
     remove.onclick = () => { row.remove(); renderExpenseChart(); };
     row.append(remove);
-    const disclosure = document.createElement('details');
-    disclosure.className = 'company-expense-claim';
-    disclosure.open = false;
-    const summary = document.createElement('summary');
-    const updateSummary = () => {
-      const heading = [row.querySelector('[data-claim-field="claimant"]').value.trim(),
-        row.querySelector('[data-claim-field="claimTitle"]').value.trim()].filter(Boolean).join(' · ');
-      summary.textContent = heading ? 'ข้อมูลการเบิก · ' + heading : 'ข้อมูลการเบิก';
-    };
-    const fields = document.createElement('div');
-    fields.className = 'profit-grid';
-    for (const {key, label: caption, limit, multiline} of claimFields) {
-      const label = document.createElement('label');
-      const input = document.createElement(key === 'claimant' ? 'select' : multiline ? 'textarea' : 'input');
-      input.dataset.claimField = key;
-      if (key === 'claimant') {
-        setOptions(input, 'เลือกผู้เบิก', buSigSellers.map(([, th, en]) => th + ' / ' + en), item[key]);
-      } else {
-        input.maxLength = limit;
-        input.value = item[key] ?? '';
-      }
-      if (multiline) input.rows = 3;
-      input.oninput = updateSummary;
-      label.textContent = caption;
-      label.append(input);
-      fields.append(label);
-    }
-    const categoryField = row.querySelector('.company-expense-category-field');
-    fields.append(categoryField);
+    row.recordIndex=item.recordIndex ?? -1;
+    row.claimMeta=Object.fromEntries(claimFields.filter(({key})=>item[key]).map(({key})=>[key,item[key]]));
+    const summary=document.createElement('div');
+    summary.className='claim-overview';
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.textContent = 'เปิดแบบเบิก / บันทึก PDF (A4)';
     row.claimForm = item.claimForm;
-    const name = fields.querySelector('[data-claim-field="claimant"]');
     function syncClaim() {
-      amount.readOnly = Boolean(row.claimForm);
-      name.disabled = Boolean(row.claimForm);
-      if (row.claimForm) {
-        const saved = row.claimForm.name ?? '';
-        setOptions(name, 'เลือกผู้เบิก', buSigSellers.map(([,th])=>th), saved);
-        amount.title = 'แก้ยอดในแบบเบิก';
+      const doc=row.claimForm;
+      amount.readOnly=Boolean(doc);
+      if (doc) amount.title='แก้ยอดในแบบเบิก';
+      const heading=document.createElement('strong');
+      heading.textContent='ข้อมูลการเบิก';
+      const detail=document.createElement('span');
+      detail.textContent=[doc?.name || row.claimMeta.claimant,doc?.date && thaiDate(doc.date),
+        doc ? doc.lines.filter(line=>line.cents!=null).length+' รายการ' : row.claimMeta.claimTitle]
+        .filter(Boolean).join(' · ') || 'เลือกประเภทเอกสารเพื่อเริ่มกรอก';
+      summary.replaceChildren(heading,detail);
+      if (!doc && (row.claimMeta.claimPurpose || row.claimMeta.claimDetails)) {
+        const old=document.createElement('small');
+        old.textContent=[...new Set([row.claimMeta.claimPurpose,row.claimMeta.claimDetails].filter(Boolean))].join(' · ');
+        summary.append(old);
       }
-      updateSummary();
     }
     const type=document.createElement('select');
     type.setAttribute('aria-label','ประเภทเอกสารเบิก');
@@ -292,22 +273,46 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
     edit.onclick = () => {
       const existing=row.claimForm;
       const changed=existing && ((existing.type==='fuel') !== (type.value==='fuel'));
-      if (changed && !confirm('การใช้แบบใหม่จะแทนที่รายละเอียดแบบเดิมเมื่อกดใช้ข้อมูลในรายการ ต้องการเปิดแบบใหม่หรือไม่')) return;
+      if (changed && !confirm('การใช้แบบใหม่จะแทนที่รายละเอียดแบบเดิมเมื่อเลือกบันทึกเข้า CRM ต้องการเปิดแบบใหม่หรือไม่')) return;
+      const version=editVersion;
       openClaim(changed?null:existing, {
-      type:type.value,month,
-      name:name.value.split(' / ')[0], date:date.value, budget:category.value,
-      description:description.value, cents:amount.value === '' ? null : Math.round(Number(amount.value)*100),
-    }, (data,total) => {
-      row.claimForm=data;
-      amount.value=(total/100).toFixed(2);
-      syncClaim();
-      renderExpenseChart();
-    });
+        type:type.value,month,replacing:row.recordIndex!==-1, name:(row.claimMeta.claimant || '').split(' / ')[0],
+        date:date.value,budget:category.value,description:description.value,
+        cents:amount.value===''?null:Math.round(Number(amount.value)*100),
+      }, async (data,total) => {
+        if (saving || loadedMonth!==month || version!==editVersion) throw Error('กรุณาโหลดเดือนที่ต้องการอีกครั้ง');
+        const lines=data.lines.filter(line=>line.cents!=null);
+        const firstDate=[data.date,...lines.map(line=>line.date)].find(d=>d?.startsWith(month+'-'));
+        const meta={claimant:data.name ?? '',claimTitle:claimTypes[data.type],
+          claimPurpose:(data.type==='fuel'?lines.map(l=>l.purpose).filter(Boolean).join(' · '):data.budget ?? '').slice(0,250),
+          claimDetails:lines.map(l=>l.place || l.description).filter(Boolean).join(' · ').slice(0,500)};
+        const next={category:category.value,description:description.value,date:date.value || firstDate || '',
+          cents:total,claimForm:data,...meta};
+        if (!parseExpenseItems([next],month)) throw Error('กรุณาตรวจหมวดและรายการย่อยก่อนบันทึก');
+        const saveClaim={index:row.recordIndex,revision:editorData?.updatedAt ?? null,item:next};
+        const record=await saveRecord(month,{month,saveClaim});
+        if (version!==editVersion) return;
+        if (row.recordIndex===-1) row.recordIndex=record.expenseItems.length-1;
+        editorData=record;
+        records.delete(month);
+        row.claimForm=data;
+        row.claimMeta=meta;
+        date.value=next.date;
+        amount.value=(total/100).toFixed(2);
+        form.elements.bu.value='';
+        summaryMonth.value=month;
+        syncClaim();
+        renderExpenseChart();
+        saveStatus.textContent='บันทึกใบเบิกนี้เข้า CRM แล้ว';
+      }, () => {
+        if (row.recordIndex===-1 && !amount.value && !row.claimForm) {row.remove();renderExpenseChart();}
+        if (existing) type.value=existing.type ?? 'cash';
+        saveStatus.textContent='ส่งออก PDF เท่านั้น ไม่ได้บันทึกใบเบิกเข้า CRM';
+      });
     };
     const bar=document.createElement('div');
     bar.className='claim-bar';
-    disclosure.append(summary,fields);
-    bar.append(disclosure,type,edit);
+    bar.append(summary,type,edit);
     row.append(bar);
     syncClaim();
     (expenseGroups.get(item.category) ?? legacyExpenseRows).append(row);
@@ -821,7 +826,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       $('profit-import-options').open = Boolean(!calculatedItems && importFields.some(field => data?.[field] != null));
       $('company-expense-zero').checked = data?.bu === 0 && !data?.expenseItems?.length;
       clearExpenseRows();
-      for (const item of data?.expenseItems ?? []) addExpenseRow(resolveExpenseNames(item, groupDefinitions));
+      for (const [recordIndex,item] of (data?.expenseItems ?? []).entries())
+        addExpenseRow({...resolveExpenseNames(item, groupDefinitions),recordIndex});
       if (expenseRowList().length) form.elements.bu.value = '';
       renderExpenseChart();
       importToggle.checked = !cifItems.children.length && (Boolean(data?.importEntry) || !importFields.some(field => data?.[field] != null));
@@ -984,9 +990,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       if (invalid !== -1) {
         const row = expenseRowList()[invalid];
         const item = items[invalid];
-        const missing = item.category ? item.description ? 'input[type="number"]' : ':scope > label select' :
+        const missing = item.category ? item.description ? 'input[type="number"]' : '.expense-description' :
           '.company-expense-category-field select';
-        if (!item.category) row.querySelector('details').open = true;
         row.querySelector(missing).focus();
         saveStatus.textContent = 'กรุณาเลือกหมวด รายการย่อย และกรอกจำนวนเงินให้ครบในรายการที่ ' + (invalid + 1);
         return;
@@ -1023,7 +1028,10 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       if (version !== editVersion) return;
       records.delete(month);
       editorData = data;
-      if (company && data.expenseItems.length) form.elements.bu.value = '';
+      if (company && data.expenseItems.length) {
+        form.elements.bu.value = '';
+        expenseRowList().forEach((row,index)=>{row.recordIndex=index;});
+      }
       if (!company) {
         fromField.value = month + '-01';
         toField.value = lastDayOfMonth(month);
@@ -1039,7 +1047,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       if (version === editVersion) {
         saving = false;
         for (const input of expenseRows.querySelectorAll('select, input, textarea, button'))
-          input.disabled = input.dataset.claimField === 'claimant' && Boolean(input.closest('.company-expense-row')?.claimForm);
+          input.disabled = false;
         editMonth.disabled = false;
         for (const control of controls) {
           control.disabled = control.tagName === 'FIELDSET' && control.hidden;

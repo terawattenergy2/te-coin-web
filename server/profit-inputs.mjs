@@ -80,3 +80,19 @@ export async function resolveProfitExpenses(flow, month, numbers) {
   }
   return expenses;
 }
+
+// A PDF export can save one claim without committing unrelated drafts in the monthly editor.
+export function mergeExpenseClaim(current,month,change) {
+  const {index,revision,item}=change;
+  if ((current?.updatedAt ?? null)!==revision) return null;
+  const items=[...(current?.expenseItems ?? [])];
+  if (!items.length && current?.bu>0) return null;
+  if (!Number.isInteger(index) || index < -1 || index>=items.length || !item?.claimForm) return null;
+  if (index===-1) items.push(item);
+  else items[index]=item;
+  const expenseItems=parseExpenseItems(items,month);
+  if (!expenseItems) return null;
+  const previous=current ?? parseProfitInputs({month,expenseNumbers:null});
+  if (!previous) return null;
+  return {...previous,month,expenseItems,bu:expenseItems.reduce((sum,x)=>sum+x.cents,0)};
+}

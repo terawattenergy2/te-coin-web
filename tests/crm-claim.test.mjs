@@ -37,3 +37,16 @@ test('purchase and cash form types survive saving and unsupported types fail',()
   for (const type of ['purchase','cash']) assert.equal(parseClaim({...claimForm,type},620000).type,type);
   assert.equal(parseClaim({...claimForm,type:'invalid'},620000),null);
 });
+
+import {mergeExpenseClaim} from '../server/profit-inputs.mjs';
+test('single claim replaces only its original row, preserving unrelated monthly data',()=>{
+  const initial={month:'2027-01',updatedAt:'v1',bu:246,expenseItems:[{category:'BU',description:'fuel',cents:123},{category:'BU',description:'food',cents:123}],base:777};
+  const change={index:0,revision:'v1',item};
+  const next=mergeExpenseClaim(initial,initial.month,change);
+  assert.equal(next.bu,620123);
+  assert.equal(next.base,777);
+  assert.equal(next.expenseItems[1].description,'food');
+  assert.equal(initial.bu,246);
+  assert.equal(mergeExpenseClaim(initial,initial.month,{...change,revision:'old'}),null);
+  assert.equal(mergeExpenseClaim(null,initial.month,{index:-1,revision:null,item}).bu,620000);
+});
