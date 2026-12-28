@@ -402,7 +402,7 @@ export function createCommissionUI({getRules, saveRule, saveExclusions, sellerNa
         stacked(money(item.basis), item.depositQuote && 'ยอดมัดจำก่อน VAT ของรายการ'), item.groupsAndLevels?.join(' / ') || '—',
         item.appliedRate == null ? '—' : stacked(percentage(item.appliedRate), item.rateKinds.join(' / ') + ' · ' + item.ruleDate),
         stacked(item.commissionCents == null ? 'รอตรวจ' : money(item.commissionCents),
-          item.productCommissionExcluded ? 'สินค้าไม่คิดค่าคอม' : item.commissionWaived ? 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น' : item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
+          item.commissionDeferred ? 'ค่าคอมรวมในงวดสุดท้าย' : item.productCommissionExcluded ? 'สินค้าไม่คิดค่าคอม' : item.commissionWaived ? 'ไม่คิดค่าคอม · ของแถมโปรโมชั่น' : item.issue || money(item.basis) + ' × ' + percentage(item.appliedRate)),
       ];
       const headings = body.closest('table').tHead.rows[0].cells;
       for (const [index, value] of values.entries()) {

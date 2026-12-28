@@ -619,9 +619,10 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       if (version !== reportVersion) return;
       const selected = salesMonths.map(key => priceSigSales(reportMonth(salesReport, key, false), key, catalog, {from, to, sellerMatches, rules, workbook, datedPricing:true, ...review, dashboardRevenue:true}));
       const adminExpenses = individual ? null : adminExpensesForRange(salesMonths, inputs, from, to);
-      const knownSales = selected.map(row => row.sales).filter(Number.isSafeInteger);
+      const dashboardSales = salesReport.dashboardRows.filter(row =>
+        !row[14] && row[7] === 'Sigenergy' && matchesDateRange(row[2], from, to) && sellerMatches(row[3]));
       const monthly = {
-        sales: knownSales.length ? sumKnown(knownSales) : null,
+        sales: sumKnown(dashboardSales.map(row => Number.isFinite(row[12]) ? Math.round(row[12] * 100) : null)),
         base: sumKnown(selected.map(row => row.base)),
         commission: sumKnown(selected.map(row => row.commission)),
         bu: adminExpenses && !adminExpenses.undated ? adminExpenses.subtotal ?? 0 : null,
@@ -656,8 +657,8 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
       }
       issueList.update(issueRows.values(), pendingBase, reviewedRows.values());
       $('profit-sales-basis').textContent = source === 'invoices'
-        ? 'ยอดขาย Sigenergy ที่รับครบ 100% ไม่รวม VAT · รวมงวดก่อนเทียบ BaseCost · ตามวันที่ออก INV'
-        : 'ยอดขาย Sigenergy ที่รับครบ 100% ไม่รวม VAT · รวมงวดก่อนเทียบ BaseCost · ตามวันที่ออก RE งวดสุดท้าย';
+        ? 'ยอดขายสุทธิ Sigenergy จากแดชบอร์ด · ชำระครบ 100% ก่อน VAT · ต้นทุนและค่าคอมรวมงวดตามสินค้า · ตามวันที่ออก INV'
+        : 'ยอดขายสุทธิ Sigenergy จากแดชบอร์ด · ชำระครบ 100% ก่อน VAT · ต้นทุนและค่าคอมรวมงวดตามสินค้า · ตามวันที่ออก RE งวดสุดท้าย';
       function renderTotals(costs, expenseError) {
         const recordedSalaryMonths = salesMonths.filter(key => Array.isArray(inputs.get(key)?.manualSalary)).length;
         const salaryDocs = salesMonths.flatMap(key => inputs.get(key)?.manualSalary ?? [])
@@ -715,7 +716,7 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         const shownD = adminExpenses ? adminExpenses.subtotal ?? 0 : null;
         const provisionalNet = estimateGrossProfit(result.gross ?? provisionalGross, shownD, salarySubtotal);
         for (const [label, value, total] of [
-          ['A · ยอดขาย', monthly.sales], [baseLabel, shownBase],
+          ['A · ยอดขายสุทธิ', monthly.sales], [baseLabel, shownBase],
           ['C · ค่าคอมมิชชัน', shownCommission],
           [referenceCostLines ? 'Gross Profit อ้างอิง (A − B − C)' : 'Gross Profit (A − B − C)', result.gross ?? provisionalGross, true], ['D · ค่าใช้จ่ายที่แอดมินบันทึก', shownD],
           ['E · เงินเดือน', salarySubtotal], [referenceCostLines ? 'Net Profit อ้างอิง (Gross Profit − D − E)' : 'Net Profit (Gross Profit − D − E)', result.operatingNet ?? provisionalNet, true],
@@ -736,10 +737,6 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
           if (label.startsWith('E ·')) addNote(row.cells[1], recordedSalaryMonths === salesMonths.length
             ? 'ยอดที่แอดมินบันทึกตามวันที่จ่าย' : recordedSalaryMonths
               ? 'ยอดบางส่วน · ยังบันทึกไม่ครบทุกเดือน' : 'ยังไม่มีเงินเดือนที่แอดมินบันทึก');
-          if (label === 'A · ยอดขาย') {
-            const voucherTotal = selected.reduce((total, period) => total + period.voucherTotal, 0);
-            if (voucherTotal) addNote(row.cells[1], 'รวมเงินชดเชยจาก Sigenergy ' + showMoney(voucherTotal) + ' บาท');
-          }
           if (label === 'C · ค่าคอมมิชชัน') commissionReview(row.cells[1], selected, 'sales');
           if (label !== baseLabel) continue;
           if (monthly.base == null) {

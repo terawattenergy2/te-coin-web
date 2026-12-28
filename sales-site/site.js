@@ -315,7 +315,7 @@ const profit = createProfit({
       line[7] = receiptGroup.brand;
       line[8] = receiptGroup.category;
       return line;
-    });
+    }, classifyReportRow);
   },
   readReport: async source => {
     const [report] = await Promise.all([readSourceReport(source), readSellerGroups()]);

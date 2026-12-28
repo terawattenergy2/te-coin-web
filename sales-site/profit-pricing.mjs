@@ -364,8 +364,11 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
         : 'ราคาเทียบตรง แต่ต้นทุน DDP ขาดหรือแตกต่างกันระหว่างฉบับ';
       issues.push({lineKey, documentKey: source + ':' + id, number, model, kind: 'B', reason: baseIssue});
     }
-    const appliedRate = !productCommissionExcluded && !commissionWaived && rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
-    const commissionCents = productCommissionExcluded || commissionWaived ? 0 : appliedRate == null ? null : Math.round(net * appliedRate / 100);
+    const commissionDeferred = Boolean(dashboardRevenue && payment?.costDeferred);
+    const commissionBasis = commissionDeferred || salesCents == null ? null : salesCents + (dashboardRevenue ? costDeposit?.amount ?? 0 : 0);
+    const appliedRate = !commissionDeferred && !productCommissionExcluded && !commissionWaived && rateKnown ? (decision ? decision.rate : matchingRates.values().next().value) : null;
+    const commissionCents = commissionDeferred || productCommissionExcluded || commissionWaived ? 0
+      : appliedRate == null ? null : Math.round(commissionBasis * appliedRate / 10000);
     const commissionNeedsReview = commissionCents == null &&
       Boolean((schedule || options.length || historicalMatches.length) && (hasUnits || deposit));
     if (excludePendingTotals && (baseNeedsReview || commissionNeedsReview)) {
@@ -428,7 +431,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
       hasSavedCost: Boolean(savedCost?.choice),
       costConfirmation: confirmedCost && {...confirmedCost, reference:savedCost.reference},
       needsProductMapping: Boolean(catalog) && (!options.length && !historicalMatches.length || unitCost == null && options.length > 1), quantity: hasUnits ? quantity : null, unit,
-      unitPrice, basis: Number.isFinite(net) ? Math.round(net * 100) : null, appliedRate, commissionCents,
+      unitPrice, basis: commissionBasis, appliedRate, commissionCents, commissionDeferred,
       groupsAndLevels: relevantMatches.length
         ? [...new Set(relevantMatches.map(match => match.product.group + ' · ' + labelFor(match)))]
         : decision ? [decision.group + ' · ' + (priceTierLabels[decision.group]?.[decision.level] ?? decision.level)] : [],

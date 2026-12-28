@@ -15,10 +15,13 @@ function indexLines(rows, source, classify) {
   return groups;
 }
 
-export function completedProfitReport(dataset, source, classify = row => row) {
+export function completedProfitReport(dataset, source, classify = row => row, classifyDashboard = classify) {
   if (!dataset.completedSales) throw Error('ยังไม่มีข้อมูลจับคู่ใบแบ่งชำระ กรุณาดึงข้อมูลล่าสุด');
   const invoices = source === 'invoices';
   const groups = indexLines(dataset.rows, source, classify);
+  // Match the dashboard's “ยอดที่ชำระครบ” document source.
+  const prefix = invoices ? 'paid-inv:' : 'qt:';
+  const dashboardRows = dataset.rows.filter(row => String(row[0]).startsWith(prefix)).map(classifyDashboard);
   const rows = [];
   const payments = new Map();
   const costDeposits = new Map();
@@ -89,7 +92,7 @@ export function completedProfitReport(dataset, source, classify = row => row) {
         {amount:item.costDepositCents, receipts:job.costDepositReceipts});
     }
   }
-  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments,costDeposits};
+  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments,costDeposits,dashboardRows};
   const standalone = [...groups].filter(([id]) => !claimed.has(id)).flatMap(([, lines]) => lines);
   if (invoices) {
     const unclaimedReceipts = (dataset.receiptTotals ?? []).filter(row => !claimedReceipts.has(String(row[0])));
@@ -114,5 +117,5 @@ export function completedProfitReport(dataset, source, classify = row => row) {
       if (payment) payments.set(row, payment);
     }
   }
-  return {meta:{...dataset.meta, source}, rows, payments, costDeposits};
+  return {meta:{...dataset.meta, source}, rows, payments, costDeposits, dashboardRows};
 }
