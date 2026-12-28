@@ -355,9 +355,15 @@ async function showReceiptProducts(number, receiptId) {
   if (matches.length !== 1) return;
   const epoch = loginEpoch;
   try {
-    const {items, missing, quotePayment} = await json(await reportRequest('receipt-items', 'GET', matches[0][0], undefined, 'receipts'));
+    const {items, missing, quotePayment, invoiceReconciliation} = await json(await reportRequest('receipt-items', 'GET', matches[0][0], undefined, 'receipts'));
     if (epoch !== loginEpoch || !dialog.open || $('receipt-products-title').textContent !== 'สินค้าในใบเสร็จ ' + number) return;
     status.textContent = items.length ? 'จำนวนสินค้าตามเอกสารที่แสดงในวงเล็บ' : 'ยังไม่พบรายการสินค้าจากเอกสารต้นทาง';
+    if (invoiceReconciliation) {
+      const {net, gross, credit} = invoiceReconciliation;
+      status.textContent = net == null ? 'ยังตรวจยอดสุทธิจาก INV และ CN ไม่ครบ' :
+        (credit ? 'ยอดสุทธิหลังหักใบลดหนี้ ' : 'ยอดสุทธิ ') + projectMoney.format(net) + ' บาทก่อน VAT · รวม VAT ' +
+        projectMoney.format(gross) + ' บาท';
+    }
     if (quotePayment) {
       const {number, net, paid, remaining, receipts, invoices = [], depositPercent} = quotePayment;
       const outstanding = invoices.some(invoice => invoice.awaiting);
@@ -382,6 +388,12 @@ async function showReceiptProducts(number, receiptId) {
     if (missing?.length) status.textContent += ' · ยังอ่านรายละเอียดไม่ได้จาก ' + missing.join(', ');
     list.replaceChildren(...items.map(item => {
       const li = document.createElement('li');
+      if (item.netAmount != null) {
+        const quantity = item.creditNote ? '' : [item.quantity, item.unit].filter(Boolean).join(' ');
+        li.textContent = [item.creditNote ? 'ใบลดหนี้ ' + item.source : item.source,
+          item.name, quantity, projectMoney.format(item.netAmount) + ' บาทก่อน VAT'].filter(Boolean).join(' · ');
+        return li;
+      }
       li.textContent = [item.name, !Number.isFinite(Number(item.quantity)) || Number(item.quantity) === 0 ? 'ไม่พบจำนวนในเอกสาร' : [item.quantity, item.unit].filter(value => value != null).join(' ')]
         .join(' · ') + (item.quoteAmount != null ? ' · ยอดรายการตาม QT ' + projectMoney.format(item.quoteAmount) + ' บาท' : '') +
         (item.source ? ' (' + item.source + ')' : '');
@@ -1043,8 +1055,8 @@ window.addEventListener('message', async event => {
     }
     const epoch = loginEpoch;
     try {
-      const {items, missing, quotePayment} = await json(await reportRequest('receipt-items', 'GET', id));
-      if (epoch === loginEpoch) event.source.postMessage({type:'crm-receipt-items-result', id, items, missing, quotePayment}, '*');
+      const {items, missing, quotePayment, invoiceReconciliation} = await json(await reportRequest('receipt-items', 'GET', id));
+      if (epoch === loginEpoch) event.source.postMessage({type:'crm-receipt-items-result', id, items, missing, quotePayment, invoiceReconciliation}, '*');
     } catch {
       if (epoch === loginEpoch) event.source.postMessage({type:'crm-receipt-items-result', id, error:true}, '*');
     }

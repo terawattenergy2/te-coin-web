@@ -1,3 +1,4 @@
+import {receiptInvoiceDetail} from './receipt-invoice-detail.mjs';
 import {paymentIssue} from './payment-review.mjs';
 import {crmDate, crmDocument, newestFirst} from './crm-period.mjs';
 import {defaultCommissionExclusions, parseCommissionExclusions} from '../sales-site/commission-exclusions.mjs';
@@ -825,6 +826,8 @@ export async function handler(req,res){
    if (String(receipt.status) !== '5' || String(receipt.statusString).toLowerCase() !== 'paid') {
     return reply(404, {message: 'ไม่พบใบเสร็จที่ชำระครบ'});
    }
+   const invoiceDetail = await receiptInvoiceDetail(receipt, fetchSalesDocument);
+   if (invoiceDetail) return reply(200, invoiceDetail);
    const direct = documentItems(receipt).filter(item => item.name.trim() && !/^[-–—]+$/.test(item.name.trim()));
    const toItems = (items, source) => items.map(({name, quantity, unit}) => ({name, quantity, unit, source}));
    const sources = new Map();

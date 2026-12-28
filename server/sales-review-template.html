@@ -547,6 +547,9 @@ window.addEventListener('message', event => {
  if (event.source !== parent || result?.type !== 'crm-receipt-items-result' || list?.dataset.receiptId !== result.id) return;
  const items = result.items ?? [];
  list.innerHTML = items.length ? '<p>รายการจากเอกสารต้นทาง</p><ul>' + items.map(item =>
+   item.netAmount != null ? '<li>' + E([item.creditNote ? 'ใบลดหนี้ ' + item.source : item.source,
+     item.name, item.creditNote ? '' : [item.quantity, item.unit].filter(Boolean).join(' '),
+     money(item.netAmount) + ' บาทก่อน VAT'].filter(Boolean).join(' · ')) + '</li>' :
    '<li>'+E(item.name)+' · '+E((knownQuantity(item.quantity) ? item.quantity : 'ไม่พบจำนวนในเอกสาร'))+' '+E(item.unit || '')+(item.quoteAmount!=null?' · ยอดรายการตาม QT '+E(money(item.quoteAmount))+' บาท':'')+' ('+E(item.source || '')+')</li>').join('')+'</ul>'
    : '<p>'+ (result.error ? 'อ่านรายละเอียดจาก FlowAccount ไม่สำเร็จ' : 'ยังไม่พบรายการสินค้าจากเอกสารต้นทาง')+'</p>';
  for (const cell of $('detailBody').querySelectorAll('[data-quantity-product]')) {
@@ -558,6 +561,12 @@ window.addEventListener('message', event => {
      const {quantity, unit, source} = products[0];
      cell.textContent = quantityText({quantity:Number(quantity), unit, source});
    }
+ }
+ if (result.invoiceReconciliation) {
+   const {net, gross, credit} = result.invoiceReconciliation;
+   const headline = net == null ? 'ยังตรวจยอดสุทธิจาก INV และ CN ไม่ครบ' :
+     (credit ? 'ยอดสุทธิหลังหักใบลดหนี้ ' : 'ยอดสุทธิ ') + money(net) + ' บาทก่อน VAT · รวม VAT ' + money(gross) + ' บาท';
+   list.insertAdjacentHTML('afterbegin', '<p>' + E(headline) + '</p>');
  }
  if (result.quotePayment) {
    const links = (result.quotePayment.invoices ?? []).filter(invoice => /^\d{1,20}$/.test(invoice.id))
