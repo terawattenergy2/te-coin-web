@@ -184,3 +184,31 @@ test('duplicate or missing serial in a batch cannot settle an invoice',()=>{
   re.items[1].documentSerial=inv.documentSerial;
   assert.ok(run().reason);
 });
+
+test('Base Cost uses the full paid pre-VAT amount of an explicit deposit and balance once', () => {
+  const model = 'Sigen Neo 6.0 SP';
+  const item = {name:model, quantity:1, total:30400};
+  const quote = document('1', 'QT2026010001', 30400, {items:[item]});
+  const link = type => ({referenceDocumentType:'3', referenceId:'1', type});
+  const deposit = document('2', 'INV2026010002', 6080, {referencedByMe:[link(13)], reference:'QT2026010001'});
+  const balance = document('3', 'INV2026010003', 24320, {
+    items:[item], totalAfterDiscount:30400, referencedByMe:[link(15)], reference:'QT2026010001',
+  });
+  const invoiceMap = new Map([['2',deposit], ['3',balance]]);
+  const paid = {status:'5', statusString:'paid'};
+  const first = document('4', 'RE2026010004', 6080, {...paid, reference:'INV2026010002'});
+  const last = document('5', 'RE2026010005', 24320, {...paid, reference:'INV2026010003', publishedOn:'2026-01-02'});
+  const report = receipts => buildCompletedSales([quote], invoiceMap, traceSaleDocuments([
+    ['3',[quote]], ['7',invoiceMap.values()], ['9',receipts],
+  ], {strictContact:true}));
+  assert.equal(report([last]).jobs.find(job => job.id === '3').costDepositReceipts, undefined);
+  const completed = report([first,last]);
+  const profit = completedProfitReport({meta:{}, products:completed.products, completedSales:completed, rows:[]}, 'receipts');
+  const catalog = {version:'v', products:[{model, sku:'neo', group:'Resi', cost:27974.57, prices:{C2:[3040000]}}]};
+  const priced = priceSigSales(profit, '2026-01', catalog, {dashboardRevenue:true});
+  const closing = priced.commissionItems.find(row => row.number === 'RE2026010005');
+  assert.equal(closing.costBasis, 3040000);
+  assert.equal(closing.baseNeedsReview, false);
+  assert.equal(priced.base, 2797457);
+  assert.equal(priced.sales, 3040000);
+});

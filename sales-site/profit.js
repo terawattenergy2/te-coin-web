@@ -36,7 +36,7 @@ function reportMonth(report, month, reconcilePayments = true) {
       months.get(key).push(row);
     }
     rowsByReportMonth.set(report, months);
-    paymentsByReport.set(report, reconcilePayments ? reconcileInstallments(report) : {payments:report.payments});
+    paymentsByReport.set(report, reconcilePayments ? reconcileInstallments(report) : {payments:report.payments, costDeposits:report.costDeposits});
   }
   return {meta: report.meta, rows: rowsByReportMonth.get(report).get(month) ?? [], ...paymentsByReport.get(report)};
 }

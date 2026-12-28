@@ -302,7 +302,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     const confirmedCost = costChoices.find(candidate => candidate.choice === savedCost?.choice);
     const unitCost = confirmedCost?.cost ?? matchedCostFor(relevantMatches);
     const salesCents = Number.isFinite(net) ? Math.round(net * 100) : null;
-    const excludeCost = Boolean(charge) || salesCents === 0;
+    const excludeCost = Boolean(charge || payment?.costDeferred) || salesCents === 0;
     const hasSoldUnits = hasUnits && salesCents != null && Math.sign(quantity) === Math.sign(salesCents);
     const costFor = cost => hasSoldUnits && !excludeCost && cost != null
       ? Math.round(cost * quantity * 100) : null;
@@ -335,7 +335,7 @@ export function priceSigSales(report, month, catalog, {from, to, sellerMatches =
     let baseIssue = '';
     let baseNeedsReview = false;
     if (excludeCost) {
-      baseIssue = deposit ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
+      baseIssue = deposit || payment?.costDeferred ? 'รับมัดจำก่อน · ต้นทุนจะคิดจากรายการขายจริง' :
         charge ? 'รายการค่าบริการหรือค่าใช้จ่ายที่ปันให้สินค้า' : 'รายการนี้ไม่มียอดขายสุทธิ';
     } else if (costKnown) {
       const unitOverCost = unitPrice > 0 && salesCents > 0 && Math.round(unitCost * 100) > unitPrice;

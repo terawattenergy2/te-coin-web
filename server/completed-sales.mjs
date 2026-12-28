@@ -10,6 +10,50 @@ const dateOf = doc => String(doc.publishedOn ?? doc.documentDate ?? '').slice(0,
 const active = doc => ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))) &&
   !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim());
 
+// FlowAccount links installment invoices to the quotation with type 13
+// (deposit) and type 15 (balance). Use the amounts reconciled to each INV,
+// including the INV's own allocation in a batch receipt.
+function linkCostInstallments(jobs, invoices) {
+  const groups = new Map();
+  const byInvoice = new Map(jobs.filter(job => job.invoiceBased).map(job => [job.id, job]));
+  for (const invoice of invoices.values()) {
+    if (!active(invoice) || !invoice.contactId) continue;
+    const links = (invoice.referencedByMe ?? []).filter(link =>
+      String(link.referenceDocumentType) === '3' && link.referenceId &&
+      ['13', '15'].includes(String(link.type)));
+    if (links.length !== 1) continue;
+    const [link] = links;
+    const key = JSON.stringify([String(invoice.contactId), String(link.referenceId)]);
+    const entries = groups.get(key) ?? [];
+    entries.push({invoice, stage: String(link.type)});
+    groups.set(key, entries);
+  }
+  for (const entries of groups.values()) {
+    const deposits = entries.filter(entry => entry.stage === '13');
+    const balances = entries.filter(entry => entry.stage === '15');
+    if (!deposits.length || balances.length !== 1) continue;
+    const {invoice} = balances[0];
+    const balance = byInvoice.get(idOf(invoice));
+    const advances = deposits.map(entry => byInvoice.get(idOf(entry.invoice)));
+    if (!balance || balance.reason || !(balance.expected > 0) ||
+        advances.some(job => !job || job.reason || !(job.expected > 0) || job.date > balance.date)) continue;
+    const receipts = advances.flatMap(job => job.receipts);
+    const allReceipts = [...receipts, ...balance.receipts];
+    if (new Set(allReceipts.map(doc => doc.id)).size !== allReceipts.length) continue;
+    const advance = advances.reduce((sum, job) => sum + job.expected, 0);
+    const fullNet = cents(invoice.totalAfterDiscount) ??
+      ((cents(invoice.subTotal) ?? 0) - (cents(invoice.discountAmount) ?? 0));
+    if (balance.expected + advance !== fullNet ||
+        balance.lines.some(line => !(line.cents > 0)) ||
+        balance.lines.reduce((sum, line) => sum + line.cents, 0) !== balance.expected) continue;
+    const allocated = allocate(balance.lines.map(line => line.cents), advance / 100);
+    if (allocated.some(amount => amount == null)) continue;
+    balance.costDepositReceipts = receipts.map(doc => doc.number);
+    balance.lines.forEach((line, index) => { line.costDepositCents = cents(allocated[index]); });
+    advances.forEach(job => { job.costDeferred = true; });
+  }
+}
+
 export function buildCompletedSales(quotes, invoices, trace, candidates = new Map()) {
   const jobs = [], products = new Map(), byInvoice = new Map();
   const unique = docs => [...new Map(docs.map(doc=>[doc.key,doc])).values()];
@@ -147,6 +191,7 @@ export function buildCompletedSales(quotes, invoices, trace, candidates = new Ma
       date:reason?dateOf(doc):date,reason,lines,invoices:[{...summary(doc),cents:expected,status:doc.statusString,seller:doc.salesName}],
       receipts,billing:billing.map(summary),quoteNumber:fromQuote.length?quote.number:undefined});
   }
+  linkCostInstallments(jobs, invoices);
   return {invoiceBased:true,jobs,products:[...products.values()],unlinkedCount:unmatched.length};
 }
 

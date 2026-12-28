@@ -21,6 +21,7 @@ export function completedProfitReport(dataset, source, classify = row => row) {
   const groups = indexLines(dataset.rows, source, classify);
   const rows = [];
   const payments = new Map();
+  const costDeposits = new Map();
   const claimed = new Set();
   const membership = new Map();
   const products = new Map(dataset.products.map(product => [product.key, product]));
@@ -41,6 +42,7 @@ export function completedProfitReport(dataset, source, classify = row => row) {
       productLines.set(line.key, existing ? {
         key: line.key, cents: existing.cents + line.cents,
         quantity: existing.quantity != null && line.quantity != null ? existing.quantity + line.quantity : null,
+        costDepositCents: (existing.costDepositCents ?? 0) + (line.costDepositCents ?? 0),
         rawCents: existing.rawCents != null && line.rawCents != null ? existing.rawCents + line.rawCents : null,
       } : line);
     }
@@ -81,10 +83,13 @@ export function completedProfitReport(dataset, source, classify = row => row) {
       line[26] = {originalNet: anchor?.[26]?.originalNet ?? anchor?.[12]};
       const classified = classify(line);
       rows.push(classified);
-      payments.set(classified, {complete:true, date:job.date, numbers:job.receipts.map(doc => doc.number)});
+      payments.set(classified, {complete:true, date:job.date, numbers:job.receipts.map(doc => doc.number),
+        costDeferred:job.costDeferred});
+      if (item.costDepositCents > 0) costDeposits.set(classified,
+        {amount:item.costDepositCents, receipts:job.costDepositReceipts});
     }
   }
-  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments};
+  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments,costDeposits};
   const standalone = [...groups].filter(([id]) => !claimed.has(id)).flatMap(([, lines]) => lines);
   if (invoices) {
     const unclaimedReceipts = (dataset.receiptTotals ?? []).filter(row => !claimedReceipts.has(String(row[0])));
@@ -109,5 +114,5 @@ export function completedProfitReport(dataset, source, classify = row => row) {
       if (payment) payments.set(row, payment);
     }
   }
-  return {meta:{...dataset.meta, source}, rows, payments};
+  return {meta:{...dataset.meta, source}, rows, payments, costDeposits};
 }
