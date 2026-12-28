@@ -253,7 +253,10 @@
   }
 
   function renderReceiptItems(items) {
-    return `<ul class="dashboard-receipt-items">${items.map(({name, quantity, unit, source, quoteAmount}) =>
+    return `<ul class="dashboard-receipt-items">${items.map(({name, quantity, unit, source, quoteAmount, netAmount, creditNote}) =>
+      netAmount != null ? '<li>' + E([creditNote ? 'ใบลดหนี้ ' + source : source, name,
+        creditNote || !knownQuantity(quantity) ? '' : num(quantity) + (unit ? ' ' + unit : ''),
+        money(netAmount) + ' บาทก่อน VAT'].filter(Boolean).join(' · ')) + '</li>' :
       `<li>${E(name)} · ${!knownQuantity(quantity) ? 'ไม่พบจำนวนในเอกสาร' : E(num(quantity)) + (unit ? ' ' + E(unit) : '')}${quoteAmount == null ? '' : ' · ยอดรายการตาม QT ' + E(money(quoteAmount)) + ' บาท'}${source ? ` <small>(${E(source)})</small>` : ''}</li>`
     ).join('')}</ul>`;
   }
@@ -263,7 +266,10 @@
     if (result.error) return 'ดึงรายละเอียดจาก FlowAccount ไม่สำเร็จ ลองเปิดกราฟอีกครั้ง';
     const items = result.items?.length ? renderReceiptItems(result.items) : 'ไม่พบชื่อสินค้าในข้อมูลจาก FlowAccount';
     const payment = result.quotePayment ? '<p>' + E(quotePaymentText(result.quotePayment)) + '</p>' : '';
-    return payment + items + (result.missing?.length ? `<small>ยังไม่ได้รายละเอียดจาก ${E(result.missing.join(', '))}</small>` : '');
+    const reconciliation = result.invoiceReconciliation;
+    const total = reconciliation ? '<p>' + E(reconciliation.net == null ? 'ยังตรวจยอดสุทธิจาก INV และ CN ไม่ครบ' :
+      (reconciliation.credit ? 'ยอดสุทธิหลังหักใบลดหนี้ ' : 'ยอดสุทธิ ') + money(reconciliation.net) + ' บาทก่อน VAT') + '</p>' : '';
+    return payment + total + items + (result.missing?.length ? `<small>ยังไม่ได้รายละเอียดจาก ${E(result.missing.join(', '))}</small>` : '');
   }
 
   window.addEventListener('message', event => {
