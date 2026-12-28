@@ -23,19 +23,20 @@ export function mergeSellerGroups(events) {
  return groups;
 }
 
-export function createSellerGroupStore({url, key, source}) {
+export function createSellerGroupStore({url, key, source, kind = 'seller'}) {
  const bucket = 'teracoin-sales-review';
- const prefix = `${encodeURIComponent(source)}/seller-confirmations/`;
+ const prefix = `${encodeURIComponent(source)}/${kind}-confirmations/`;
+ const label = kind === 'customer' ? 'ชื่อลูกค้า' : 'ชื่อเซลส์';
  const root = url + '/storage/v1/object/';
  const headers = {apikey: key};
  if (key?.startsWith('eyJ')) headers.Authorization = 'Bearer ' + key;
  const eventName = /^\d{13}-[a-f0-9-]{36}\.json\.gz$/;
 
  async function request(path, options = {}) {
-  if (!url || !key || !source) throw Error('ยังไม่ได้ตั้งค่าพื้นที่บันทึกการรวมชื่อเซลส์');
+  if (!url || !key || !source) throw Error('ยังไม่ได้ตั้งค่าพื้นที่บันทึกการรวม' + label);
   const response = await fetch(root + path, {...options, headers: {...headers, ...options.headers},
    cache: 'no-store', signal: AbortSignal.timeout(30000)});
-  if (!response.ok) throw Error(`เข้าถึงพื้นที่บันทึกชื่อเซลส์ไม่ได้ (HTTP ${response.status})`);
+  if (!response.ok) throw Error(`เข้าถึงพื้นที่บันทึก${label}ไม่ได้ (HTTP ${response.status})`);
   return response;
  }
 
@@ -53,7 +54,7 @@ export function createSellerGroupStore({url, key, source}) {
      events.push(...await Promise.all(batch.map(async ({name}) => {
       const response = await request(`authenticated/${bucket}/${prefix}${name}`);
       const group = parseSellerGroup(JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString('utf8')));
-      if (!group) throw Error('พบข้อมูลการรวมชื่อเซลส์ที่อ่านไม่ได้');
+      if (!group) throw Error('พบข้อมูลการรวม' + label + 'ที่อ่านไม่ได้');
       return group;
      })));
     }

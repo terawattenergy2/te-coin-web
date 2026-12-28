@@ -113,6 +113,12 @@ const facetValue = {
   category: row => row[8], seller: row => row[3], customer: row => row[4]?.trim(),
 };
 const searchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase().trim();
+const customerSearchAliases = new Map();
+for (const [alias, canonical] of DATA.customerAliases ?? []) {
+  const aliases = customerSearchAliases.get(canonical) ?? [];
+  aliases.push(alias);
+  customerSearchAliases.set(canonical, aliases);
+}
 function filterReportSearch(rows) {
   const terms = searchKey($('search').value).split(/\s+/).filter(Boolean);
   const documentQuery = searchKey($('reportDocument').value);
@@ -120,7 +126,7 @@ function filterReportSearch(rows) {
     const references = paymentReferences.get(row[0]) ?? [];
     if (!matchesDate(row[2]) || documentQuery && ![row[1], ...references].some(number => searchKey(number).includes(documentQuery))) return false;
     if (!terms.length) return true;
-    const text = searchKey([row[1], row[3], row[4], row[6], row[17], ...references].join(' '));
+    const text = searchKey([row[1], row[3], row[4], row[6], row[17], ...(customerSearchAliases.get(row[4]) ?? []), ...references].join(' '));
     return terms.every(term => text.includes(term));
   });
 }

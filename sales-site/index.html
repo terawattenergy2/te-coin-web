@@ -523,6 +523,7 @@
 <nav id="review-views" aria-label="เลือกประเภทข้อมูลที่ต้องการตรวจสอบ">
 <button type="button" data-review="products" aria-pressed="true" aria-controls="audit">ตรวจสอบสินค้า</button>
 <button type="button" data-review="sellers" aria-pressed="false" aria-controls="seller-groups">ตรวจสอบชื่อเซลส์</button>
+<button type="button" data-review="customers" aria-pressed="false" aria-controls="customer-groups">Grouping ชื่อลูกค้า</button>
 </nav>
 <section id="audit" aria-label="ตรวจสอบการจัดกลุ่มสินค้า" hidden>
 <p>เทียบชื่อสินค้าใน FlowAccount กับ Stock Profit และกำหนดยี่ห้อ / หมวดที่ใช้ในรายงาน CRM</p>
@@ -588,6 +589,28 @@
 </div>
 <h2>กลุ่มที่ยืนยันแล้ว</h2>
 <ul id="seller-review-confirmed"></ul>
+</section>
+<section id="customer-groups" class="seller-review" hidden aria-label="Grouping ชื่อลูกค้า">
+<p>เลือกชื่อของลูกค้ารายเดียวกัน ตั้งชื่อหลัก แล้วกดยืนยันเพื่อใช้กับการค้นหา ตัวกรอง และยอดตามลูกค้าในรายงานขาย</p>
+<div id="customer-loading" class="loading-slot" hidden></div>
+<p id="customer-review-status" role="status"></p>
+<div class="seller-review-grid">
+<div>
+<h2>ชื่อจากเอกสาร</h2>
+<label>ค้นหาชื่อ<input id="customer-review-search" type="search"></label>
+<div id="customer-review-names" class="seller-review-list" role="group" aria-label="ชื่อลูกค้าจากเอกสาร"></div>
+</div>
+<div>
+<h2>ชื่อที่เลือก</h2>
+<p id="customer-review-selected"></p>
+<label>ชื่อหลัก<select id="customer-review-canonical"></select></label>
+<div class="toolbar"><button type="button" id="customer-review-clear">ล้างการเลือก</button><button type="button" id="customer-review-confirm" disabled>ยืนยันรวมชื่อ</button></div>
+<h2>ชื่อคล้ายกันสำหรับตรวจสอบ</h2>
+<div id="customer-review-suggestions" class="seller-review-list"></div>
+</div>
+</div>
+<h2>กลุ่มที่ยืนยันแล้ว</h2>
+<ul id="customer-review-confirmed"></ul>
 </section>
 </section>
 <p id="status" role="status"></p>

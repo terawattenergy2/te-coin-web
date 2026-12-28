@@ -5,14 +5,21 @@ const withoutPhone = name => searchKey(name).replace(/(?<!\d)0\d[\d\s()-]{7,}\d\
 const withoutTitle = name => name.replace(/^คุณ\s*/, '');
 const suggestionKey = name => withoutTitle(withoutPhone(name)).split(/\s+/)[0];
 
-export function createSellerReview(confirm, applyGroups) {
+const customerSuggestionKey = name => searchKey(name)
+  .replace(/^(?:บริษัท|บจก\.?|บมจ\.?|หจก\.?|ห้างหุ้นส่วนจำกัด)\s*/, '')
+  .replace(/\s*(?:จำกัด\s*(?:\(มหาชน\))?|จำกัดมหาชน|co\.?\s*,?\s*ltd\.?)$/i, '')
+  .replace(/[\s.]+/g, '');
+
+export function createSellerReview(confirm, applyGroups, {kind = 'seller'} = {}) {
+  const element = suffix => $(kind + '-review-' + suffix);
+  const suggestBy = kind === 'customer' ? customerSuggestionKey : suggestionKey;
   const names = new Set();
   const selected = new Set();
-  const list = $('seller-review-names');
-  const search = $('seller-review-search');
-  const canonical = $('seller-review-canonical');
-  const button = $('seller-review-confirm');
-  const status = $('seller-review-status');
+  const list = element('names');
+  const search = element('search');
+  const canonical = element('canonical');
+  const button = element('confirm');
+  const status = element('status');
   let groups = [];
   let busy = false;
   let generation = 0;
@@ -37,11 +44,11 @@ export function createSellerReview(confirm, applyGroups) {
     if (selected.has(previous)) canonical.value = previous;
     canonical.disabled = busy;
     button.disabled = busy || selected.size < 2 || !canonical.value;
-    $('seller-review-selected').textContent = selected.size ? picked.join(' · ') : 'ยังไม่ได้เลือกชื่อ';
+    element('selected').textContent = selected.size ? picked.join(' · ') : 'ยังไม่ได้เลือกชื่อ';
 
     const candidates = new Map();
     for (const name of names) {
-      const key = suggestionKey(name);
+      const key = suggestBy(name);
       if (key.length < 2) continue;
       if (!candidates.has(key)) candidates.set(key, []);
       candidates.get(key).push(name);
@@ -49,7 +56,7 @@ export function createSellerReview(confirm, applyGroups) {
     const suggestions = [...candidates.values()].filter(cluster =>
       new Set(cluster.map(name => aliases.get(name) || name)).size > 1 &&
       cluster.some(name => searchKey(name).includes(searchKey(search.value))));
-    $('seller-review-suggestions').replaceChildren(...suggestions.map(cluster => {
+    element('suggestions').replaceChildren(...suggestions.map(cluster => {
       const suggest = document.createElement('button');
       suggest.type = 'button';
       suggest.disabled = busy;
@@ -65,7 +72,7 @@ export function createSellerReview(confirm, applyGroups) {
       };
       return suggest;
     }));
-    $('seller-review-confirmed').replaceChildren(...groups.map(({canonical: name, names: members}) => {
+    element('confirmed').replaceChildren(...groups.map(({canonical: name, names: members}) => {
       const entry = document.createElement('li');
       entry.textContent = `${name} ← ${members.filter(member => member !== name).join(' · ')}`;
       return entry;
@@ -80,7 +87,7 @@ export function createSellerReview(confirm, applyGroups) {
   });
   search.addEventListener('input', render);
   canonical.onchange = () => { button.disabled = busy || selected.size < 2 || !canonical.value; };
-  $('seller-review-clear').onclick = () => { if (!busy) { selected.clear(); render(); } };
+  element('clear').onclick = () => { if (!busy) { selected.clear(); render(); } };
   button.onclick = async () => {
     const name = canonical.value;
     if (!name || selected.size < 2 || busy) return;
@@ -110,7 +117,7 @@ export function createSellerReview(confirm, applyGroups) {
     showGroups(values) {
       groups = values;
       for (const group of values) for (const name of group.names) names.add(name);
-      if (!$('seller-groups').hidden) render();
+      if (!$(kind + '-groups').hidden) render();
     },
     status(text) { if (!busy) status.textContent = text; },
     reset() { generation++; names.clear(); selected.clear(); groups = []; busy = false; search.value = ''; status.textContent = ''; render(); },

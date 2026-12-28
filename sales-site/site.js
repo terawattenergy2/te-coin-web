@@ -67,10 +67,13 @@ document.addEventListener('keydown', event => {
 const audit = $('audit');
 const success = $('success');
 const sellerGroupsPanel = $('seller-groups');
+const customerGroupsPanel = $('customer-groups');
 const reviewPanel = $('review');
 const reviewViews = $('review-views');
 let selectedReview = 'products';
 let sellerAliases = new Map();
+let customerAliases = new Map();
+let customerGroupsRequest;
 let rawReport;
 let completedReport;
 const sourceReports = new Map();
@@ -176,6 +179,42 @@ sourceTabs.addEventListener('click', async event => {
 const saleSuccess = createSaleSuccess(loadQuotes, canonicalSeller, readCachedQuotes, showReceiptProducts, () => rawReport?.dataset);
 const sellerReview = createSellerReview(payload => withLoading('seller', 'กำลังบันทึกกลุ่มชื่อเซลส์',
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
+
+const customerReview = createSellerReview(payload => withLoading('customer', 'กำลังบันทึกกลุ่มชื่อลูกค้า',
+  'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-customers', 'POST', undefined, payload))),
+  updateCustomerGroups, {kind:'customer'});
+
+function updateCustomerGroups(groups) {
+  customerAliases = new Map(groups.flatMap(group => group.names.map(name => [name, group.canonical])));
+  customerReview.showGroups(groups);
+}
+
+function readCustomerGroups() {
+  if (customerGroupsRequest) return customerGroupsRequest;
+  const epoch = loginEpoch;
+  const request = reportRequest('customer-groups').then(json).then(({groups}) => {
+    if (epoch !== loginEpoch) return;
+    updateCustomerGroups(groups);
+  }).catch(error => {
+    if (customerGroupsRequest === request) customerGroupsRequest = undefined;
+    throw error;
+  });
+  return customerGroupsRequest = request;
+}
+
+async function reviewCustomerNames() {
+  const epoch = loginEpoch;
+  return withLoading('customer', 'กำลังโหลดชื่อลูกค้า', 'กำลังอ่านชื่อจากใบเสร็จและใบกำกับภาษี', async () => {
+    try {
+      const [report] = await Promise.all([readSourceReport('completed'), readCustomerGroups()]);
+      if (epoch !== loginEpoch) return;
+      customerReview.addNames([...report.dataset.rows.map(row => row[4]), ...(report.dataset.receiptTotals ?? []).map(row => row[4])]);
+      customerReview.status('');
+    } catch (error) {
+      if (epoch === loginEpoch) customerReview.status(error.message);
+    }
+  });
+}
 
 const getCommissionDecisions = async () => (await json(await reportRequest('commission-decisions'))).decisions;
 const notifications = createIssueNotifications(getCommissionDecisions,
@@ -497,12 +536,15 @@ function showReview(view) {
   }
   const products = view === 'products';
   audit.hidden = !products;
-  sellerGroupsPanel.hidden = products;
+  sellerGroupsPanel.hidden = view !== 'sellers';
+  customerGroupsPanel.hidden = view !== 'customers';
   if (products) {
     if (auditRows) renderAudit();
     else loadAudit();
-  } else {
+  } else if (view === 'sellers') {
     reviewSellerNames();
+  } else {
+    reviewCustomerNames();
   }
 }
 
@@ -791,7 +833,7 @@ function showLogin(message = '') {
   selectedReview = 'products';
   setNavigationOpen(false);
   navToggle.hidden = true;
-  views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = reviewPanel.hidden = true;
+  views.hidden = audit.hidden = success.hidden = sellerGroupsPanel.hidden = customerGroupsPanel.hidden = reviewPanel.hidden = true;
   rawReport = completedReport = quotePending = undefined;
   sourceReports.clear();
   sellerGroupsRequest = productGroupsRequest = undefined;
@@ -804,6 +846,9 @@ function showLogin(message = '') {
   if ($('receipt-products').open) $('receipt-products').close();
   quoteNamesLoaded = groupReadSucceeded = false;
   sellerAliases.clear();
+  customerAliases.clear();
+  customerGroupsRequest = undefined;
+  customerReview.reset();
   sellerReview.reset();
   saleSuccess.reset();
   profit.reset();
@@ -819,12 +864,15 @@ function showLogin(message = '') {
   status(message);
 }
 const datasetPattern = /(<script id="dataset" type="application\/json">)([\s\S]*?)(<\/script>)/;
+const canonicalCustomer = name => customerAliases.get(String(name ?? '').trim()) ?? name;
 function classifyReportRow(row) {
   const seller = canonicalSeller(row[3]);
+  const customer = canonicalCustomer(row[4]);
   const override = productGroups.get(row[5]);
-  if (seller === row[3] && !override) return row;
+  if (seller === row[3] && customer === row[4] && !override) return row;
   const classified = [...row];
   classified[3] = seller;
+  classified[4] = customer;
   if (override) {
     classified[7] = override.brand;
     classified[8] = override.category;
@@ -842,9 +890,10 @@ function setReportFrame() {
     return override ? {...product, brand:override.brand, category:override.category, reason:'จัดประเภทใน CRM'} : product;
   });
   const receiptGroups = [...productGroups.values()].filter(group => group.receiptId);
-  const payload = JSON.stringify({...dataset, rows, products, receiptGroups, receiptTotals: dataset.receiptTotals?.map(receipt => {
+  const payload = JSON.stringify({...dataset, rows, products, receiptGroups, customerAliases:[...customerAliases], receiptTotals: dataset.receiptTotals?.map(receipt => {
     const grouped = [...receipt];
     grouped[3] = canonicalSeller(receipt[3]);
+    grouped[4] = canonicalCustomer(receipt[4]);
     return grouped;
   })}).replace(/</g, '\\u003c');
   const groupedHtml = html.replace(datasetPattern, (_, start, original, end) => start + payload + end);
@@ -904,6 +953,7 @@ async function openReport(source = selectedSource) {
     const [report, sellerResult, productResult] = await Promise.all([
       readSourceReport(source), readSellerGroups().catch(error => ({error})),
       readProductGroups().catch(error => ({error})),
+      readCustomerGroups().catch(() => null),
     ]);
     if (epoch !== loginEpoch || version !== reportOpenVersion) return;
     useSourceReport(source, report);
@@ -918,7 +968,7 @@ async function openReport(source = selectedSource) {
 async function openCompletedReport() {
   const epoch = loginEpoch;
   try {
-    const [report] = await Promise.all([readSourceReport('completed'), readProductGroups().catch(() => null)]);
+    const [report] = await Promise.all([readSourceReport('completed'), readProductGroups().catch(() => null), readCustomerGroups().catch(() => null)]);
     if (epoch !== loginEpoch || selectedView !== 'dashboard') return;
     completedReport = report;
     setReportFrame();

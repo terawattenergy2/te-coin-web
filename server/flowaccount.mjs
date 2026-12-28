@@ -140,6 +140,7 @@ const hostedReview = createHostedReview({
 });
 const productGroups = createProductGroupStore({url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source});
 const sellerGroups = createSellerGroupStore({url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source});
+const customerGroups = createSellerGroupStore({url: sb, key: config.TERACOIN_REVIEW_STORAGE_KEY, source, kind:'customer'});
 const reviewSync = createReviewSync({
  flow: crmList, path: reportPath, enabled: environment === 'v1' && Boolean(source),
 });
@@ -553,13 +554,14 @@ export async function handler(req,res){
    await productGroups.save(group, user.id);
    return reply(200, {group});
   }
-  if (route === '/sales-review/seller-groups') {
+  if (route === '/sales-review/seller-groups' || route === '/sales-review/customer-groups') {
+   const store = route.endsWith('/customer-groups') ? customerGroups : sellerGroups;
    if (req.method === 'POST') {
     const group = parseSellerGroup(await body(req));
     if (!group) return reply(400, {message: 'เลือกอย่างน้อยสองชื่อและระบุชื่อหลัก'});
-    await sellerGroups.confirm(group, user.id);
+    await store.confirm(group, user.id);
    } else if (req.method !== 'GET') return reply(405, {message: 'วิธีเรียก API ไม่ถูกต้อง'});
-   return reply(200, {groups: await sellerGroups.read()});
+   return reply(200, {groups: await store.read()});
   }
   if (req.method === 'GET' && route === '/sales-review/commission-quotes') {
    const id = u.searchParams.get('id') ?? '';
