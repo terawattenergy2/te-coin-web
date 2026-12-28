@@ -393,7 +393,8 @@ export function createCommissionUI({getRules, saveRule, saveExclusions, sellerNa
         stacked(item.model, item.paymentPending ? 'พักยอดขาย ต้นทุน และค่าคอมมิชชัน' : [item.payment?.complete && 'รับครบ 100% · ' + item.payment.numbers.join(', '), item.baseCents == null ? 'B · ' + item.baseIssue : 'B · ' + money(item.baseCents) + ' บาท', item.unitCost != null && 'DDP Thailand ' + money(Math.round(item.unitCost * 100)) + ' บาท/หน่วย',
           item.voucherCents > 0 && 'รับชดเชย ' + money(item.voucherCents) + ' บาท · ฐานเทียบต้นทุน ' + money(item.costBasis) + ' บาท',
           item.costDeposit && 'ฐานเทียบต้นทุน ' + money(item.costBasis) + ' บาท · รวมมัดจำ ' +
-            money(item.costDeposit.amount) + ' บาท จาก ' + item.costDeposit.receipts.join(', ') + ' · ' + item.costDeposit.quote,
+            money(item.costDeposit.amount) + ' บาท จาก ' + item.costDeposit.receipts.join(', ') +
+            (item.costDeposit.quote ? ' · ' + item.costDeposit.quote : ''),
           item.baseNeedsReview && item.baseCents != null && 'รอตรวจ B · ' + item.baseIssue,
           item.matchedModel && 'Model ใน BaseCost: ' + item.matchedModel,
           item.depositQuote?.quantity ? 'ตาม QT ' + [item.depositQuote.quantity, item.depositQuote.unit].filter(Boolean).join(' ') : item.quantity == null ? 'รอจำนวน' : [item.quantity, item.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
