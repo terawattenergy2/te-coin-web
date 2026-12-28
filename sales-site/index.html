@@ -78,6 +78,15 @@
 <dialog id="invoice-reconciliation" aria-labelledby="invoice-reconciliation-title">
  <header class="quote-dialog-header"><h2 id="invoice-reconciliation-title">ยืนยันเลข INV จากบัญชี</h2><form method="dialog"><button>ปิด</button></form></header>
  <p>ยืนยันเลขเอกสารสำหรับกระทบยอดบัญชี ยอดขายใช้เอกสารจาก FlowAccount</p>
+ <details>
+  <summary>ค้นหา RE จากบันทึกการรับชำระเงินใน INV</summary>
+  <form id="invoice-payment-search">
+   <label>เลขใบกำกับภาษี<input name="number" type="search" placeholder="INV2025120149" maxlength="23" required></label>
+   <button>ค้นหาประวัติรับชำระเงิน</button>
+  </form>
+  <p id="invoice-payment-status" role="status"></p>
+  <ul id="invoice-payment-results"></ul>
+ </details>
  <p id="invoice-reconciliation-status" role="status"></p>
  <div id="invoice-reconciliation-entries"></div>
  <details><summary>เพิ่มบรรทัดบัญชีที่ยังจับคู่ไม่ได้</summary>

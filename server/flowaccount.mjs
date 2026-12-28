@@ -1,3 +1,4 @@
+import {invoicePaymentHistory} from './invoice-payment-history.mjs';
 import {receiptInvoiceDetail} from './receipt-invoice-detail.mjs';
 import {paymentIssue} from './payment-review.mjs';
 import {crmDate, crmDocument, newestFirst} from './crm-period.mjs';
@@ -489,6 +490,19 @@ export async function handler(req,res){
    const matches = verified.filter(Boolean);
    if (matches.length !== 1) return reply(409, {message: 'ยืนยันลูกค้า FlowAccount ไม่ได้ กรุณาค้นหาใหม่'});
    return reply(200, {...await loadCustomerPurchases(flow, matches[0]), loadedAt: new Date().toISOString()});
+  }
+  if (req.method === 'GET' && route === '/sales-review/invoice-payment-history') {
+   const number = String(u.searchParams.get('number') ?? '').trim().toUpperCase();
+   if (!/^INV\d{4,20}$/.test(number)) return reply(400, {message:'กรุณาระบุเลขใบกำกับภาษี INV'});
+   const query = new URLSearchParams({searchString:number, currentPage:'1', pageSize:'20'});
+   const matches = documents(await flow('tax-invoices?' + query)).filter(doc =>
+    String(doc.documentSerial).toUpperCase() === number && !/cancel|void|draft/i.test(String(doc.statusString)) &&
+    ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))));
+   if (matches.length !== 1) return reply(404, {message:'ไม่พบใบกำกับที่ยืนยันได้จากเลขนี้'});
+   const id = String(matches[0].documentId ?? matches[0].recordId ?? '');
+   if (!/^\d{1,20}$/.test(id)) return reply(404, {message:'ไม่พบรหัสเอกสารต้นทาง'});
+   const invoice = await fetchSalesDocument('tax-invoices/' + id, id);
+   return reply(200, await invoicePaymentHistory(invoice, id => fetchSalesDocument('receipts/' + id, id)));
   }
   if (route === '/sales-review/invoice-reconciliation') {
    const folder = 'invoice-reconciliation';

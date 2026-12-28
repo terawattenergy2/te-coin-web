@@ -1,3 +1,4 @@
+import {invoicePaymentCents} from './invoice-payment-history.mjs';
 import {receiptDocumentReferences} from './receipt-invoice-detail.mjs';
 import {unmatchedPayments} from './payment-review.mjs';
 import {allocate, classify, depositPattern, flowDocumentTotal, receiptNetBeforeVat, shippingPattern} from './sales-review-data.mjs';
@@ -36,7 +37,9 @@ export function buildCompletedSales(quotes, invoices, trace, candidates = new Ma
       const doc=serial ? byNumber.get(JSON.stringify([String(receipt.contactId),serial])) : trace.invoiceDocument(id);
       if (!doc || !eligible(doc) || !receipt.contactId || String(doc.contactId)!==String(receipt.contactId)
           || (id && id!=='0' && id!==doc.id) || details.has(doc.id)) { ambiguous=true; continue; }
-      details.set(doc.id,{doc,paid:cents(item.documentPaymentAmount)});
+      const paid = invoicePaymentCents(receipt, doc, item.documentPaymentAmount);
+      if (paid === null && item.documentPaymentAmount != null) ambiguous = true;
+      details.set(doc.id,{doc,paid});
     }
     const direct=related(receipt,'7');
     const named=String(receipt.reference??'').toUpperCase().match(/\bINV\d+\b/g)??[];

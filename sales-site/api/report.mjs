@@ -26,6 +26,7 @@ const reportRoutes = new Map([
   ['save-product-group', ['POST', '/product-groups']],
   ['audit', ['GET', '/product-audit']],
   ['report', ['GET', '']],
+  ['invoice-payment-history', ['GET', '/invoice-payment-history']],
   ['invoice-reconciliation', ['GET', '/invoice-reconciliation']],
   ['save-invoice-reconciliation', ['POST', '/invoice-reconciliation']],
   ['refresh', ['POST', '/refresh']],
@@ -48,6 +49,11 @@ export default async function handler(req, res) {
   const source = new URL('/integration/flowaccount/sales-review' + target[1], upstream);
   if (['report', 'refresh'].includes(route) && ['invoices','completed'].includes(url.searchParams.get('source'))) {
     source.searchParams.set('source', url.searchParams.get('source'));
+  }
+  if (route === 'invoice-payment-history') {
+    const number = String(url.searchParams.get('id') ?? '').trim().toUpperCase();
+    if (!/^INV\d{4,20}$/.test(number)) return res.status(400).json({message:'กรุณาระบุเลขใบกำกับภาษี INV'});
+    source.searchParams.set('number', number);
   }
   if (route === 'profit-inputs' || route === 'save-profit-inputs') {
     const month = url.searchParams.get('id') ?? '';

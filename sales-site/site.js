@@ -920,6 +920,35 @@ $('login').onsubmit = async event => {
   finally { finish(); button.disabled = false; }
 };
 $('logout').onclick = () => showLogin();
+$('invoice-payment-search').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const number = form.elements.number.value.trim().toUpperCase();
+  const button = form.querySelector('button');
+  const output = $('invoice-payment-status');
+  const list = $('invoice-payment-results');
+  const epoch = loginEpoch;
+  list.replaceChildren();
+  button.disabled = true;
+  output.textContent = 'กำลังตรวจบันทึกการรับชำระเงิน…';
+  try {
+    const history = await json(await reportRequest('invoice-payment-history', 'GET', number));
+    if (epoch !== loginEpoch) return;
+    output.textContent = history.number + ' · ' + history.receipts.length + ' ใบ · รวมรับชำระ ' +
+      projectMoney.format(history.paid) + ' บาทรวม VAT · ' + (history.complete ? 'ยอดตรงกับ INV' : 'ยอดยังรอตรวจ') +
+      (history.unresolved.length ? ' · รอตรวจ ' + history.unresolved.join(', ') : '');
+    list.replaceChildren(...history.receipts.map(receipt => {
+      const item = document.createElement('li');
+      item.textContent = [receipt.number, receipt.date, projectMoney.format(receipt.amount) + ' บาท'].filter(Boolean).join(' · ');
+      return item;
+    }));
+  } catch (error) {
+    if (epoch === loginEpoch) output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
 const reconciliationDialog = $('invoice-reconciliation');
 const reconciliationEntries = $('invoice-reconciliation-entries');
 const reconciliationStatus = $('invoice-reconciliation-status');
