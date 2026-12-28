@@ -5,35 +5,49 @@ const cents = amount => amount == null || amount === '' || !Number.isFinite(Numb
   ? null : Math.round(Number(amount) * 100);
 const sum = values => values.reduce((a, b) => a + b, 0);
 
-export async function receiptInvoiceDetail(receipt, fetchDocument) {
+export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument) {
   const refs = new Map();
+  const numbers = new Map();
   for (const ref of [...(receipt.items ?? []), ...(receipt.documentReference ?? []), ...(receipt.referencedByMe ?? [])]) {
-    const type = String(ref.documentType ?? ref.referenceDocumentType ?? (ref.documentId ? 7 : ''));
+    const number = String(ref.documentSerial ?? ref.referenceDocumentSerial ?? '').trim().toUpperCase();
+    const type = String(ref.documentType ?? ref.referenceDocumentType ??
+      (number.startsWith('CN') ? 31 : number.startsWith('INV') || ref.documentId ? 7 : ''));
+    if (!Object.hasOwn(paths, type)) continue;
+    const paid = cents(ref.documentPaymentAmount);
+    if (/^(INV|CN)\d+$/.test(number)) {
+      numbers.set(number, {type, number, paid: numbers.get(number)?.paid ?? paid});
+    }
     const id = String(ref.documentId ?? ref.referenceId ?? '');
-    if (!Object.hasOwn(paths, type) || !/^\d{1,20}$/.test(id)) continue;
+    if (!/^\d{1,20}$/.test(id) || id === '0') continue;
     const key = type + ':' + id;
     const existing = refs.get(key);
-    refs.set(key, {id, type, number:ref.documentSerial || ref.referenceDocumentSerial || existing?.number,
-      paid:existing?.paid ?? cents(ref.documentPaymentAmount)});
+    refs.set(key, {id, type, number:number || existing?.number, paid:existing?.paid ?? paid});
   }
-  const hasCredit = [...refs.values()].some(ref => ref.type === '31');
-  if (!hasCredit && refs.size < 2) return null;
+  for (const number of String(receipt.reference ?? '').toUpperCase().match(/\b(?:INV|CN)\d+\b/g) ?? []) {
+    if (!numbers.has(number)) numbers.set(number, {type:number.startsWith('CN') ? '31' : '7', number});
+  }
+  for (const ref of refs.values()) numbers.delete(ref.number);
+  const references = [...refs.values(), ...numbers.values()];
+  if (!references.length) return null;
+  const hasCredit = references.some(ref => ref.type === '31');
 
   const missing = [];
   const items = [];
   const documents = [];
-  for (const ref of refs.values()) {
+  const seenDocuments = new Set();
+  for (const ref of references) {
     const {id, type, number, paid} = ref;
     const label = number || id;
     let doc;
     try {
-      doc = await fetchDocument(paths[type] + '/' + id, id);
+      doc = id ? await fetchDocument(paths[type] + '/' + id, id) :
+        await findDocument?.(paths[type], number, receipt.contactId);
     } catch (error) {
       if (error.retryAfter) throw error;
       missing.push(label);
       continue;
     }
-    if (!receipt.contactId || String(doc.contactId) !== String(receipt.contactId) ||
+    if (!doc || !receipt.contactId || String(doc.contactId) !== String(receipt.contactId) ||
         (number && String(doc.documentSerial).toUpperCase() !== number.toUpperCase()) ||
         /void|cancel|draft|delet/i.test(String(doc.statusString ?? '')) ||
         [doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag)))) {
@@ -41,6 +55,9 @@ export async function receiptInvoiceDetail(receipt, fetchDocument) {
       continue;
     }
 
+    const documentKey = type + ':' + String(doc.documentId ?? doc.recordId ?? id ?? number);
+    if (seenDocuments.has(documentKey)) continue;
+    seenDocuments.add(documentKey);
     const source = doc.documentSerial || label;
     const gross = cents(doc.grandTotal);
     const net = cents(receiptNetBeforeVat(doc));
@@ -48,8 +65,7 @@ export async function receiptInvoiceDetail(receipt, fetchDocument) {
     const lines = (doc.items ?? []).filter(item => !item.documentId && String(item.name ?? '').trim());
     const grossMagnitude = gross == null ? null : Math.abs(gross);
     const paidMagnitude = paid == null ? grossMagnitude : Math.abs(paid);
-    if (!(grossMagnitude > 0) || net == null || !(paidMagnitude > 0) || paidMagnitude > grossMagnitude ||
-        (sign < 0 && paidMagnitude !== grossMagnitude) || !lines.length) {
+    if (!(grossMagnitude > 0) || net == null || !(paidMagnitude > 0) || paidMagnitude > grossMagnitude || !lines.length) {
       missing.push(source);
       continue;
     }
@@ -75,7 +91,7 @@ export async function receiptInvoiceDetail(receipt, fetchDocument) {
   const grossOnlyBatch = String(receipt.isBatchDocument).toLowerCase() === 'true' &&
     receiptNet === receiptGross && !Number(receipt.vatAmount);
   const reconciled = !missing.length && gross === receiptGross && (grossOnlyBatch || net === receiptNet);
-  if (!hasCredit && !reconciled) return null;
+  if (!hasCredit && !items.length) return null;
   return {items, missing, invoiceReconciliation:{
     net:reconciled ? net / 100 : null,
     gross:receiptGross == null ? null : receiptGross / 100,

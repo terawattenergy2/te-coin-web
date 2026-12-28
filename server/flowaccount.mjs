@@ -826,7 +826,13 @@ export async function handler(req,res){
    if (String(receipt.status) !== '5' || String(receipt.statusString).toLowerCase() !== 'paid') {
     return reply(404, {message: 'ไม่พบใบเสร็จที่ชำระครบ'});
    }
-   const invoiceDetail = await receiptInvoiceDetail(receipt, fetchSalesDocument);
+   const invoiceDetail = await receiptInvoiceDetail(receipt, fetchSalesDocument, async (endpoint, number, contactId) => {
+    if (contactId == null) return null;
+    const query = new URLSearchParams({searchString:number, currentPage:'1', pageSize:'20'});
+    const matches = documents(await flow(endpoint + '?' + query)).filter(doc =>
+     String(doc.documentSerial).toUpperCase() === number && String(doc.contactId) === String(contactId));
+    return matches.length === 1 ? matches[0] : null;
+   });
    if (invoiceDetail) return reply(200, invoiceDetail);
    const direct = documentItems(receipt).filter(item => item.name.trim() && !/^[-–—]+$/.test(item.name.trim()));
    const toItems = (items, source) => items.map(({name, quantity, unit}) => ({name, quantity, unit, source}));
