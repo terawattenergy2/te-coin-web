@@ -590,13 +590,14 @@ export async function handler(req,res){
     await hostedReview.saveSnapshot(folder + '/' + createHash('sha256').update(decision.key).digest('hex'), decision);
     return reply(200,{decision});
    }
-   const {key, group, level, reference, choice, pricingContext, problem, details, noCommission, voucherCents} = payload;
+   const {key, group, level, reference, choice, pricingContext, problem, details, title = '', noCommission, voucherCents} = payload;
    const confirmsCost = choice !== undefined;
    const resetsCost = choice === null;
    const recordsProblem = problem !== undefined;
    const setsPromotion = noCommission !== undefined;
    const setsVoucher = voucherCents !== undefined;
    const validProblem = Object.hasOwn(commissionProblems, problem) && !confirmsCost &&
+     typeof title === 'string' && title.trim().length <= 120 &&
      typeof details === 'string' && details.trim().length <= 500 && (problem !== 'other' || details.trim());
    let parts;
    if (typeof key === 'string' && key.length <= 1500) {
@@ -617,7 +618,7 @@ export async function handler(req,res){
       'กรุณาเลือก Tier และระบุเลขเอกสารอ้างอิง'});
    }
    const decision = {
-    ...(setsVoucher ? {key:'V:' + key, voucherCents, reference:voucherCents ? reference.trim() : ''} : setsPromotion ? {key:'P:' + key, noCommission} : recordsProblem ? {key:'R:' + key, problem, details:details.trim()} :
+    ...(setsVoucher ? {key:'V:' + key, voucherCents, reference:voucherCents ? reference.trim() : ''} : setsPromotion ? {key:'P:' + key, noCommission} : recordsProblem ? {key:'R:' + key, problem, title:title.trim(), details:details.trim()} :
       {...(confirmsCost ? {key:'B:' + key, choice} : {key, group, level, pricingContext}), reference:resetsCost ? '' : reference.trim()}),
     updatedBy:user.id, updatedAt:new Date().toISOString(),
    };

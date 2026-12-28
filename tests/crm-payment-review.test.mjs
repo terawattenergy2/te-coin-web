@@ -21,8 +21,13 @@ test('payment issue has a separate key and never changes payment fields',()=>{
   assert.equal(entry.details,'test');
   assert.equal(entry.key,'H:qt:111');
   assert.equal(entry.received,undefined);
+  assert.equal(entry.category,'payment');
+  const categorized = paymentIssue({...input,title:'  ยกเลิกมัดจำ  ',category:'credit-note'},'admin');
+  assert.equal(categorized.key,entry.key);
+  assert.equal(categorized.title,'ยกเลิกมัดจำ');
+  assert.equal(categorized.category,'credit-note');
   assert.equal(paymentIssue({...input,problem:'resolved'},'admin').key,entry.key);
-  for (const invalid of [{details:' '},{id:'../1'},{date:'2025-01-01'},{problem:'paid'}])
+  for (const invalid of [{details:' '},{id:'../1'},{date:'2025-01-01'},{problem:'paid'},{category:'invalid'},{title:'x'.repeat(121)}])
     assert.equal(paymentIssue({...input,...invalid},'admin'),null);
 });
 test('fully matched INV and RE without QT leave neither invoice nor receipts in review',()=>{

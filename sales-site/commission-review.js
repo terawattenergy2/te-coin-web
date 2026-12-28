@@ -106,7 +106,7 @@ export function createCommissionReview({getDecisions, checkQuotes, saveDecision,
       select.disabled = details.disabled = save.disabled = true;
       try {
         const {decisions} = await read();
-        const saved = await saveDecision({key:item.lineKey, problem:select.value, details:details.hidden ? '' : details.value.trim()});
+        const saved = await saveDecision({key:item.lineKey, problem:select.value, title:item.reviewProblem?.title ?? '', details:details.value.trim()});
         if (version !== epoch) return;
         decisions.set(saved.key, saved);
         status.textContent = 'บันทึกแล้ว · ' + commissionProblemText(saved);

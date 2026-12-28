@@ -178,7 +178,40 @@ const sellerReview = createSellerReview(payload => withLoading('seller', 'กำ
   'กำลังอัปเดตชื่อหลักในรายงาน CRM', async () => json(await reportRequest('confirm-sellers', 'POST', undefined, payload))), updateGroups);
 
 const getCommissionDecisions = async () => (await json(await reportRequest('commission-decisions'))).decisions;
-const notifications = createIssueNotifications(getCommissionDecisions);
+const notifications = createIssueNotifications(getCommissionDecisions,
+  async payload => (await json(await reportRequest('save-commission-decision', 'POST', undefined, payload))).decision,
+  async issue => {
+    if (issue.entry.key.startsWith('H:')) {
+      if (!completedReport) {
+        try { completedReport = await readSourceReport('completed'); }
+        catch (error) { status(error.message); return; }
+      }
+      const open = () => {
+        if (selectedView === 'dashboard') frame.contentWindow.postMessage({
+          type:'crm-open-hold-issue', id:issue.entry.key.slice(2),
+        }, '*');
+      };
+      // Listen for the populated report rather than the blank iframe during navigation.
+      const ready = event => {
+        if (event.source !== frame.contentWindow || event.data?.type !== 'crm-dashboard-height') return;
+        window.removeEventListener('message', ready);
+        clearTimeout(timer);
+        open();
+      };
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', ready);
+        if (selectedView === 'dashboard') status('เปิดรายการต้นทางไม่สำเร็จ กรุณาลองเปิดปัญหาอีกครั้ง');
+      },10000);
+      window.addEventListener('message', ready);
+      showView('dashboard');
+    } else {
+      profitSource = issue.source;
+      showView('profit');
+      if (!await profit.openIssue(issue.date, issue.entry.key.slice(2))) {
+        $('profit-status').textContent = 'ไม่พบบรรทัดของ ' + issue.number + ' ในรายงานกำไรปัจจุบัน';
+      }
+    }
+  });
 const commissionUI = createCommissionUI({
   showReceiptProducts,
   productOptions: {

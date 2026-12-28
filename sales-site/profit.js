@@ -1145,6 +1145,15 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         page.open(true, true);
       }
     },
+    async openIssue(date, lineKey) {
+      const month = date.slice(0,7);
+      if (!validMonth(month)) return false;
+      seller.value = '';
+      fromField.value = cashFromField.value = month + '-01';
+      toField.value = cashToField.value = lastDayOfMonth(month);
+      await render();
+      return commissionUI.openIssue(lineKey);
+    },
     open(editing, company = false) {
       if (editing) {
         $(company ? 'company-expense-host' : 'profit-input-host').append(form);

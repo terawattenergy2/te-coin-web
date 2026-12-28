@@ -1014,3 +1014,12 @@ main > :is(#success, #profit, #company-expenses, #profit-admin, #commission-admi
 .pr-form .claim-notes > div { width:100%; }
 .pr-form .claim-sign { border-top:6px solid #325f91; padding-top:14px; }
 .pr-form .claim-info label { grid-template-columns:110px minmax(0,1fr); }
+
+#crm-notification-panel > label, .crm-issue-form label { display: grid; gap: .25rem; }
+#crm-notification-panel > label { margin-block: .55rem; }
+#crm-notification-list li > button { display: block; margin-top: .45rem; }
+.crm-issue-category { background: #eaf2fb; color: #194973; border-radius: .35rem; padding: .12rem .4rem; font-size: .85rem; }
+#crm-issue-editor { width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
+.crm-issue-form { display: grid; gap: .7rem; }
+.crm-issue-form :is(input, select, textarea) { width: 100%; box-sizing: border-box; }
+.crm-issue-form .dashboard-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

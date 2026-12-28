@@ -496,6 +496,14 @@ export function createCommissionUI({getRules, saveRule, saveExclusions, sellerNa
     renderDetails();
     dialog.showModal();
   }
+  function openIssue(lineKey) {
+    for (const view of ['sales','cash']) {
+      if (!reports?.[view]?.items.some(item => item.lineKey === lineKey)) continue;
+      openDetails(view,lineKey);
+      return true;
+    }
+    return false;
+  }
   function reset() {
     epoch++;
     review.reset();
@@ -522,5 +530,5 @@ export function createCommissionUI({getRules, saveRule, saveExclusions, sellerNa
     const [evidence, productMappings] = await Promise.all([review.read(), products?.read()]);
     await readRules();
     return {...evidence, productMappings, commissionExclusions};
-  }, openAdmin, openDetails, setReports, reset};
+  }, openAdmin, openDetails, openIssue, setReports, reset};
 }

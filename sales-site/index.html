@@ -31,6 +31,7 @@
   </button>
   <section id="crm-notification-panel" aria-labelledby="crm-notification-title" hidden>
    <h2 id="crm-notification-title">ปัญหาที่บันทึกไว้</h2>
+   <label>ประเภทปัญหา <select id="crm-notification-type"><option value="">ทุกประเภท</option></select></label>
    <p id="crm-notification-status" role="status"></p>
    <ul id="crm-notification-list"></ul>
   </section>
@@ -75,6 +76,21 @@
 <div id="report-loading" class="loading-slot" hidden></div>
 <iframe id="frame" title="รายงานยอดขายแยกตามเซลส์และสินค้า" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
 </section>
+<dialog id="crm-issue-editor" aria-labelledby="crm-issue-editor-heading">
+ <header class="quote-dialog-header"><h2 id="crm-issue-editor-heading">แก้ไขปัญหา</h2><button type="button" id="crm-issue-dismiss">ปิด</button></header>
+ <p id="crm-issue-reference"></p>
+ <form id="crm-issue-form" class="crm-issue-form">
+  <label>หัวข้อปัญหา<input name="title" maxlength="120" required></label>
+  <label>ประเภทปัญหา<select name="category" required></select></label>
+  <label>รายละเอียด<textarea name="details" rows="4"></textarea></label>
+  <div class="dashboard-actions">
+   <button type="submit">บันทึกการแก้ไข</button>
+   <button type="button" id="crm-issue-resolve">แก้ไขเรียบร้อยแล้ว</button>
+   <button type="button" id="crm-issue-source">เปิดรายการต้นทาง</button>
+  </div>
+  <p id="crm-issue-status" role="status"></p>
+ </form>
+</dialog>
 <dialog id="invoice-reconciliation" aria-labelledby="invoice-reconciliation-title">
  <header class="quote-dialog-header"><h2 id="invoice-reconciliation-title">ยืนยันเลข INV จากบัญชี</h2><form method="dialog"><button>ปิด</button></form></header>
  <p>ยืนยันเลขเอกสารสำหรับกระทบยอดบัญชี ยอดขายใช้เอกสารจาก FlowAccount</p>

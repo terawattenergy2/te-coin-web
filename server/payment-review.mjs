@@ -1,3 +1,4 @@
+import {paymentIssueCategories} from '../sales-site/issue-classification.mjs';
 import {crmDate} from './crm-period.mjs';
 import {reconcileInvoicePayments} from '../sales-site/profit-deposits.mjs';
 
@@ -38,9 +39,10 @@ export function unmatchedPayments(jobs, invoices, receipts) {
 }
 
 export function paymentIssue(input, userId) {
-  const {id,number,date,details,problem} = input ?? {};
+  const {id,number,date,details,problem,title = '',category = 'payment'} = input ?? {};
   if (!/^(qt|inv|re):[0-9]{1,20}$/.test(id) || typeof number !== 'string' || !number.trim() ||
       number.length > 100 || !crmDate(date) || date.length !== 10 || typeof details !== 'string' ||
-      details.length > 1000 || !['other','resolved'].includes(problem) || (problem === 'other' && !details.trim())) return null;
-  return {key:'H:'+id, number,date,problem,details:details.trim(),updatedBy:userId,updatedAt:new Date().toISOString()};
+      details.length > 1000 || typeof title !== 'string' || title.trim().length > 120 ||
+      !Object.hasOwn(paymentIssueCategories, category) || !['other','resolved'].includes(problem) || (problem === 'other' && !details.trim())) return null;
+  return {key:'H:'+id, number,date,problem,title:title.trim(),category,details:details.trim(),updatedBy:userId,updatedAt:new Date().toISOString()};
 }

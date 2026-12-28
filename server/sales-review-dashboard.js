@@ -747,8 +747,7 @@
       try { await request(); if (loading.isConnected) openQueue(); }
       catch(error) { loading.textContent=error.message+' · ปิดแล้วลองใหม่'; }
     };
-    body.addEventListener('click', event => {
-      const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
+    function openCase(id) {
       const job = cases.get(id) ?? paymentJobs.get(id);
       if (!job) return;
       showPaymentJob(job);
@@ -772,13 +771,37 @@
         save.disabled=close.disabled=text.disabled=back.disabled=true;
         message.textContent='กำลังบันทึก…';
         try {
-          await request({id,problem,details:text.value.trim(),date:job.date,number:job.number});
+          const existing = notes.get(id);
+          await request({id,problem,details:text.value.trim(),date:job.date,number:job.number,
+            title:existing?.title,category:existing?.category});
           updateStatus();
         } catch(error) {message.textContent=error.message;}
         finally {save.disabled=close.disabled=text.disabled=back.disabled=false;}
       }
       save.onclick=()=>record('other');
       close.onclick=()=>record('resolved');
+    }
+    body.addEventListener('click', event => {
+      const id = event.target.closest('[data-payment-job]')?.dataset.paymentJob;
+      if (id) openCase(id);
+    });
+    window.addEventListener('message', async event => {
+      const id = event.data?.id;
+      if (event.source !== parent || event.data?.type !== 'crm-open-hold-issue' ||
+          !/^(qt|inv|re):\d{1,20}$/.test(id ?? '')) return;
+      state.page=0; state.query=''; state.status='open'; state.scope='all';
+      $('dashboardDetailTitle').textContent='ตรวจยอดพัก INV / RE';
+      $('dashboardReceiptsBack').hidden = $('dashboardDetailExport').hidden = true;
+      body.innerHTML='<p role="status">กำลังอ่านปัญหาที่บันทึกไว้…</p>';
+      if (!detailDialog.open) detailDialog.showModal();
+      parent.postMessage({type:'crm-dashboard-detail',open:true},'*');
+      const loading=body.firstChild;
+      try {
+        await request();
+        if (!loading.isConnected || !detailDialog.open) return;
+        if (cases.has(id) || paymentJobs.has(id)) openCase(id);
+        else loading.textContent='ไม่พบรายละเอียดของปัญหานี้';
+      } catch (error) { if (loading.isConnected) loading.textContent=error.message; }
     });
     detailDialog.addEventListener('close', () => { $('dashboardDetailExport').hidden = false; });
   }
