@@ -59,3 +59,28 @@ test('a single referenced invoice without a CN still returns its product prices'
   assert.equal(result.items[0].netAmount,1102500);
   assert.equal(result.invoiceReconciliation.net,1102500);
 });
+
+test('a reconciled credit-note receipt is counted once in completed sales and leaves the hold queue', async () => {
+  const {buildCompletedSales, dashboardPaymentData} = await import('../server/completed-sales.mjs');
+  const {traceSaleDocuments} = await import('../server/sale-document-trace.mjs');
+  const re = {...receipt, documentId:99, documentSerial:'RE2026100045', publishedOn:'2026-10-10', status:5, statusString:'paid'};
+  const invoices = new Map([
+    ['11',{...invoiceA, contactId:123, grandTotal:39888.74, totalWithoutVat:37279.2, items:[{name:'Sigen A',total:37279.2}]}],
+    ['12',{...invoiceB, contactId:123, grandTotal:1179675, totalWithoutVat:1102500, items:[{name:'Sigen B',total:1102500}]}],
+  ]);
+  const detail = await receiptInvoiceDetail(re, async (_, id) => invoices.get(id) ?? {
+    ...credit, contactId:123, grandTotal:930260, totalWithoutVat:869401.87, items:[{name:'ส่วนลด',total:869401.87}],
+  });
+  const complete = receipts => buildCompletedSales([], invoices, traceSaleDocuments([
+    ['7', invoices.values()], ['9',receipts],
+  ],{strictContact:true}), new Map([['99', detail]]));
+
+  const completedSales = complete([re]);
+  assert.deepEqual(completedSales.jobs.map(job => [job.number,job.received,job.reason]),
+    [['RE2026100045',27037733,'']]);
+  const report = dashboardPaymentData({rows:[], products:[], receiptTotals:[['99','RE2026100045']], completedSales},
+    {rows:[], receiptTotals:[['11','INV2026080217'],['12','INV2026090005']]});
+  assert.deepEqual(report.unmatchedPayments, []);
+  assert.equal(report.rows.filter(row => row[0] === 'qt:re:99').reduce((total,row) => total + Math.round(row[12]*100),0),27037733);
+  assert.equal(complete([re,{...re, documentId:100, documentSerial:'RE100'}]).jobs.some(job => job.receiptBased),false);
+});

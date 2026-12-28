@@ -1,3 +1,4 @@
+import {receiptDocumentReferences, receiptInvoiceDetail} from './receipt-invoice-detail.mjs';
 import {crmDocument} from './crm-period.mjs';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -177,12 +178,40 @@ export async function loadSalesReview(flow, interval) {
       document => inAudit(document) || cashInvoiceIds.has(idOf(document))),
     findReportDocuments(flow, 'billing-notes', contacts, idOf, inAudit),
   ]);
+  const referenceKey = (document, value) => JSON.stringify([String(document.contactId), String(value)]);
+  const creditReceipts = new Map();
+  const creditKeys = new Set();
+  for (const receipt of receipts) {
+    const references = receiptDocumentReferences(receipt).filter(ref => ref.type === '31');
+    if (!references.length) continue;
+    creditReceipts.set(idOf(receipt), receipt);
+    for (const ref of references) {
+      if (ref.id) creditKeys.add(referenceKey(receipt, ref.id));
+      if (ref.number) creditKeys.add(referenceKey(receipt, ref.number));
+    }
+  }
+  const credits = creditKeys.size ? await findReportDocuments(flow, 'credit-notes', creditKeys, idOf,
+    document => creditKeys.has(referenceKey(document, idOf(document))) ||
+      creditKeys.has(referenceKey(document, numberOf(document)))) : new Map();
+  const collections = {'tax-invoices':invoices, 'cash-invoices':cashInvoices, 'credit-notes':credits};
+  const candidates = new Map();
+  for (const receipt of creditReceipts.values()) {
+    const detail = await receiptInvoiceDetail(receipt,
+      async (path, id) => collections[path.split('/')[0]]?.get(id),
+      async (endpoint, number, contactId) => {
+        const matches = [...collections[endpoint].values()].filter(doc =>
+          numberOf(doc) === number && String(doc.contactId) === String(contactId));
+        return matches.length === 1 ? matches[0] : null;
+      });
+    if (detail?.invoiceReconciliation.net > 0 && detail.documents.some(doc => doc.gross > 0) &&
+        detail.documents.every(doc => doc.id && doc.full && doc.type !== '35')) candidates.set(idOf(receipt), detail);
+  }
   const trace = traceSaleDocuments([
     ['3', quotes.values()], ['5', billing.values()], ['7', invoices.values()], ['35', cashInvoices.values()],
     ['9', allReceipts.filter(inAudit)],
   ], {strictContact:true});
   const data = buildReviewData(receipts, new Date(), quotes, invoices, cashInvoices, [...invoices.values()], trace);
-  return {...data, completedSales: buildCompletedSales(quotes.values(), invoices, trace)};
+  return {...data, completedSales: buildCompletedSales(quotes.values(), invoices, trace, candidates)};
 }
 
 // Bangkok is UTC+07 throughout the year. 20:00 UTC is 03:00 the next day there.

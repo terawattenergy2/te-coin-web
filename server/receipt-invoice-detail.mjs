@@ -5,7 +5,7 @@ const cents = amount => amount == null || amount === '' || !Number.isFinite(Numb
   ? null : Math.round(Number(amount) * 100);
 const sum = values => values.reduce((a, b) => a + b, 0);
 
-export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument) {
+export function receiptDocumentReferences(receipt) {
   const refs = new Map();
   const numbers = new Map();
   for (const ref of [...(receipt.items ?? []), ...(receipt.documentReference ?? []), ...(receipt.referencedByMe ?? [])]) {
@@ -27,7 +27,11 @@ export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument)
     if (!numbers.has(number)) numbers.set(number, {type:number.startsWith('CN') ? '31' : '7', number});
   }
   for (const ref of refs.values()) numbers.delete(ref.number);
-  const references = [...refs.values(), ...numbers.values()];
+  return [...refs.values(), ...numbers.values()];
+}
+
+export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument) {
+  const references = receiptDocumentReferences(receipt);
   if (!references.length) return null;
   const hasCredit = references.some(ref => ref.type === '31');
 
@@ -76,7 +80,8 @@ export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument)
       continue;
     }
 
-    documents.push({number:source, net:sign * appliedNet, gross:sign * paidMagnitude});
+    documents.push({id:String(doc.documentId ?? doc.recordId ?? id ?? ''), type, number:source,
+      net:sign * appliedNet, gross:sign * paidMagnitude, full:paidMagnitude === grossMagnitude});
     if (sign < 0) {
       items.push({name:lines.map(line => line.name.trim()).join(' · '), source, creditNote:true, netAmount:-appliedNet / 100});
     } else {
@@ -92,7 +97,7 @@ export async function receiptInvoiceDetail(receipt, fetchDocument, findDocument)
     receiptNet === receiptGross && !Number(receipt.vatAmount);
   const reconciled = !missing.length && gross === receiptGross && (grossOnlyBatch || net === receiptNet);
   if (!hasCredit && !items.length) return null;
-  return {items, missing, invoiceReconciliation:{
+  return {items, missing, documents, invoiceReconciliation:{
     net:reconciled ? net / 100 : null,
     gross:receiptGross == null ? null : receiptGross / 100,
     credit:reconciled ? -sum(documents.filter(doc => doc.gross < 0).map(doc => doc.net)) / 100 : null,

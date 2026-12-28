@@ -1,3 +1,4 @@
+import {receiptDocumentReferences} from './receipt-invoice-detail.mjs';
 import {unmatchedPayments} from './payment-review.mjs';
 import {allocate, classify, depositPattern, flowDocumentTotal, receiptNetBeforeVat, shippingPattern} from './sales-review-data.mjs';
 
@@ -8,7 +9,7 @@ const dateOf = doc => String(doc.publishedOn ?? doc.documentDate ?? '').slice(0,
 const active = doc => ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))) &&
   !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim());
 
-export function buildCompletedSales(quotes, invoices, trace) {
+export function buildCompletedSales(quotes, invoices, trace, candidates = new Map()) {
   const jobs = [], products = new Map(), byInvoice = new Map();
   const unique = docs => [...new Map(docs.map(doc=>[doc.key,doc])).values()];
   const summary = doc => ({id:doc.id,number:doc.number,date:dateOf(doc),type:doc.type});
@@ -63,9 +64,49 @@ export function buildCompletedSales(quotes, invoices, trace) {
         grossCents:ambiguous?null:amounts[i],billing,quotes:related(receipt,'3')});
     });
   }
+  const reconciledInvoiceIds = new Set();
+  const documentUses = new Map();
+  for (const receipt of trace.paidReceipts) {
+    for (const ref of receiptDocumentReferences(receipt)) {
+      const key = JSON.stringify([String(receipt.contactId), ref.type, ref.number || ref.id]);
+      const ids = documentUses.get(key) ?? new Set();
+      ids.add(receipt.id);
+      documentUses.set(key, ids);
+    }
+  }
+  for (const receipt of trace.paidReceipts) {
+    const detail = candidates.get(receipt.id);
+    if (!detail) continue;
+    const invoices = detail.documents.filter(doc => doc.type === '7');
+    if (detail.documents.some(doc => [doc.id, doc.number].some(value =>
+      [...(documentUses.get(JSON.stringify([String(receipt.contactId), doc.type, value])) ?? [])]
+        .some(id => id !== receipt.id))) ||
+      invoices.some(doc => (byInvoice.get(doc.id) ?? []).some(entry => entry.id !== receipt.id))) continue;
+
+    const date = dateOf(receipt);
+    const expected = cents(detail.invoiceReconciliation.net);
+    const expectedGross = cents(detail.invoiceReconciliation.gross);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(expected > 0) || !(expectedGross > 0)) continue;
+    const items = detail.items.filter(item => !item.creditNote);
+    const amounts = allocate(items.map(item => item.netAmount), expected / 100);
+    if (!amounts.length || amounts.some(amount => amount == null)) continue;
+    const lines = items.map((item, index) => {
+      const name = item.name.trim();
+      const key = name.normalize('NFKC').toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/\s+/g, ' ');
+      const [brand, category] = classify(name);
+      products.set(key, {key, name, brand, category});
+      return {key, cents:cents(amounts[index]), quantity:Number(item.quantity) || null};
+    });
+    invoices.forEach(doc => reconciledInvoiceIds.add(doc.id));
+    jobs.push({id:'re:' + receipt.id, receiptBased:true, number:receipt.number, customer:receipt.contactName, date,
+      expected, expectedGross, billed:expected, received:expected, remaining:0, reason:'', lines,
+      invoices, receipts:[{...summary(receipt), paid:true, cents:expected, grossCents:expectedGross}], billing:[]});
+  }
+
   for (const invoice of invoices.values()) {
     const doc=trace.invoiceDocument(idOf(invoice));
     if (!doc || !eligible(doc)) continue;
+    if (reconciledInvoiceIds.has(doc.id)) continue;
     const entries=byInvoice.get(doc.id)??[];
     const billing=unique([...related(doc,'5'),...entries.flatMap(e=>e.billing)]);
     const direct=related(doc,'3');
@@ -133,7 +174,7 @@ export function dashboardPaymentData(saved, invoiceReport) {
       const product = products.get(line.key);
       if (!product) continue;
       completedRows.push(['qt:' + job.id, job.number, job.date, seller, job.customer, line.key,
-        product.name, product.brand, product.category, 0, '', null, line.cents / 100,
+        product.name, product.brand, product.category, line.quantity ?? 0, '', null, line.cents / 100,
         'paid', false, null, job.expected / 100, '']);
     }
   }
@@ -206,7 +247,7 @@ export function dashboardInvoiceRows(invoiceReport, jobs, products=[]) {
   for (const job of jobs) {
     const lines = (job.invoices ?? []).flatMap(invoice => rawByInvoice.get(invoice.id) ?? []);
     for (const invoice of job.invoices ?? []) references.push(['inv:' + invoice.id, 'qt:' + job.id]);
-    if (job.reason) continue;
+    if (job.reason || job.receiptBased) continue;
     if (job.invoiceBased) {
       const [doc]=job.invoices;
       const key='paid-inv:'+doc.id;
