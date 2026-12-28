@@ -328,7 +328,7 @@ for (const [value, label] of labels) $('audit-filter').add(new Option(label, val
 const projectMoney = new Intl.NumberFormat('th-TH', {minimumFractionDigits:2, maximumFractionDigits:2});
 
 async function showReceiptProducts(number, receiptId) {
-  if (!receiptId && invoiceMode()) {
+  if (!receiptId && /^INV/i.test(number) && invoiceMode()) {
     const match = rawReport?.dataset.receiptTotals.find(doc => doc[1] === number);
     if (!match) return;
     const dialog = $('receipt-products');
@@ -343,7 +343,7 @@ async function showReceiptProducts(number, receiptId) {
     if (!dialog.open) dialog.showModal();
     return;
   }
-  const receipts = rawReport?.dataset.receiptTotals ?? [];
+  const receipts = (selectedView === 'dashboard' ? completedReport : rawReport)?.dataset.receiptTotals ?? [];
   const matches = receiptId ? [[receiptId, number]] : receipts.filter(receipt => receipt[1] === number);
   const dialog = $('receipt-products');
   const status = $('receipt-products-status');
@@ -1042,11 +1042,12 @@ window.addEventListener('message', async event => {
   if (event.data?.type === 'crm-receipt-items-request') {
     const {id} = event.data;
     if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) return;
-    if (!rawReport?.dataset.receiptTotals?.some(receipt => String(receipt[0]) === id)) {
+    const detailsReport = selectedView === 'dashboard' ? completedReport : rawReport;
+    if (!detailsReport?.dataset.receiptTotals?.some(receipt => String(receipt[0]) === id)) {
       event.source.postMessage({type:'crm-receipt-items-result', id, error:true}, '*');
       return;
     }
-    if (invoiceMode()) {
+    if (selectedView !== 'dashboard' && invoiceMode()) {
       const number = rawReport.dataset.receiptTotals.find(doc => String(doc[0]) === id)[1];
       const items = rawReport.dataset.rows.filter(row => String(row[0]) === id && row[6])
         .map(row => ({name: row[6], quantity: row[9], unit: row[10], source: number}));
@@ -1055,7 +1056,7 @@ window.addEventListener('message', async event => {
     }
     const epoch = loginEpoch;
     try {
-      const {items, missing, quotePayment, invoiceReconciliation} = await json(await reportRequest('receipt-items', 'GET', id));
+      const {items, missing, quotePayment, invoiceReconciliation} = await json(await reportRequest('receipt-items', 'GET', id, undefined, 'receipts'));
       if (epoch === loginEpoch) event.source.postMessage({type:'crm-receipt-items-result', id, items, missing, quotePayment, invoiceReconciliation}, '*');
     } catch {
       if (epoch === loginEpoch) event.source.postMessage({type:'crm-receipt-items-result', id, error:true}, '*');
