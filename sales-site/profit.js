@@ -632,9 +632,14 @@ export function createProfit({getRecord, saveRecord, readReport, readSalesReport
         const values = selected.map(row => row[field]).filter(Number.isSafeInteger);
         return values.length ? sumKnown(values) : null;
       };
+      const heldInstallments = new Set(salesReport.heldInstallmentReceiptIds);
+      const eligibleCash = heldInstallments.size ? {...cashReport,
+        rows:cashReport.rows.filter(row => !heldInstallments.has(String(row[0]))),
+        receiptTotals:cashReport.receiptTotals.filter(row => !heldInstallments.has(String(row[0]))),
+      } : cashReport;
       const cashPricing = months.map(key => ({
         ...inputs.get(key),
-        ...priceSigSales(reportMonth(cashReport, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, datedPricing:true, ...review}),
+        ...priceSigSales(reportMonth(eligibleCash, key), key, catalog, {from: cashFrom, to: cashTo, sellerMatches, rules, workbook, datedPricing:true, ...review}),
       }));
       const issueRows = new Map();
       for (const [view, periods] of [['sales', selected], ['cash', cashPricing]]) {

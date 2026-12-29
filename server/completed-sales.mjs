@@ -7,6 +7,9 @@ const cents = value => value == null || value === '' || !Number.isFinite(Number(
   ? null : Math.round(Number(value) * 100);
 const idOf = doc => String(doc.documentId ?? doc.recordId ?? '');
 const dateOf = doc => String(doc.publishedOn ?? doc.documentDate ?? '').slice(0, 10);
+const installmentPending = 'รอจับคู่มัดจำกับงวดส่วนที่เหลือให้ชำระครบ';
+const advanceItem = value => /มัดจำ|deposit|ชำระล่วงหน้า|เงินล่วงหน้า/i.test(String(value ?? '')) &&
+  !/หักมัดจำ|ส่วนที่เหลือ|balance/i.test(String(value ?? ''));
 const active = doc => ![doc.isDelete, doc.isDeleted, doc.isCancelled].some(flag => /^(true|1)$/i.test(String(flag))) &&
   !/^(void|cancelled|canceled|draft)$/i.test(String(doc.statusString ?? '').trim());
 
@@ -23,6 +26,8 @@ function linkCostInstallments(jobs, invoices) {
       ['13', '15'].includes(String(link.type)));
     if (links.length !== 1) continue;
     const [link] = links;
+    const job = byInvoice.get(idOf(invoice));
+    if (job) job.installmentStage = String(link.type);
     const key = JSON.stringify([String(invoice.contactId), String(link.referenceId)]);
     const entries = groups.get(key) ?? [];
     entries.push({invoice, stage: String(link.type)});
@@ -192,20 +197,44 @@ export function buildCompletedSales(quotes, invoices, trace, candidates = new Ma
       receipts,billing:billing.map(summary),quoteNumber:fromQuote.length?quote.number:undefined});
   }
   linkCostInstallments(jobs, invoices);
+  for (const job of jobs) {
+    const items = job.invoiceBased ? invoices.get(job.id)?.items ?? [] : [];
+    const advance = items.length > 0 && items.every(item => advanceItem(item.name));
+    if (!job.reason && (job.installmentStage || advance) && !job.costDeferred && !job.costDepositReceipts)
+      job.reason = installmentPending;
+  }
   return {invoiceBased:true,jobs,products:[...products.values()],unlinkedCount:unmatched.length};
 }
 
 export function dashboardPaymentData(saved, invoiceReport) {
   const {completedSales, ...receipts} = saved;
+  // Snapshots saved before installment stages were persisted still have the
+  // original RE rows. Do not infer a deposit from a mixed receipt.
+  const advanceReceipts = new Map();
+  for (const row of receipts.rows ?? []) {
+    if (row[14]) continue;
+    const id = String(row[0]);
+    const advance = row[21] === 'เงินมัดจำ' ? advanceItem(row[17]?.split(' · ')[0]) : advanceItem(row[6]);
+    advanceReceipts.set(id, (advanceReceipts.get(id) ?? true) && advance);
+  }
+  const jobs = (completedSales?.jobs ?? []).map(job => {
+    const advance = job.receipts.length && job.receipts.every(doc => advanceReceipts.get(String(doc.id)));
+    return !job.reason && advance && !job.costDeferred && !job.costDepositReceipts
+      ? {...job, reason:installmentPending} : job;
+  });
+  const completedReceipts = new Set(jobs.filter(job => !job.reason)
+    .flatMap(job => job.receipts.map(doc => String(doc.id))));
+  const heldInstallmentReceiptIds = [...new Set(jobs.filter(job => job.reason === installmentPending)
+    .flatMap(job => job.receipts.map(doc => String(doc.id))))].filter(id => !completedReceipts.has(id));
   const products = new Map([...receipts.products, ...(invoiceReport?.products ?? [])].map(product => [product.key, product]));
-  const invoice = dashboardInvoiceRows(invoiceReport, completedSales?.jobs ?? [], completedSales?.products);
+  const invoice = dashboardInvoiceRows(invoiceReport, jobs, completedSales?.products);
   for (const product of completedSales?.products ?? []) {
     if (!products.has(product.key)) products.set(product.key, {...product, variants: [product.name], ids: []});
   }
   const receiptById = new Map(receipts.receiptTotals.map(row => [String(row[0]), row]));
   const completedGross = [];
   const completedRows = [];
-  for (const job of completedSales?.jobs ?? []) {
+  for (const job of jobs) {
     if (job.reason) continue;
     const lastReceipt = [...job.receipts].sort((a, b) =>
       String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)))[0];
@@ -228,9 +257,10 @@ export function dashboardPaymentData(saved, invoiceReport) {
   }
   return {...receipts, products: [...products.values()], rows: [...receipts.rows, ...completedRows, ...invoice.rows],
     completedGross: [...completedGross, ...invoice.gross], invoiceJobReferences: invoice.references,
-    unmatchedPayments: unmatchedPayments(completedSales?.jobs ?? [],invoiceReport?.receiptTotals ?? [],receipts.receiptTotals),
+    unmatchedPayments: unmatchedPayments(jobs,invoiceReport?.receiptTotals ?? [],receipts.receiptTotals),
+    heldInstallmentReceiptIds,
     profitInvoiceTotals: invoiceReport?.receiptTotals,
-    completedSales: completedSales ? {invoiceBased:completedSales.invoiceBased,jobs: completedSales.jobs, unlinkedCount: completedSales.unlinkedCount} : null,
+    completedSales: completedSales ? {invoiceBased:completedSales.invoiceBased,jobs, unlinkedCount: completedSales.unlinkedCount} : null,
     meta: {...saved.meta, source: 'completed'}};
 }
 

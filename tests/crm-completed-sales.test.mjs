@@ -219,3 +219,30 @@ test('Base Cost uses the full paid pre-VAT amount of an explicit deposit and bal
   assert.equal(priced.base, 2797457);
   assert.equal(priced.sales, 3040000);
 });
+
+test('a fully paid deposit INV stays in payment review with older and new snapshots', () => {
+  const quote = document('1', 'QT2026110255', 44000, {
+    items:[{name:'SigenStor Neo 10.0 TP', total:44000, quantity:1}],
+  });
+  const invoice = document('2', 'INV2026120218', 8800, {
+    reference:quote.documentSerial, items:[{name:'รับมัดจำ', total:8800}],
+  });
+  const receipt = document('3', 'RE2026120160', 8800, {
+    reference:invoice.documentSerial, status:'5', statusString:'paid',
+  });
+  const invoices = new Map([['2', invoice]]);
+  const trace = traceSaleDocuments([['3',[quote]], ['7',invoices.values()], ['9',[receipt]]], {strictContact:true});
+  const completed = buildCompletedSales([quote], invoices, trace);
+  assert.match(completed.jobs[0].reason, /รอจับคู่มัดจำ/);
+  const deposit = ['3',receipt.documentSerial,'2026-12-25','','','','SigenStor Neo 10.0 TP','Sigenergy','',0,'',8800,8800,null,false];
+  deposit[17] = 'รับมัดจำ · QT2026110255';
+  deposit[21] = 'เงินมัดจำ';
+  for (const reason of [completed.jobs[0].reason, '']) {
+    const data = dashboardPaymentData({meta:{}, products:[], rows:[deposit], receiptTotals:[],
+      completedSales:{...completed, jobs:[{...completed.jobs[0], reason}]}});
+    assert.deepEqual(data.heldInstallmentReceiptIds, ['3']);
+    assert.match(data.completedSales.jobs[0].reason, /รอจับคู่มัดจำ/);
+    assert.equal(completedProfitReport(data, 'receipts').dashboardRows.length, 0);
+    assert.equal(completedProfitReport(data, 'receipts').rows.length, 0);
+  }
+});

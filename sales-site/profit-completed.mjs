@@ -92,7 +92,7 @@ export function completedProfitReport(dataset, source, classify = row => row, cl
         {amount:item.costDepositCents, receipts:job.costDepositReceipts});
     }
   }
-  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments,costDeposits,dashboardRows};
+  if (dataset.completedSales.invoiceBased) return {meta:{...dataset.meta,source},rows,payments,costDeposits,dashboardRows,heldInstallmentReceiptIds:dataset.heldInstallmentReceiptIds};
   const standalone = [...groups].filter(([id]) => !claimed.has(id)).flatMap(([, lines]) => lines);
   if (invoices) {
     const unclaimedReceipts = (dataset.receiptTotals ?? []).filter(row => !claimedReceipts.has(String(row[0])));
@@ -117,5 +117,5 @@ export function completedProfitReport(dataset, source, classify = row => row, cl
       if (payment) payments.set(row, payment);
     }
   }
-  return {meta:{...dataset.meta, source}, rows, payments, costDeposits, dashboardRows};
+  return {meta:{...dataset.meta, source}, rows, payments, costDeposits, dashboardRows, heldInstallmentReceiptIds:dataset.heldInstallmentReceiptIds};
 }
