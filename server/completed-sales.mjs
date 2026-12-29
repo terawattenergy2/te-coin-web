@@ -54,6 +54,7 @@ function linkCostInstallments(jobs, invoices) {
     const allocated = allocate(balance.lines.map(line => line.cents), advance / 100);
     if (allocated.some(amount => amount == null)) continue;
     balance.costDepositReceipts = receipts.map(doc => doc.number);
+    balance.costDepositInvoiceIds = advances.map(job => job.id);
     balance.lines.forEach((line, index) => { line.costDepositCents = cents(allocated[index]); });
     advances.forEach(job => { job.costDeferred = true; });
   }
@@ -222,19 +223,51 @@ export function dashboardPaymentData(saved, invoiceReport) {
     return !job.reason && advance && !job.costDeferred && !job.costDepositReceipts
       ? {...job, reason:installmentPending} : job;
   });
+  // Move verified advances to the closing sale for the completed-sales
+  // views only. Keep source payment amounts intact for reconciliation.
+  const advances = jobs.filter(job => !job.reason && job.costDeferred);
+  const byId = new Map(advances.map(job => [job.id, job]));
+  const rollups = new Map();
+  const uses = new Map();
+  for (const job of jobs) {
+    if (job.reason || !job.costDepositReceipts?.length) continue;
+    const numbers = new Set(job.costDepositReceipts);
+    const linked = job.costDepositInvoiceIds
+      ? job.costDepositInvoiceIds.map(id => byId.get(id))
+      : advances.filter(advance => job.quoteNumber && advance.quoteNumber === job.quoteNumber &&
+        advance.receipts.every(receipt => numbers.has(receipt.number)));
+    const net = job.lines.reduce((sum, line) => sum + (line.costDepositCents ?? 0), 0);
+    if (!linked.length || linked.some(advance => !advance) ||
+        linked.reduce((sum, advance) => sum + advance.expected, 0) !== net ||
+        new Set(linked.flatMap(advance => advance.receipts.map(receipt => receipt.number))).size !== numbers.size) continue;
+    for (const advance of linked) uses.set(advance.id, (uses.get(advance.id) ?? 0) + 1);
+    rollups.set(job.id, linked);
+  }
+  const deferred = new Set();
+  const completedJobs = jobs.map(job => {
+    const linked = rollups.get(job.id);
+    if (!linked || linked.some(advance => uses.get(advance.id) !== 1)) return job;
+    linked.forEach(advance => deferred.add(advance.id));
+    return {...job,
+      expected: job.expected + linked.reduce((sum, advance) => sum + advance.expected, 0),
+      expectedGross: [job,...linked].every(entry => Number.isSafeInteger(entry.expectedGross))
+        ? job.expectedGross + linked.reduce((sum, advance) => sum + advance.expectedGross, 0) : null,
+      lines:job.lines.map(line => ({...line, cents:line.cents + (line.costDepositCents ?? 0)})),
+    };
+  }).filter(job => !deferred.has(job.id));
   const completedReceipts = new Set(jobs.filter(job => !job.reason)
     .flatMap(job => job.receipts.map(doc => String(doc.id))));
   const heldInstallmentReceiptIds = [...new Set(jobs.filter(job => job.reason === installmentPending)
     .flatMap(job => job.receipts.map(doc => String(doc.id))))].filter(id => !completedReceipts.has(id));
   const products = new Map([...receipts.products, ...(invoiceReport?.products ?? [])].map(product => [product.key, product]));
-  const invoice = dashboardInvoiceRows(invoiceReport, jobs, completedSales?.products);
+  const invoice = dashboardInvoiceRows(invoiceReport, completedJobs, completedSales?.products);
   for (const product of completedSales?.products ?? []) {
     if (!products.has(product.key)) products.set(product.key, {...product, variants: [product.name], ids: []});
   }
   const receiptById = new Map(receipts.receiptTotals.map(row => [String(row[0]), row]));
   const completedGross = [];
   const completedRows = [];
-  for (const job of jobs) {
+  for (const job of completedJobs) {
     if (job.reason) continue;
     const lastReceipt = [...job.receipts].sort((a, b) =>
       String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)))[0];

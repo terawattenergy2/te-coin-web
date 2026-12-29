@@ -215,7 +215,7 @@ test('Base Cost uses the full paid pre-VAT amount of an explicit deposit and bal
   assert.equal(closing.commissionCents, 30400);
   assert.equal(priced.commissionItems.find(row => row.number === 'RE2026010004').commissionCents, 0);
   assert.equal(priced.commission, 30400);
-  assert.equal(profit.dashboardRows.reduce((sum, row) => sum + row[12], 0), 30400);
+  assert.deepEqual(profit.dashboardRows.map(row => [row[0], row[2], row[12]]), [['qt:3', '2026-01-02', 30400]]);
   assert.equal(priced.base, 2797457);
   assert.equal(priced.sales, 3040000);
 });
